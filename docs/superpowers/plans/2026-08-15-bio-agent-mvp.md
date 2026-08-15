@@ -13,7 +13,7 @@
 ## 0. 执行约定
 
 - 从 `main` 创建并使用分支 `agent/bio-agent-mvp`。
-- 每个任务只提交该任务列出的文件，不使用无差别的 `git add .`。
+- 每个任务只提交该任务列出的文件，以及本计划和 `docs/progress/current-state.md` 两个状态文件；不使用无差别的 `git add .`。
 - Python 命令统一使用 `uv run`，R 命令统一使用 `Rscript`。
 - 每个实现步骤遵循测试失败、最小实现、测试通过的顺序。
 - 所有外部 API 测试使用 Mock，不把 DeepSeek Key 放入 CI。
@@ -87,13 +87,27 @@ bio-agent/
 
 ## 2. 任务清单
 
+### 任务 0：建立跨会话记忆与隔离工作区
+
+**文件：**
+
+- 创建：`.gitignore`
+- 创建：`AGENTS.md`
+- 创建：`docs/progress/current-state.md`
+- 更新：`docs/superpowers/plans/2026-08-15-bio-agent-mvp.md`
+
+- [x] **步骤 1：忽略项目本地 worktree 和本地架构参考文件**
+- [x] **步骤 2：创建 `agent/bio-agent-mvp` 分支和 `.worktrees/bio-agent-mvp` worktree**
+- [x] **步骤 3：建立会话开始、任务执行和会话结束协议**
+- [x] **步骤 4：记录当前环境、验证结果和下一任务**
+
 ### 任务 1：建立 Python 3.12 项目与质量门禁
 
 **文件：**
 
 - 创建：`.python-version`
 - 创建：`pyproject.toml`
-- 创建：`.gitignore`
+- 扩展：`.gitignore`
 - 创建：`.env.example`
 - 创建：`README.md`
 - 创建：`src/bioagent/__init__.py`
