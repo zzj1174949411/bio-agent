@@ -434,7 +434,7 @@ git commit -m "feat(领域模型): 添加分析计划与运行状态契约"
 - 创建：`tests/unit/datasets/test_validator.py`
 - 创建：`tests/unit/datasets/test_repository.py`
 
-- [ ] **步骤 1：创建最小固定数据**
+- [x] **步骤 1：创建最小固定数据**
 
 `tests/fixtures/counts_valid.csv`：
 
@@ -457,7 +457,7 @@ CTRL_2,Control
 CTRL_3,Control
 ```
 
-- [ ] **步骤 2：编写解析和校验失败测试**
+- [x] **步骤 2：编写解析和校验失败测试**
 
 测试必须覆盖：自动识别逗号/制表符、重复 feature ID、负值、非整数、样本集合不匹配、分组缺失、所选 factor 多于 2 个水平、少于 2 个重复、恰好 2 个重复和全零 feature。
 
@@ -489,13 +489,13 @@ def test_valid_dataset_warns_only_for_removed_zero_features() -> None:
 
 预期：FAIL，dataset 模块尚不存在。
 
-- [ ] **步骤 3：实现明确的解析契约**
+- [x] **步骤 3：实现明确的解析契约**
 
 `parser.py` 定义 `ParsedDataset(counts, metadata)`，使用扩展名选择 `sep`，设置 `feature_id` 和 `sample_id` 为索引；不根据内容猜测矩阵方向。
 
 `validator.py` 返回不可变的 `DatasetValidation`，包含清洗后的 counts、按 counts 顺序重排的 metadata、`QCReport` 和 `zero_feature_count`。所有错误使用稳定代码，例如 `DUPLICATE_FEATURE_ID`、`NON_INTEGER_COUNT`、`SAMPLE_SET_MISMATCH`、`LOW_REPLICATE_NUMBER`。
 
-- [ ] **步骤 4：实现安全 DatasetRepository**
+- [x] **步骤 4：实现安全 DatasetRepository**
 
 `repository.py` 的公共接口：
 
@@ -543,7 +543,7 @@ class DatasetRepository:
 
 实现要求：UUID4 作为目录名；扩展名仅允许 `.csv` 和 `.tsv`；不使用上传文件名；解析后的路径必须位于 `root.resolve()` 下；写入后计算 SHA-256。
 
-- [ ] **步骤 5：运行完整数据测试**
+- [x] **步骤 5：运行完整数据测试**
 
 运行：
 
@@ -556,7 +556,7 @@ uv run mypy src
 
 预期：全部 PASS，所有规格中的输入错误均有稳定错误码。
 
-- [ ] **步骤 6：Commit**
+- [x] **步骤 6：Commit**
 
 ```powershell
 git add src/bioagent/datasets tests/fixtures tests/unit/datasets

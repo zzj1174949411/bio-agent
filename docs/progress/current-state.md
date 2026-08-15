@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 2 已实现并通过验证，等待在新会话开始 Task 3
+**当前阶段：** Task 3 已实现并通过验证，等待在新会话开始 Task 4
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认当前任务仍是「任务 3：实现 Dataset 存储、解析和确定性校验」。
-5. 只执行任务 3，不提前实现任务 4。
+4. 确认当前任务仍是「任务 4：实现 Artifact Store 与 provenance manifest」。
+5. 只执行任务 4，不提前实现任务 5。
 
 ## 已完成
 
@@ -32,6 +32,14 @@
 - 已定义运行状态枚举和显式转换表，阻止 `DRAFT` 绕过队列直接进入 `RUNNING`。
 - 已将运行状态与 `PASS / WARN / FAIL` 科学 QC 状态分离，并为 QC issue 保留结构化证据。
 - 已集中定义 DeepSeek/Ollama、API、运行目录、checkpoint 和 Rscript 环境配置。
+- 已实现按 `.csv` / `.tsv` 扩展名选择分隔符的显式 Dataset 解析契约。
+- 已保真解析 feature ID、sample ID 和 metadata 文本，并严格拒绝字段数与表头不一致的数据行。
+- 已实现基于 UUID4、固定内部文件名、后缀白名单和解析后路径边界检查的 `DatasetRepository`。
+- Dataset 写入后会计算并持久化 counts 与 metadata 的 SHA-256，供后续 provenance 使用。
+- 已实现不可变 `DatasetValidation`，返回清洗后的整数 counts、按 counts 顺序重排的 metadata、结构化 QC 和全零 feature 数量。
+- 已用稳定错误码覆盖重复 ID、负数、非整数、非有限值、R integer 越界、样本集合不匹配、factor/level 错误、低重复数和零文库。
+- metadata 确定性重排会记录 `METADATA_REORDERED` 审计事件；全零 feature 会记录 `ZERO_FEATURE_REMOVED`。
+- 已完成任务 1–3 整体复盘：实现仍遵循 LLM 与确定性计算分离、强类型契约、安全路径和 provenance 边界，未引入任务 4 或多 Agent 运行时逻辑。
 
 ## 当前环境
 
@@ -62,6 +70,18 @@
 - 提交前完整回归 `uv run pytest -v -p no:cacheprovider`：6 passed，0 warnings。
 - 提交前 `uv run ruff check .`：All checks passed。
 - 当前环境中 pytest 缓存目录 ACL 不允许写入；验证命令禁用 cacheprovider，不影响测试收集和断言。
+- Task 3 parser 红灯：`ModuleNotFoundError: No module named 'bioagent.datasets'`，符合预期。
+- Task 3 validator 红灯：`ModuleNotFoundError: No module named 'bioagent.datasets.validator'`，符合预期。
+- Task 3 repository 红灯：`ModuleNotFoundError: No module named 'bioagent.datasets.repository'`，符合预期。
+- 代码审查回归红灯确认了 4 个问题：文本 ID 被类型推断改写、畸形行宽被静默重解释、超大 count 溢出和 metadata 重排事件缺失；均先补失败测试后修复。
+- `uv run pytest tests/unit/datasets -v -p no:cacheprovider`：38 passed，0 warnings。
+- `uv run pytest tests/unit/datasets --cov=bioagent.datasets --cov-report=term-missing -p no:cacheprovider`：38 passed，datasets coverage 94%。
+- `uv run ruff check src/bioagent/datasets tests/unit/datasets`：All checks passed。
+- `uv run mypy src`：Success，10 个源文件无问题。
+- 提交前完整回归 `uv run pytest -v -p no:cacheprovider`：44 passed，0 warnings。
+- 提交前 `uv run ruff check .`：All checks passed；`git diff --check` 退出码为 0。
+- 独立代码审查复核：4 个 Important 全部关闭，无 Critical、Important 或 Minor，结论为可以提交。
+- 当前 shell 仍需使用 `C:\Users\zake\.local\bin\uv.exe` 绝对路径；沙盒内将 `UV_CACHE_DIR` 指向任务专用临时目录以避开全局缓存 ACL。
 
 ## 阻塞项
 
@@ -69,15 +89,15 @@
 
 ## 下一任务
 
-任务 3：实现 Dataset 存储、解析和确定性校验。
+任务 4：实现 Artifact Store 与 provenance manifest。
 
-下一会话应先确认 Task 2 的提交和 Git 状态，再按 TDD 创建任务 3 的输入校验失败测试；不要提前实现 Artifact Store。
+下一会话应先确认 Task 3 的提交和 Git 状态，再按 TDD 创建任务 4 的路径与哈希失败测试；不要提前实现 R/DESeq2 工具。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 3。过程中解释关键 Agent 工程概念，完成测试、
-更新进度文件并提交，但不要开始任务 4。
+检查 Git 状态后只执行任务 4。过程中解释关键 Agent 工程概念，完成测试、
+更新进度文件并提交，但不要开始任务 5。
 ```
