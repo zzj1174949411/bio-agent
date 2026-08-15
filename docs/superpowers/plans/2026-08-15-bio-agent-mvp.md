@@ -285,7 +285,7 @@ git commit -m "chore(基础): 初始化 Python 项目与质量工具"
 - 创建：`tests/unit/domain/test_plans.py`
 - 创建：`tests/unit/domain/test_runs.py`
 
-- [ ] **步骤 1：编写计划约束测试**
+- [x] **步骤 1：编写计划约束测试**
 
 `tests/unit/domain/test_plans.py`：
 
@@ -315,7 +315,7 @@ def test_plan_has_only_supported_analysis_and_tool() -> None:
 
 预期：FAIL，模块尚不存在。
 
-- [ ] **步骤 2：实现分析计划模型**
+- [x] **步骤 2：实现分析计划模型**
 
 `src/bioagent/domain/plans.py` 定义：
 
@@ -355,7 +355,7 @@ class AnalysisPlan(BaseModel):
     options: AnalysisOptions = Field(default_factory=AnalysisOptions)
 ```
 
-- [ ] **步骤 3：编写并实现状态转换测试**
+- [x] **步骤 3：编写并实现状态转换测试**
 
 `tests/unit/domain/test_runs.py` 断言：
 
@@ -373,7 +373,7 @@ def test_running_requires_queued_state() -> None:
 
 `src/bioagent/domain/runs.py` 使用 `StrEnum` 定义设计规格中的全部状态，并用显式字典限制允许转换。`src/bioagent/domain/qc.py` 定义 `QCStatus`、`QCIssue(code, status, message, evidence)` 和 `QCReport`。
 
-- [ ] **步骤 4：实现环境配置**
+- [x] **步骤 4：实现环境配置**
 
 `src/bioagent/config.py`：
 
@@ -400,7 +400,7 @@ class Settings(BaseSettings):
     rscript: str = "Rscript"
 ```
 
-- [ ] **步骤 5：运行测试和静态检查**
+- [x] **步骤 5：运行测试和静态检查**
 
 运行：
 
@@ -412,7 +412,7 @@ uv run mypy src
 
 预期：全部 PASS，ruff 和 mypy 退出码为 0。
 
-- [ ] **步骤 6：Commit**
+- [x] **步骤 6：Commit**
 
 ```powershell
 git add src/bioagent/domain src/bioagent/config.py tests/unit/domain
