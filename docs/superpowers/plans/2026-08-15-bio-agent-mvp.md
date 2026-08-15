@@ -114,7 +114,7 @@ bio-agent/
 - 创建：`tests/unit/test_package.py`
 - 生成：`uv.lock`
 
-- [ ] **步骤 1：安装 uv 并准备 Python 3.12**
+- [x] **步骤 1：安装 uv 并准备 Python 3.12**
 
 运行：
 
@@ -126,7 +126,7 @@ uv python pin 3.12
 
 预期：`uv python find 3.12` 返回 uv 管理的 Python 3.12 路径，`.python-version` 内容为 `3.12`。
 
-- [ ] **步骤 2：创建先失败的包导入测试**
+- [x] **步骤 2：创建先失败的包导入测试**
 
 创建 `tests/unit/test_package.py`：
 
@@ -142,7 +142,7 @@ def test_package_exposes_version() -> None:
 
 预期：FAIL，报错无法导入 `bioagent`。
 
-- [ ] **步骤 3：创建项目配置与最小包**
+- [x] **步骤 3：创建项目配置与最小包**
 
 `pyproject.toml` 使用以下核心配置：
 
@@ -251,7 +251,7 @@ BIOAGENT_CHECKPOINT_DB=checkpoints.sqlite
 BIOAGENT_RSCRIPT=Rscript
 ```
 
-- [ ] **步骤 4：锁定依赖并验证包**
+- [x] **步骤 4：锁定依赖并验证包**
 
 运行：
 
@@ -265,7 +265,7 @@ uv run mypy src
 
 预期：测试 1 PASS，ruff 和 mypy 退出码均为 0。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```powershell
 git add .python-version pyproject.toml uv.lock .gitignore .env.example README.md src/bioagent/__init__.py tests/unit/test_package.py
