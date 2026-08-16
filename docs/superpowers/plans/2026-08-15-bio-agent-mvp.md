@@ -677,6 +677,52 @@ git diff --cached --check
 git commit -m "feat(产物): 添加运行目录与可审计 manifest"
 ```
 
+### 任务 4.1：阶段审查修复——加固路径与 manifest 不变量
+
+**文件：**
+
+- 创建：`src/bioagent/artifacts/paths.py`
+- 修改：`src/bioagent/artifacts/manager.py`
+- 修改：`src/bioagent/artifacts/manifest.py`
+- 修改：`tests/unit/artifacts/test_manager.py`
+- 修改：`tests/unit/artifacts/test_manifest.py`
+
+- [x] **步骤 1：以失败回归测试复现阶段审查问题**
+
+为 `ArtifactManager` 和 `ArtifactRecord` 参数化覆盖 Windows 保留设备名、NTFS ADS、非法字符、控制字符，以及尾随空格或点；为 `RunManifest` 覆盖深层原位修改、写盘前重新验证，以及顶层状态、QC、结束时间与当前 attempt 冲突。
+
+- [x] **步骤 2：共用安全相对路径校验**
+
+集中校验 POSIX 相对路径、路径穿越和 Windows 文件名规则，manager 与 manifest 模型不再维护两套规则。
+
+- [x] **步骤 3：加固 manifest 深层不变量与写盘边界**
+
+将输入哈希、软件版本和 comparison 转换为不可原位修改的验证后快照；原子写入前从全部字段重建并验证 `RunManifest`，阻止绕过构造校验的内存修改落盘。
+
+- [x] **步骤 4：约束顶层状态与当前 attempt 一致**
+
+`status`、`qc` 和 `ended_at` 必须分别等于 `attempt_id` 指向 attempt 的对应字段。
+
+- [x] **步骤 5：运行完整质量门禁**
+
+```powershell
+uv run pytest tests/unit/artifacts -v -p no:cacheprovider
+uv run pytest -p no:cacheprovider
+uv run ruff check .
+uv run mypy src
+git diff --check
+```
+
+结果：artifact 定向测试 73 passed；完整测试 131 passed；ruff、mypy 和 diff 检查全部通过。
+
+- [x] **步骤 6：Commit**
+
+```powershell
+git add src/bioagent/artifacts/paths.py src/bioagent/artifacts/manager.py src/bioagent/artifacts/manifest.py tests/unit/artifacts/test_manager.py tests/unit/artifacts/test_manifest.py docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
+git diff --cached --check
+git commit -m "fix(任务4.1): 加固产物路径与 manifest 不变量"
+```
+
 ### 任务 5：实现可独立验证的 R/DESeq2 工具
 
 **文件：**

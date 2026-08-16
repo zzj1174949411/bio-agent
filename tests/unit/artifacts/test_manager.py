@@ -7,6 +7,30 @@ import pytest
 
 from bioagent.artifacts.manager import ArtifactManager
 
+_UNSAFE_WINDOWS_ARTIFACT_IDS = (
+    "results/CON",
+    "results/con.txt",
+    "results/NUL.tar.gz",
+    "results/COM1.csv",
+    "results/LPT9",
+    "results/COM¹.txt",
+    "results/LPT³.log",
+    "results/table.csv:secret",
+    "results/bad<name.csv",
+    "results/bad>name.csv",
+    'results/bad"name.csv',
+    "results/bad|name.csv",
+    "results/bad?name.csv",
+    "results/bad*name.csv",
+    "results/bad\x00name.csv",
+    "results/bad\x01name.csv",
+    "results/bad\x1fname.csv",
+    "results/table.csv ",
+    "results/table.csv.",
+    "results /table.csv",
+    "results./table.csv",
+)
+
 
 def test_create_run_uses_uuid4_and_expected_directories(tmp_path: Path) -> None:
     manager = ArtifactManager(tmp_path)
@@ -40,6 +64,37 @@ def test_artifact_id_cannot_escape_run_directory(
 
     with pytest.raises(ValueError, match="invalid artifact id"):
         manager.resolve(run_id, artifact_id)
+
+
+@pytest.mark.parametrize("artifact_id", _UNSAFE_WINDOWS_ARTIFACT_IDS)
+def test_artifact_id_rejects_unsafe_windows_path_components(
+    tmp_path: Path,
+    artifact_id: str,
+) -> None:
+    manager = ArtifactManager(tmp_path)
+    run_id = manager.create_run()
+
+    with pytest.raises(ValueError, match="invalid artifact id"):
+        manager.resolve(run_id, artifact_id)
+
+
+@pytest.mark.parametrize(
+    "artifact_id",
+    [
+        "results/.hidden",
+        "results/COM10.csv",
+        "results/LPT0.csv",
+        "figures/火山图.png",
+    ],
+)
+def test_artifact_id_accepts_portable_relative_paths(
+    tmp_path: Path,
+    artifact_id: str,
+) -> None:
+    manager = ArtifactManager(tmp_path)
+    run_id = manager.create_run()
+
+    assert manager.resolve(run_id, artifact_id).is_relative_to(tmp_path / run_id)
 
 
 def test_write_bytes_returns_relative_path_and_sha256(tmp_path: Path) -> None:

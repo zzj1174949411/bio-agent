@@ -6,14 +6,14 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 4 Artifact Store 与 provenance manifest 已实现并通过验证，下一任务为 Task 5
+**当前阶段：** Task 4.1 阶段审查修复已实现并通过验证，下一任务为 Task 5
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 4 已单独提交，当前任务为「任务 5：实现可独立验证的 R/DESeq2 工具」。
+4. 确认 Task 4.1 已单独提交，当前任务为「任务 5：实现可独立验证的 R/DESeq2 工具」。
 5. 只执行任务 5，不提前实现任务 6。
 
 ## 已完成
@@ -49,6 +49,9 @@
 - `write_bytes()` 与确定性 `write_json()` 返回实际写入字节的 SHA-256 和相对路径，manifest 不保存主机绝对路径。
 - 已定义冻结且复制时重新校验的 `ArtifactRecord`、`ApprovalRecord`、`AttemptRecord` 和 `RunManifest`；manifest 覆盖输入哈希、软件版本、Git commit、计划/审批、比较参数、时间、状态、QC、attempt 和产物哈希。
 - manifest 先完整写入同目录 `manifest.json.tmp`，再通过 `Path.replace()` 原子替换；替换失败时旧 manifest 保持不变且临时文件被清理。
+- Task 4.1 将 POSIX 相对路径、路径穿越和 Windows 文件名规则集中到同一校验器；`ArtifactManager` 与 `ArtifactRecord` 统一拒绝保留设备名、NTFS ADS、非法/控制字符及尾随空格或点。
+- `RunManifest` 的 input hashes、software versions 与 comparison 现在保存为不可原位修改的验证后快照；写 manifest 前会从全部字段重建模型并重新验证。
+- 顶层 `status`、`qc` 和 `ended_at` 必须与 `attempt_id` 指向的 attempt 一致，构造和写盘边界均覆盖冲突回归测试。
 
 ## 当前环境
 
@@ -102,6 +105,11 @@
 - Task 4 manifest 红灯：缺少 `ApprovalRecord` 等 provenance 模型导致测试收集失败，符合预期。
 - `uv run pytest tests/unit/artifacts -v -p no:cacheprovider`：16 passed；覆盖运行目录、路径穿越、确定性 JSON、SHA-256、完整 provenance、原子替换和替换故障保护。
 - Task 4 完整回归 `uv run pytest -v -p no:cacheprovider`：74 passed；`uv run ruff check .`：All checks passed；`uv run mypy src`：Success，13 个源文件无问题；`git diff --check` 退出码为 0。
+- Task 4.1 Windows 特殊路径红灯：42 个参数化用例失败，仅 4 个合法路径用例通过；其中嵌入 NUL 泄漏了 pathlib 异常，其余危险名称被错误接受。共享路径校验修复后该组 46 passed。
+- Task 4.1 深层修改与写盘重验红灯：input hashes、software versions 和 comparison 均可被原位修改或通过低层属性替换绕过；加入不可变快照及完整 payload 重验后 4 passed。
+- Task 4.1 顶层/current attempt 一致性红灯：status、QC 和 ended_at 的构造冲突与写盘冲突共 6 个用例均未被拒绝；加入跨字段不变量后 6 passed。
+- Task 4.1 定向回归 `uv run pytest tests/unit/artifacts -v -p no:cacheprovider`：73 passed；额外覆盖顶层与 attempt 共享的嵌套 QC 被低层污染时仍会在写盘前拒绝。
+- Task 4.1 完整回归 `uv run pytest -p no:cacheprovider`：131 passed；`uv run ruff check .`：All checks passed；`uv run mypy src`：Success，14 个源文件无问题；`git diff --check` 退出码为 0。
 
 ## 阻塞项
 
@@ -111,7 +119,7 @@
 
 任务 5：实现可独立验证的 R/DESeq2 工具。
 
-下一会话应先确认 Task 4 的独立提交和 Git 状态，再按 TDD 初始化隔离 R 环境并编写 R 契约失败测试；不要提前实现 Tool Registry、Python R Runner 或任务 6 内容。
+下一会话应先确认 Task 4.1 的独立提交和 Git 状态，再按 TDD 初始化隔离 R 环境并编写 R 契约失败测试；不要提前实现 Tool Registry、Python R Runner 或任务 6 内容。
 
 ## 新会话启动提示词
 

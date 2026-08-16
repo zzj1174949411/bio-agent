@@ -14,12 +14,35 @@ from bioagent.artifacts.manifest import (
     RunManifest,
 )
 from bioagent.domain.plans import Comparison
-from bioagent.domain.qc import QCReport, QCStatus
+from bioagent.domain.qc import QCIssue, QCReport, QCStatus
 from bioagent.domain.runs import RunStatus
 
 _SHA256 = "a" * 64
 _PLAN_HASH = "b" * 64
 _STARTED_AT = datetime(2026, 8, 16, 8, 0, tzinfo=UTC)
+_UNSAFE_WINDOWS_ARTIFACT_PATHS = (
+    "results/CON",
+    "results/con.txt",
+    "results/NUL.tar.gz",
+    "results/COM1.csv",
+    "results/LPT9",
+    "results/COM¹.txt",
+    "results/LPT³.log",
+    "results/table.csv:secret",
+    "results/bad<name.csv",
+    "results/bad>name.csv",
+    'results/bad"name.csv',
+    "results/bad|name.csv",
+    "results/bad?name.csv",
+    "results/bad*name.csv",
+    "results/bad\x00name.csv",
+    "results/bad\x01name.csv",
+    "results/bad\x1fname.csv",
+    "results/table.csv ",
+    "results/table.csv.",
+    "results /table.csv",
+    "results./table.csv",
+)
 
 
 def _completed_manifest(run_id: str, attempt_id: str) -> RunManifest:
@@ -75,8 +98,29 @@ def _completed_manifest(run_id: str, attempt_id: str) -> RunManifest:
     )
 
 
+def _warn_qc() -> QCReport:
+    return QCReport(
+        status=QCStatus.WARN,
+        issues=(
+            QCIssue(
+                code="TEST_WARNING",
+                status=QCStatus.WARN,
+                message="test warning",
+            ),
+        ),
+    )
+
+
 @pytest.mark.parametrize("relative_path", ["../secret", "/secret", r"C:\secret"])
 def test_artifact_record_requires_safe_relative_path(relative_path: str) -> None:
+    with pytest.raises(ValidationError, match="relative_path"):
+        ArtifactRecord(relative_path=relative_path, sha256=_SHA256)
+
+
+@pytest.mark.parametrize("relative_path", _UNSAFE_WINDOWS_ARTIFACT_PATHS)
+def test_artifact_record_rejects_unsafe_windows_path_components(
+    relative_path: str,
+) -> None:
     with pytest.raises(ValidationError, match="relative_path"):
         ArtifactRecord(relative_path=relative_path, sha256=_SHA256)
 
@@ -114,6 +158,125 @@ def test_manifest_contains_complete_provenance_fields() -> None:
     assert payload["artifacts"] == [
         {"relative_path": "attempts/results/table.csv", "sha256": _SHA256}
     ]
+
+
+def test_manifest_nested_provenance_values_are_immutable() -> None:
+    manifest = _completed_manifest(str(uuid4()), str(uuid4()))
+
+    with pytest.raises(TypeError):
+        manifest.input_hashes["counts"] = "d" * 64
+    with pytest.raises(TypeError):
+        manifest.software_versions["r"] = "0.0.0"
+    with pytest.raises(ValidationError, match="frozen"):
+        manifest.comparison.numerator = "Control"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "corrupted_value"),
+    [
+        (
+            "input_hashes",
+            {"counts": "not-a-sha256", "metadata": "c" * 64},
+        ),
+        (
+            "software_versions",
+            {"bioagent": "0.1.0", "r": "", "deseq2": "1.50.2"},
+        ),
+        (
+            "comparison",
+            Comparison(
+                factor="condition",
+                numerator="Control",
+                denominator="AD",
+            ).model_copy(update={"denominator": "Control"}),
+        ),
+    ],
+)
+def test_manifest_write_revalidates_complete_payload_before_touching_disk(
+    tmp_path: Path,
+    field_name: str,
+    corrupted_value: object,
+) -> None:
+    manager = ArtifactManager(tmp_path)
+    run_id = manager.create_run()
+    manifest = _completed_manifest(run_id, str(uuid4()))
+    object.__setattr__(manifest, field_name, corrupted_value)
+
+    with pytest.raises(ValidationError):
+        manager.write_manifest(run_id, manifest)
+
+    assert not manager.resolve(run_id, "manifest.json").exists()
+    assert not manager.resolve(run_id, "manifest.json.tmp").exists()
+
+
+def test_manifest_write_revalidates_shared_nested_qc_from_raw_payload(
+    tmp_path: Path,
+) -> None:
+    manager = ArtifactManager(tmp_path)
+    run_id = manager.create_run()
+    manifest = _completed_manifest(run_id, str(uuid4()))
+    object.__setattr__(manifest.qc, "status", QCStatus.WARN)
+
+    with pytest.raises(ValidationError, match="QCReport status"):
+        manager.write_manifest(run_id, manifest)
+
+    assert not manager.resolve(run_id, "manifest.json").exists()
+    assert not manager.resolve(run_id, "manifest.json.tmp").exists()
+
+
+@pytest.mark.parametrize(
+    ("field_name", "conflicting_value", "message"),
+    [
+        ("status", RunStatus.FAILED, "status must match current attempt"),
+        ("qc", _warn_qc(), "qc must match current attempt"),
+        (
+            "ended_at",
+            _STARTED_AT + timedelta(minutes=6),
+            "ended_at must match current attempt",
+        ),
+    ],
+)
+def test_manifest_rejects_top_level_conflicts_with_current_attempt(
+    field_name: str,
+    conflicting_value: object,
+    message: str,
+) -> None:
+    manifest = _completed_manifest(str(uuid4()), str(uuid4()))
+    payload = manifest.model_dump(mode="python")
+    payload[field_name] = conflicting_value
+
+    with pytest.raises(ValidationError, match=message):
+        RunManifest.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "conflicting_value", "message"),
+    [
+        ("status", RunStatus.FAILED, "status must match current attempt"),
+        ("qc", _warn_qc(), "qc must match current attempt"),
+        (
+            "ended_at",
+            _STARTED_AT + timedelta(minutes=6),
+            "ended_at must match current attempt",
+        ),
+    ],
+)
+def test_manifest_write_rejects_current_attempt_conflicts_before_disk_write(
+    tmp_path: Path,
+    field_name: str,
+    conflicting_value: object,
+    message: str,
+) -> None:
+    manager = ArtifactManager(tmp_path)
+    run_id = manager.create_run()
+    manifest = _completed_manifest(run_id, str(uuid4()))
+    object.__setattr__(manifest, field_name, conflicting_value)
+
+    with pytest.raises(ValidationError, match=message):
+        manager.write_manifest(run_id, manifest)
+
+    assert not manager.resolve(run_id, "manifest.json").exists()
+    assert not manager.resolve(run_id, "manifest.json.tmp").exists()
 
 
 def test_manifest_write_uses_tmp_file_then_atomic_replace(

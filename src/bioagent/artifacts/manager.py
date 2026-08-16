@@ -1,11 +1,12 @@
 import json
 from hashlib import sha256
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 
 from bioagent.artifacts.manifest import ArtifactRecord, RunManifest, write_manifest_atomic
+from bioagent.artifacts.paths import validate_artifact_relative_path
 
 
 class ArtifactManager:
@@ -28,17 +29,10 @@ class ArtifactManager:
         if not run_directory.is_dir():
             raise FileNotFoundError("run not found")
 
-        if not isinstance(artifact_id, str) or "\\" in artifact_id:
-            raise ValueError("invalid artifact id")
-        windows_path = PureWindowsPath(artifact_id)
-        parts = artifact_id.split("/")
-        if (
-            not artifact_id
-            or windows_path.drive
-            or windows_path.root
-            or any(part in {"", ".", ".."} for part in parts)
-        ):
-            raise ValueError("invalid artifact id")
+        try:
+            parts = validate_artifact_relative_path(artifact_id)
+        except (AttributeError, TypeError, ValueError) as error:
+            raise ValueError("invalid artifact id") from error
 
         resolved = run_directory.joinpath(*parts).resolve()
         if run_directory not in resolved.parents:
