@@ -15,6 +15,13 @@ _MAX_R_INTEGER = int(np.iinfo(np.int32).max)
 
 @dataclass(frozen=True)
 class DatasetValidation:
+    """Shallowly immutable validation snapshot containing mutable DataFrames.
+
+    Execution boundaries must reload repository files, verify their hashes, and
+    rerun deterministic validation instead of trusting a previously returned
+    snapshot.
+    """
+
     counts: pd.DataFrame
     metadata: pd.DataFrame
     qc: QCReport
@@ -71,6 +78,22 @@ def validate_dataset(dataset: ParsedDataset, comparison: Comparison) -> DatasetV
                 QCStatus.FAIL,
                 "sample_id values must be unique",
                 locations=duplicate_sample_locations,
+            )
+        )
+
+    if metadata.columns.has_duplicates:
+        duplicate_columns = (
+            metadata.columns[metadata.columns.duplicated()]
+            .unique()
+            .astype(str)
+            .tolist()
+        )
+        issues.append(
+            _issue(
+                "DUPLICATE_METADATA_COLUMN",
+                QCStatus.FAIL,
+                "metadata column names must be unique",
+                duplicate_columns=duplicate_columns,
             )
         )
 
@@ -205,7 +228,8 @@ def validate_dataset(dataset: ParsedDataset, comparison: Comparison) -> DatasetV
                 )
             )
 
-    if comparison.factor not in metadata.columns:
+    factor_column_count = int((metadata.columns == comparison.factor).sum())
+    if factor_column_count == 0:
         issues.append(
             _issue(
                 "MISSING_FACTOR",
@@ -214,7 +238,7 @@ def validate_dataset(dataset: ParsedDataset, comparison: Comparison) -> DatasetV
                 factor=comparison.factor,
             )
         )
-    else:
+    elif factor_column_count == 1:
         factor = metadata[comparison.factor]
         if bool(factor.isna().any()):
             issues.append(
@@ -273,7 +297,7 @@ def validate_dataset(dataset: ParsedDataset, comparison: Comparison) -> DatasetV
                     )
                 )
 
-    qc = QCReport(status=_overall_status(issues), issues=issues)
+    qc = QCReport(status=_overall_status(issues), issues=tuple(issues))
     return DatasetValidation(
         counts=counts,
         metadata=metadata,

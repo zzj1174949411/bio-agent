@@ -68,7 +68,7 @@ def test_validation_reorders_metadata_to_match_counts() -> None:
     }
 
 
-def test_validation_is_immutable() -> None:
+def test_validation_container_prevents_field_reassignment() -> None:
     validation = validate_dataset(_dataset([1, 2, 3, 4]), COMPARISON)
 
     with pytest.raises(FrozenInstanceError):
@@ -109,6 +109,54 @@ def test_duplicate_metadata_sample_id_fails_with_stable_code() -> None:
 
     assert not validation.is_valid
     assert "DUPLICATE_SAMPLE_ID" in _codes(validation)
+
+
+@pytest.mark.parametrize(
+    ("metadata", "duplicate_columns"),
+    [
+        (
+            pd.DataFrame(
+                [
+                    ["A", "A"],
+                    ["A", "A"],
+                    ["B", "B"],
+                    ["B", "B"],
+                ],
+                columns=["condition", "condition"],
+                index=pd.Index(["A1", "A2", "B1", "B2"], name="sample_id"),
+            ),
+            ["condition"],
+        ),
+        (
+            pd.DataFrame(
+                [
+                    ["A", "x", "x"],
+                    ["A", "x", "x"],
+                    ["B", "y", "y"],
+                    ["B", "y", "y"],
+                ],
+                columns=["condition", "batch", "batch"],
+                index=pd.Index(["A1", "A2", "B1", "B2"], name="sample_id"),
+            ),
+            ["batch"],
+        ),
+    ],
+)
+def test_duplicate_metadata_columns_fail_with_stable_code(
+    metadata: pd.DataFrame,
+    duplicate_columns: list[str],
+) -> None:
+    source = _dataset([1, 2, 3, 4])
+    dataset = ParsedDataset(counts=source.counts, metadata=metadata)
+
+    validation = validate_dataset(dataset, COMPARISON)
+
+    assert not validation.is_valid
+    issue = next(
+        issue for issue in validation.qc.issues if issue.code == "DUPLICATE_METADATA_COLUMN"
+    )
+    assert issue.status is QCStatus.FAIL
+    assert issue.evidence == {"duplicate_columns": duplicate_columns}
 
 
 def test_negative_count_fails_with_stable_code() -> None:

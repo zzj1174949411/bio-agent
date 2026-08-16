@@ -11,6 +11,10 @@ class DatasetHashes:
     metadata_sha256: str
 
 
+class DatasetIntegrityError(ValueError):
+    """Raised when stored dataset bytes no longer match their recorded hashes."""
+
+
 class DatasetRepository:
     _ALLOWED_SUFFIXES = {".csv", ".tsv"}
     _METADATA_FILE = "dataset.json"
@@ -54,6 +58,21 @@ class DatasetRepository:
 
     def paths(self, dataset_id: str) -> tuple[Path, Path]:
         dataset_dir, record = self._record(dataset_id)
+        return self._verified_paths(dataset_dir, record)
+
+    def hashes(self, dataset_id: str) -> DatasetHashes:
+        dataset_dir, record = self._record(dataset_id)
+        self._verified_paths(dataset_dir, record)
+        return DatasetHashes(
+            counts_sha256=record["counts_sha256"],
+            metadata_sha256=record["metadata_sha256"],
+        )
+
+    def _verified_paths(
+        self,
+        dataset_dir: Path,
+        record: dict[str, str],
+    ) -> tuple[Path, Path]:
         counts_suffix = record["counts_suffix"]
         metadata_suffix = record["metadata_suffix"]
         if counts_suffix not in self._ALLOWED_SUFFIXES:
@@ -67,14 +86,12 @@ class DatasetRepository:
         self._ensure_within_root(metadata_path)
         if not counts_path.is_file() or not metadata_path.is_file():
             raise FileNotFoundError("dataset files not found")
-        return counts_path, metadata_path
 
-    def hashes(self, dataset_id: str) -> DatasetHashes:
-        _, record = self._record(dataset_id)
-        return DatasetHashes(
-            counts_sha256=record["counts_sha256"],
-            metadata_sha256=record["metadata_sha256"],
-        )
+        if self._file_sha256(counts_path) != record["counts_sha256"]:
+            raise DatasetIntegrityError("counts SHA-256 mismatch")
+        if self._file_sha256(metadata_path) != record["metadata_sha256"]:
+            raise DatasetIntegrityError("metadata SHA-256 mismatch")
+        return counts_path, metadata_path
 
     def _record(self, dataset_id: str) -> tuple[Path, dict[str, str]]:
         dataset_dir = self._resolve_dataset_dir(dataset_id)

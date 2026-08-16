@@ -493,7 +493,7 @@ def test_valid_dataset_warns_only_for_removed_zero_features() -> None:
 
 `parser.py` 定义 `ParsedDataset(counts, metadata)`，使用扩展名选择 `sep`，设置 `feature_id` 和 `sample_id` 为索引；不根据内容猜测矩阵方向。
 
-`validator.py` 返回不可变的 `DatasetValidation`，包含清洗后的 counts、按 counts 顺序重排的 metadata、`QCReport` 和 `zero_feature_count`。所有错误使用稳定代码，例如 `DUPLICATE_FEATURE_ID`、`NON_INTEGER_COUNT`、`SAMPLE_SET_MISMATCH`、`LOW_REPLICATE_NUMBER`。
+`validator.py` 返回浅层不可变的 `DatasetValidation`，包含清洗后的 counts、按 counts 顺序重排的 metadata、`QCReport` 和 `zero_feature_count`。冻结 dataclass 只阻止字段重新赋值，不使内部 pandas DataFrame 深度不可变；执行边界不得信任旧快照。所有错误使用稳定代码，例如 `DUPLICATE_FEATURE_ID`、`NON_INTEGER_COUNT`、`SAMPLE_SET_MISMATCH`、`LOW_REPLICATE_NUMBER`。
 
 - [x] **步骤 4：实现安全 DatasetRepository**
 
@@ -562,6 +562,52 @@ uv run mypy src
 git add src/bioagent/datasets tests/fixtures tests/unit/datasets
 git diff --cached --check
 git commit -m "feat(数据): 添加测序矩阵解析与确定性校验"
+```
+
+### 任务 3.1：阶段审查修复 Dataset 与 QC 边界
+
+**文件：**
+
+- 修改：`.gitignore`
+- 修改：`src/bioagent/datasets/repository.py`
+- 修改：`src/bioagent/datasets/validator.py`
+- 修改：`src/bioagent/domain/qc.py`
+- 修改：`tests/unit/datasets/test_repository.py`
+- 修改：`tests/unit/datasets/test_validator.py`
+- 修改：`tests/unit/domain/test_runs.py`
+- 修改：`docs/superpowers/plans/2026-08-15-bio-agent-mvp.md`
+- 修改：`docs/progress/current-state.md`
+
+- [x] **步骤 1：用失败测试复现 3 个阶段审查问题**
+
+分别确认：重复 selected factor 会触发 pandas 裸 `ValueError`、篡改 dataset 文件后仓库仍返回路径、`QCReport.status` 可与 issues 的最高严重级别不一致且可在构造后被改坏。
+
+- [x] **步骤 2：实现稳定的 metadata 列名与文件完整性校验**
+
+重复 metadata 列统一返回 FAIL issue `DUPLICATE_METADATA_COLUMN`，并在访问 factor 前确认它恰好出现 1 次。`DatasetRepository.paths()` 与 `hashes()` 每次读取都重新计算 counts 和 metadata 的 SHA-256；不匹配时抛出 `DatasetIntegrityError`，不把篡改后的文件交给解析或执行层。
+
+- [x] **步骤 3：强制 QC 聚合不变量并明确浅层不可变边界**
+
+`QCReport` 在构造时要求 status 等于 issues 的最高严重级别，并冻结 report、issue 及 issues tuple；公开 `model_copy(update=...)` 也必须重新校验且保留 shallow/deep copy 语义，防止构造后或复制时破坏该不变量。`.coverage` 加入忽略规则。`DatasetValidation` 只承诺容器级浅层不可变；后续执行边界必须重新解析仓库文件、复算哈希并重新运行确定性 validator。
+
+- [x] **步骤 4：运行定向与完整质量门禁**
+
+```powershell
+uv run pytest tests/unit/datasets/test_validator.py tests/unit/datasets/test_repository.py tests/unit/domain/test_runs.py -v -p no:cacheprovider
+uv run pytest -v -p no:cacheprovider
+uv run ruff check .
+uv run mypy src
+git diff --check
+```
+
+预期：测试、ruff、mypy 和 Git whitespace 检查全部退出 0。
+
+- [x] **步骤 5：Commit**
+
+```powershell
+git add .gitignore src/bioagent/datasets/repository.py src/bioagent/datasets/validator.py src/bioagent/domain/qc.py tests/unit/datasets/test_repository.py tests/unit/datasets/test_validator.py tests/unit/domain/test_runs.py docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
+git diff --cached --check
+git commit -m "fix(任务3.1): 加固数据完整性与 QC 不变量"
 ```
 
 ### 任务 4：实现 Artifact Store 与 provenance manifest
@@ -949,7 +995,7 @@ def test_controller_reuses_completed_identical_plan(controller, approved_plan, s
 
 - [ ] **步骤 3：实现 ExecutionController**
 
-Controller 负责解析安全路径、创建 attempt、生成参数 JSON、调用 Registry 工具、运行输出 QC、更新 run 状态和 manifest。它不包含 LLM、HTTP 或 Streamlit 逻辑。
+Controller 负责解析安全路径、创建 attempt、生成参数 JSON、调用 Registry 工具、运行输出 QC、更新 run 状态和 manifest。每次进入执行边界都必须通过 `DatasetRepository.paths()` 重新核对文件 SHA-256，再从磁盘重新解析并调用 `validate_dataset()`；不得复用或信任之前返回的 `DatasetValidation` 快照。它不包含 LLM、HTTP 或 Streamlit 逻辑。
 
 - [ ] **步骤 4：实现 LocalJobRunner**
 

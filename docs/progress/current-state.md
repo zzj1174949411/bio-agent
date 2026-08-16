@@ -1,19 +1,19 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-08-15
+**最后更新：** 2026-08-16
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 3 已实现并通过验证，等待在新会话开始 Task 4
+**当前阶段：** Task 3.1 阶段审查修复已实现并通过验证，下一任务为 Task 4
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认当前任务仍是「任务 4：实现 Artifact Store 与 provenance manifest」。
+4. 确认 Task 3.1 已单独提交，当前任务仍是「任务 4：实现 Artifact Store 与 provenance manifest」。
 5. 只执行任务 4，不提前实现任务 5。
 
 ## 已完成
@@ -36,10 +36,14 @@
 - 已保真解析 feature ID、sample ID 和 metadata 文本，并严格拒绝字段数与表头不一致的数据行。
 - 已实现基于 UUID4、固定内部文件名、后缀白名单和解析后路径边界检查的 `DatasetRepository`。
 - Dataset 写入后会计算并持久化 counts 与 metadata 的 SHA-256，供后续 provenance 使用。
-- 已实现不可变 `DatasetValidation`，返回清洗后的整数 counts、按 counts 顺序重排的 metadata、结构化 QC 和全零 feature 数量。
+- 已实现浅层不可变 `DatasetValidation`，返回清洗后的整数 counts、按 counts 顺序重排的 metadata、结构化 QC 和全零 feature 数量；冻结容器不代表内部 DataFrame 深度不可变。
 - 已用稳定错误码覆盖重复 ID、负数、非整数、非有限值、R integer 越界、样本集合不匹配、factor/level 错误、低重复数和零文库。
 - metadata 确定性重排会记录 `METADATA_REORDERED` 审计事件；全零 feature 会记录 `ZERO_FEATURE_REMOVED`。
 - 已完成任务 1–3 整体复盘：实现仍遵循 LLM 与确定性计算分离、强类型契约、安全路径和 provenance 边界，未引入任务 4 或多 Agent 运行时逻辑。
+- Task 3.1 已拒绝重复 metadata 列名并返回稳定 `DUPLICATE_METADATA_COLUMN`，selected factor 重复不再泄漏 pandas 裸 `ValueError`。
+- `DatasetRepository.paths()` 与 `hashes()` 现在每次读取都复算 counts 和 metadata 的 SHA-256，篡改时抛出 `DatasetIntegrityError`。
+- `QCReport` 现在按 issues 最高严重级别强制聚合 status；report、issue 与 issues tuple 均冻结，构造后不能破坏该不变量。
+- `.coverage` 已加入 `.gitignore`；后续 Execution Controller 的计划验收条件已明确要求重新核对仓库哈希、从磁盘解析并重新运行 validator，不信任旧 `DatasetValidation` 快照。
 
 ## 当前环境
 
@@ -82,6 +86,13 @@
 - 提交前 `uv run ruff check .`：All checks passed；`git diff --check` 退出码为 0。
 - 独立代码审查复核：4 个 Important 全部关闭，无 Critical、Important 或 Minor，结论为可以提交。
 - 当前 shell 仍需使用 `C:\Users\zake\.local\bin\uv.exe` 绝对路径；沙盒内将 `UV_CACHE_DIR` 指向任务专用临时目录以避开全局缓存 ACL。
+- Task 3.1 重复 metadata 列红灯：selected factor 重复触发 pandas `ValueError: The truth value of a Series is ambiguous`，非 factor 列重复未产生 FAIL；修复后的参数化测试 2 passed。
+- Task 3.1 文件完整性红灯：测试收集因缺少 `DatasetIntegrityError` 失败；加入读取时 SHA-256 复核后 repository 测试 9 passed。
+- Task 3.1 QC 一致性红灯：4 种 status/issues 不一致输入均未抛异常，且构造后可改写 status；加入聚合 validator 与冻结结构后，又由独立审查发现 `model_copy(update=...)` 绕过，补充 2 个 RED 测试并强制复制路径重新校验。合法复制的 serializer warning 与 shallow/deep 语义也以 RED 测试复现并修复；domain 测试最终 11 passed。
+- Task 3.1 repository 测试最终 11 passed，篡改 counts/metadata 时 `paths()` 与 `hashes()` 两个公共入口均被覆盖。
+- Task 3.1 定向回归 `uv run pytest tests/unit/datasets/test_validator.py tests/unit/datasets/test_repository.py tests/unit/domain/test_runs.py -v -p no:cacheprovider`：46 passed。
+- Task 3.1 完整回归 `uv run pytest -v -p no:cacheprovider`：58 passed；`uv run ruff check .`：All checks passed；`uv run mypy src`：Success，10 个源文件无问题；`git diff --check` 退出码为 0。
+- Task 3.1 独立代码审查的 QC copy 绕过与 repository 回归缺口均已关闭；复核提出的进度证据与 copy 语义收尾也已修正。
 
 ## 阻塞项
 
@@ -91,7 +102,7 @@
 
 任务 4：实现 Artifact Store 与 provenance manifest。
 
-下一会话应先确认 Task 3 的提交和 Git 状态，再按 TDD 创建任务 4 的路径与哈希失败测试；不要提前实现 R/DESeq2 工具。
+下一会话应先确认 Task 3.1 的独立提交和 Git 状态，再按 TDD 创建任务 4 的路径与哈希失败测试；不要提前实现 R/DESeq2 工具。
 
 ## 新会话启动提示词
 

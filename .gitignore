@@ -5,6 +5,7 @@ BIO_AGENT_ARCHITECTURE_MEMORY.md
 .venv/
 __pycache__/
 .pytest_cache/
+.coverage
 .mypy_cache/
 .ruff_cache/
 *.py[cod]

@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 
-from bioagent.datasets.repository import DatasetRepository
+from bioagent.datasets.repository import DatasetIntegrityError, DatasetRepository
 
 COUNTS = b"feature_id,S1\nG1,1\n"
 METADATA = b"sample_id\tcondition\nS1\tA\n"
@@ -33,6 +33,28 @@ def test_create_persists_sha256_for_provenance(tmp_path: Path) -> None:
     assert hashes.metadata_sha256 == sha256(METADATA).hexdigest()
     with pytest.raises(FrozenInstanceError):
         hashes.counts_sha256 = "tampered"
+
+
+@pytest.mark.parametrize(
+    ("file_name", "label"),
+    [("counts.csv", "counts"), ("metadata.tsv", "metadata")],
+)
+@pytest.mark.parametrize("accessor", ["paths", "hashes"])
+def test_repository_rejects_tampered_dataset_files(
+    tmp_path: Path,
+    file_name: str,
+    label: str,
+    accessor: str,
+) -> None:
+    repository = DatasetRepository(tmp_path)
+    dataset_id = repository.create(COUNTS, METADATA, ".csv", ".tsv")
+    (tmp_path / dataset_id / file_name).write_bytes(b"tampered")
+
+    with pytest.raises(
+        DatasetIntegrityError,
+        match=rf"{label} SHA-256 mismatch",
+    ):
+        getattr(repository, accessor)(dataset_id)
 
 
 @pytest.mark.parametrize(
