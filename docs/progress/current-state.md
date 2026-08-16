@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 3.1 阶段审查修复已实现并通过验证，下一任务为 Task 4
+**当前阶段：** Task 4 Artifact Store 与 provenance manifest 已实现并通过验证，下一任务为 Task 5
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 3.1 已单独提交，当前任务仍是「任务 4：实现 Artifact Store 与 provenance manifest」。
-5. 只执行任务 4，不提前实现任务 5。
+4. 确认 Task 4 已单独提交，当前任务为「任务 5：实现可独立验证的 R/DESeq2 工具」。
+5. 只执行任务 5，不提前实现任务 6。
 
 ## 已完成
 
@@ -44,6 +44,11 @@
 - `DatasetRepository.paths()` 与 `hashes()` 现在每次读取都复算 counts 和 metadata 的 SHA-256，篡改时抛出 `DatasetIntegrityError`。
 - `QCReport` 现在按 issues 最高严重级别强制聚合 status；report、issue 与 issues tuple 均冻结，构造后不能破坏该不变量。
 - `.coverage` 已加入 `.gitignore`；后续 Execution Controller 的计划验收条件已明确要求重新核对仓库哈希、从磁盘解析并重新运行 validator，不信任旧 `DatasetValidation` 快照。
+- 已实现使用 UUID4 的 `ArtifactManager`，为每个 run 创建 `input/`、`plans/`、`attempts/` 和 `report/` 受控目录。
+- artifact ID 统一使用 POSIX 相对路径，拒绝绝对路径、Windows drive、反斜杠、空路径、`.`、`..` 和解析后越界路径。
+- `write_bytes()` 与确定性 `write_json()` 返回实际写入字节的 SHA-256 和相对路径，manifest 不保存主机绝对路径。
+- 已定义冻结且复制时重新校验的 `ArtifactRecord`、`ApprovalRecord`、`AttemptRecord` 和 `RunManifest`；manifest 覆盖输入哈希、软件版本、Git commit、计划/审批、比较参数、时间、状态、QC、attempt 和产物哈希。
+- manifest 先完整写入同目录 `manifest.json.tmp`，再通过 `Path.replace()` 原子替换；替换失败时旧 manifest 保持不变且临时文件被清理。
 
 ## 当前环境
 
@@ -93,6 +98,10 @@
 - Task 3.1 定向回归 `uv run pytest tests/unit/datasets/test_validator.py tests/unit/datasets/test_repository.py tests/unit/domain/test_runs.py -v -p no:cacheprovider`：46 passed。
 - Task 3.1 完整回归 `uv run pytest -v -p no:cacheprovider`：58 passed；`uv run ruff check .`：All checks passed；`uv run mypy src`：Success，10 个源文件无问题；`git diff --check` 退出码为 0。
 - Task 3.1 独立代码审查的 QC copy 绕过与 repository 回归缺口均已关闭；复核提出的进度证据与 copy 语义收尾也已修正。
+- Task 4 manager 红灯：`ModuleNotFoundError: No module named 'bioagent.artifacts'`，符合路径与哈希功能尚不存在的预期。
+- Task 4 manifest 红灯：缺少 `ApprovalRecord` 等 provenance 模型导致测试收集失败，符合预期。
+- `uv run pytest tests/unit/artifacts -v -p no:cacheprovider`：16 passed；覆盖运行目录、路径穿越、确定性 JSON、SHA-256、完整 provenance、原子替换和替换故障保护。
+- Task 4 完整回归 `uv run pytest -v -p no:cacheprovider`：74 passed；`uv run ruff check .`：All checks passed；`uv run mypy src`：Success，13 个源文件无问题；`git diff --check` 退出码为 0。
 
 ## 阻塞项
 
@@ -100,15 +109,15 @@
 
 ## 下一任务
 
-任务 4：实现 Artifact Store 与 provenance manifest。
+任务 5：实现可独立验证的 R/DESeq2 工具。
 
-下一会话应先确认 Task 3.1 的独立提交和 Git 状态，再按 TDD 创建任务 4 的路径与哈希失败测试；不要提前实现 R/DESeq2 工具。
+下一会话应先确认 Task 4 的独立提交和 Git 状态，再按 TDD 初始化隔离 R 环境并编写 R 契约失败测试；不要提前实现 Tool Registry、Python R Runner 或任务 6 内容。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 4。过程中解释关键 Agent 工程概念，完成测试、
-更新进度文件并提交，但不要开始任务 5。
+检查 Git 状态后只执行任务 5。过程中解释关键 Agent 工程概念，完成测试、
+更新进度文件并提交，但不要开始任务 6。
 ```

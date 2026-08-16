@@ -620,7 +620,7 @@ git commit -m "fix(任务3.1): 加固数据完整性与 QC 不变量"
 - 创建：`tests/unit/artifacts/test_manager.py`
 - 创建：`tests/unit/artifacts/test_manifest.py`
 
-- [ ] **步骤 1：编写路径与哈希测试**
+- [x] **步骤 1：编写路径与哈希测试**
 
 ```python
 from pathlib import Path
@@ -649,15 +649,15 @@ def test_manifest_uses_relative_paths_and_hashes(tmp_path: Path) -> None:
 
 预期：FAIL，artifact 模块尚不存在。
 
-- [ ] **步骤 2：实现运行目录和安全解析**
+- [x] **步骤 2：实现运行目录和安全解析**
 
 `ArtifactManager` 创建设计规格中的 `input/`、`plans/`、`attempts/` 和 `report/`。所有写入都通过 `write_bytes` 或 `write_json`；`resolve` 拒绝绝对路径、`..` 和越界路径。
 
-- [ ] **步骤 3：实现 manifest 模型与原子写入**
+- [x] **步骤 3：实现 manifest 模型与原子写入**
 
 `manifest.py` 使用 Pydantic 定义 `ArtifactRecord`、`ApprovalRecord`、`AttemptRecord` 和 `RunManifest`。写入流程先写 `manifest.json.tmp`，再用 `Path.replace()` 原子替换。manifest 必须包含设计规格第 10 节列出的全部字段。
 
-- [ ] **步骤 4：运行测试**
+- [x] **步骤 4：运行测试**
 
 运行：
 
@@ -669,7 +669,7 @@ uv run mypy src
 
 预期：全部 PASS，路径穿越测试被拒绝。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```powershell
 git add src/bioagent/artifacts tests/unit/artifacts
