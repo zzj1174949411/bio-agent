@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 7 已实现并通过完整验证，下一任务为 Task 8
+**当前阶段：** Task 8 已实现并通过完整验证，下一任务为 Task 9
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 7 已单独提交，当前任务为「任务 8：实现 LangGraph 审批状态机与 SQLite checkpoint」。
-5. 只执行任务 8，不提前实现任务 9。
+4. 确认 Task 8 已单独提交，当前任务为「任务 9：实现 Execution Controller 与本地单 Worker」。
+5. 只执行任务 9，不提前实现任务 10。
 
 ## 已完成
 
@@ -67,6 +67,12 @@
 - Task 7 已实现 `AnalysisPlanner`：系统提示固定 bulk RNA-seq 双组 DESeq2 范围和 numerator 相对 denominator 方向，禁止任意代码、formula、跳过审批或自动更换统计方法。
 - Planner 使用 `with_structured_output(AnalysisPlan)`；模型返回 Pydantic 实例时先转成 Python round-trip payload，再执行 `AnalysisPlan` 校验，防止同类实例跳过重验。首次 schema 失败只追加不含原始 input/context/url 的清洗错误并重试 1 次，第二次失败向调用方抛出 `ValidationError`。
 - Planner 在调用模型前从完整 dump 重建并重新验证可信 summary，阻止 `model_copy(update=...)` 绕过；模型返回后确定性核对 dataset ID、factor、恰好两个观测 levels 和比较集合，语义错误不向模型重试，也不会把模型或用户任意代码传入执行层。
+- Task 8 已实现严格的 UUID4 `WorkflowInput` 与受约束审批恢复命令；初始输入不能注入 status、plan、approval、attempt 或输出字段，同一 thread 不能被第二份初始输入覆盖，thread ID 与 run ID 必须一致。
+- Task 8 已实现显式 LangGraph 节点与路由：可信摘要加载、计划生成与重验、人工审批 interrupt、受控执行、QC 重验、报告和完成；验证错误进入 `await_user`，执行错误进入 `failed`，拒绝与取消不会调用 executor。
+- 审批支持 approve、revise/modify、reject 和 cancel；计划修订递增 `plan_revision`、清除旧审批并再次 interrupt，非法修订保持 `AWAITING_APPROVAL`，旧 revision 不能批准新计划。
+- executor 只接收 JSON 深复制的隔离状态，只能返回 QC；不能原位或通过返回值覆盖计划、审批、状态、attempt 或报告。缺失、非法或 `FAIL` QC 进入 `FAILED`，仅 PASS/WARN 在确定性报告完成后转为 `COMPLETED`。
+- 获批时先生成并 checkpoint 稳定 `attempt_id`，为 Task 9 的 plan hash、attempt 记录和产物校验提供恢复身份；跨外部副作用的执行幂等仍按批准计划由 Task 9 实现。
+- Task 8 已实现独立 SQLite checkpoint context manager，以及 UUID4、解析后边界、payload 身份、状态、唯一临时文件、fsync、原子替换和失败清理保护的 `RunRepository`；run.json 仅作为 API 查询索引，科研证据仍由 manifest/artifact 保存。
 
 ## 当前环境
 
@@ -146,6 +152,11 @@
 - Task 7 review 修复 C 的 RED：被 `model_copy(update=...)` 篡改为 `alpha = 2.0` 的 `AnalysisPlan` 实例被直接返回，新用例 1 failed；将 Pydantic 返回值先完整 dump 为 Python payload 再校验后 1 passed。
 - Task 7 独立规格审查通过；独立代码质量审查发现的 3 个 Important 均已用回归测试关闭，最终复审无 Critical 或 Important。
 - Task 7 最终门禁：llm 定向测试 16 passed；完整 Python 回归 183 passed；Task 7 定向 ruff、全仓 ruff 与 mypy 均退出 0；`git diff --check` 和 `git diff --cached --check` 均退出 0。
+- Task 8 初始红灯：workflow 与 storage 模块尚不存在，定向 pytest 收集得到 2 个预期 `ModuleNotFoundError`，退出码为 1。
+- Task 8 审查回归先后复现并关闭：预置 `QUEUED` 绕过审批、非 JSON 对象进入 SQLite、缺失/FAIL QC 被误报完成、executor 覆盖或原位污染状态、非法计划语义进入审批、非法 revision 错误取消、run/thread/repository 身份不一致和 Windows 路径别名等问题。
+- Task 8 定向测试 `uv run --offline pytest tests/unit/workflow tests/integration/test_checkpoint_resume.py -v -p no:cacheprovider`：28 passed；覆盖审批前零执行、批准后一次执行、修订重新审批、拒绝/取消、错误路由、QC、状态隔离、RunRepository 与跨 graph SQLite 恢复。
+- Task 8 完整 Python 回归 `uv run --offline pytest -v -p no:cacheprovider`：211 passed；`uv run --offline ruff check .`：All checks passed；`uv run --offline mypy src`：Success，29 个源文件无问题；`git diff --check` 退出码为 0。
+- Task 8 独立规格审查与代码质量审查的全部 Critical/Important 均已用回归测试关闭；两位审查者最终复审均为 Critical 0、Important 0，未修改项目文件。
 
 ## 阻塞项
 
@@ -153,15 +164,15 @@
 
 ## 下一任务
 
-任务 8：实现 LangGraph 审批状态机与 SQLite checkpoint。
+任务 9：实现 Execution Controller 与本地单 Worker。
 
-下一会话应先确认 Task 7 的独立提交和 Git 状态，再按 TDD 编写审批前不得执行、批准后只执行 1 次及 checkpoint 恢复的失败测试；不要提前实现任务 9 内容。
+下一会话应先确认 Task 8 的独立提交和 Git 状态，再按 TDD 编写审批、plan hash、幂等复用和本地单 Worker 的失败测试；不要提前实现任务 10 内容。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 8。先按 TDD 编写审批中断、恢复与持久化失败测试，
-完成测试、更新进度文件并提交，不要提前进入任务 9。
+检查 Git 状态后只执行任务 9。先按 TDD 编写审批、plan hash、幂等复用与
+本地单 Worker 失败测试，完成测试、更新进度文件并提交，不要提前进入任务 10。
 ```

@@ -964,7 +964,7 @@ git commit -m "feat(任务7): 添加可切换模型与结构化分析计划"
 - 创建：`tests/unit/workflow/test_graph.py`
 - 创建：`tests/integration/test_checkpoint_resume.py`
 
-- [ ] **步骤 1：编写“未审批不执行”测试**
+- [x] **步骤 1：编写“未审批不执行”测试**
 
 ```python
 from langgraph.checkpoint.memory import InMemorySaver
@@ -982,19 +982,19 @@ def test_graph_interrupts_before_execution(fake_planner, spy_executor) -> None:
 
 另一个测试使用 `Command(resume={"action": "approve", "plan_revision": 1})` 恢复，并断言 executor 仅调用 1 次。
 
-- [ ] **步骤 2：定义 JSON 可序列化 WorkflowState**
+- [x] **步骤 2：定义 JSON 可序列化 WorkflowState**
 
 `state.py` 只保存字符串、数字、布尔、字典和列表；DataFrame、Path、模型对象和 subprocess 句柄不得进入 checkpoint。状态包含 run ID、dataset ID、用户目标、计划 JSON、计划版本、审批、attempt ID、run status、QC 和错误。
 
-- [ ] **步骤 3：实现单职责节点与显式路由**
+- [x] **步骤 3：实现单职责节点与显式路由**
 
 节点顺序：`load_summary → plan → validate_plan → approval_interrupt → execute → validate_outputs → report → complete`。错误路由按稳定错误类型进入 `await_user` 或 `failed`；没有返回 `plan` 的无限循环边。
 
-- [ ] **步骤 4：实现 checkpoint 与 RunRepository**
+- [x] **步骤 4：实现 checkpoint 与 RunRepository**
 
 `checkpoint.py` 返回 `SqliteSaver`，数据库只保存 LangGraph 状态。`storage/runs.py` 原子读写 `runs/<run_id>/run.json`，作为 API 查询索引；科研证据仍以 manifest 为准。
 
-- [ ] **步骤 5：运行中断恢复测试**
+- [x] **步骤 5：运行中断恢复测试**
 
 运行：
 
@@ -1006,7 +1006,7 @@ uv run mypy src
 
 预期：全部 PASS；同一 thread ID 可跨 graph 实例恢复，审批前 executor 调用数为 0。
 
-- [ ] **步骤 6：Commit**
+- [x] **步骤 6：Commit**
 
 ```powershell
 git add src/bioagent/workflow src/bioagent/storage tests/unit/workflow tests/integration/test_checkpoint_resume.py
