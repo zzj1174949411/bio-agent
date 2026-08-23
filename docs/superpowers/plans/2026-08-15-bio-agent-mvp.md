@@ -833,7 +833,7 @@ git commit -m "feat(DESeq2): 添加受控差异分析工具"
 - 创建：`tests/unit/execution/test_r_runner.py`
 - 创建：`tests/integration/test_deseq2_runner.py`
 
-- [ ] **步骤 1：编写 Registry 和命令安全测试**
+- [x] **步骤 1：编写 Registry 和命令安全测试**
 
 ```python
 from pathlib import Path
@@ -862,19 +862,19 @@ Registry 测试还要拒绝未知 YAML 字段、绝对入口路径、`..` 路径
 
 预期：FAIL，相应模块尚不存在。
 
-- [ ] **步骤 2：实现版本化 ToolSpec**
+- [x] **步骤 2：实现版本化 ToolSpec**
 
 `registry.py` 用 Pydantic 解析 YAML，返回不可变 `ToolSpec`；启动时验证入口位于项目根目录且所有产物路径均为相对路径。`ToolRegistry.get("deseq2")` 是 MVP 唯一成功查询。
 
-- [ ] **步骤 3：实现 RRunner**
+- [x] **步骤 3：实现 RRunner**
 
 `r_runner.py` 先将 Registry 中的固定入口相对项目根目录解析为绝对路径，再使用 `subprocess.run(argv, shell=False, cwd=attempt_dir, timeout=spec.timeout_seconds, capture_output=True, text=True, check=False, env=minimal_env)`。参数 JSON 路径也在调用前解析；stdout 和 stderr 分别写入 artifact 日志；超时、取消、非 0 退出码映射为稳定错误类型。
 
-- [ ] **步骤 4：实现 DESeq2 输出适配与 QC**
+- [x] **步骤 4：实现 DESeq2 输出适配与 QC**
 
 `tools/deseq2.py` 将 `AnalysisPlan` 转成参数 JSON，只写入受控输入和 attempt 路径；运行后检查必需文件、CSV 列、结果行数、NA padj 比例、PCA 坐标和 `execution_summary.json`。NA padj 比例产生 `WARN`，缺失产物产生 `FAIL`。
 
-- [ ] **步骤 5：运行 Mock 单元测试与真实 R 集成测试**
+- [x] **步骤 5：运行 Mock 单元测试与真实 R 集成测试**
 
 运行：
 
@@ -887,7 +887,7 @@ uv run mypy src
 
 预期：全部 PASS；真实集成测试的 log2 fold change 方向与 R 基准一致。
 
-- [ ] **步骤 6：Commit**
+- [x] **步骤 6：Commit**
 
 ```powershell
 git add src/bioagent/tools src/bioagent/execution tests/unit/tools tests/unit/execution tests/integration/test_deseq2_runner.py

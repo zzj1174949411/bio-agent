@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 5 已实现并通过定向验证，下一任务为 Task 6
+**当前阶段：** Task 6 已实现并通过完整验证，下一任务为 Task 7
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 4.1 已单独提交，当前任务为「任务 5：实现可独立验证的 R/DESeq2 工具」。
-5. 只执行任务 5，不提前实现任务 6。
+4. 确认 Task 6 已单独提交，当前任务为「任务 7：实现 DeepSeek/Ollama 工厂与结构化 Planner」。
+5. 只执行任务 7，不提前实现任务 8。
 
 ## 已完成
 
@@ -57,6 +57,11 @@
 - Task 5 已实现确定性的 `run_deseq2()`、`write_deseq2_outputs()` 和固定 200 基因 fixture；metadata 会按 counts 列顺序重排，比较方向覆盖 AD/Control 与 Control/AD。
 - Task 5 的设计公式使用固定内部列名，不把用户提供的 factor 字符串交给 R formula 解析；回归测试覆盖带表达式字符的恶意列名。
 - Task 5 已实现仅接受一个 JSON 参数文件的 `r/deseq2/run.R`，严格白名单、不执行 JSON 中的代码或路径表达式，并登记 15 个 CSV/JSON/PNG/PDF/TXT 产物。
+- Task 6 已实现严格、冻结且复制时重新校验的版本化 `ToolSpec`；Registry 只加载 DESeq2，拒绝未知字段、非固定参数、重复输入、不安全入口和不安全产物路径。
+- Task 6 已实现 `shell=False`、参数向量调用的 `RRunner`；入口、参数和 attempt 均在项目根内解析，stdout/stderr 写入 attempt 独立日志，超时、取消、启动失败和非零退出使用稳定错误类型。
+- Task 6 的 Runner 只继承 R/Windows 运行所需环境变量，并仅允许显式 R/renv 环境覆盖，避免把 DeepSeek 等应用 Secret 传入 R 子进程。
+- Task 6 已实现受控 DESeq2 参数 JSON 适配和确定性输出 QC；检查 15 个必需产物、固定 CSV 字段、feature/sample 身份、结果/样本行数、数值范围、PCA、size factor、显著结果与 execution summary，`padj = NA` 按比例记录 WARN。
+- 已完成任务 4–6 整体复盘：artifact/provenance、固定 R 工具、Registry/Runner/QC 三层边界可独立测试，LLM 仍未进入执行边界，也未实现任务 7 或任务 9 的编排逻辑。
 
 ## 当前环境
 
@@ -121,6 +126,13 @@
 - Task 5 R 源码解析与固定入口审计通过；runner 只 source 固定的 `functions.R`，未发现 `eval`、`system` 或 `shell` 任意执行路径。
 - Task 5 按默认 implicit snapshot 重新核验 renv 时，沙盒可写缓存路径已验证有效，但 Bioconductor/CRAN 仓库网络不可达导致 preflight 拒绝；随后仅以明确的 5 个直接依赖包（DESeq2、apeglm、jsonlite、pheatmap、testthat）整理 lockfile，未把全局 R 库中的 Seurat/WGCNA 等无关包带入。
 - 在 Codex 沙盒中，正常 `.Rprofile` 激活 renv 时会因 `AppData/Local/R/cache/R/renv` ACL 失败；验证使用项目 renv library 配合 `Rscript --vanilla`，未关闭 renv 重要检查。
+- Task 6 初始红灯：Registry、Runner 与 DESeq2 Python 适配模块均不存在，pytest 收集得到 3 个 `ModuleNotFoundError`，符合预期。
+- Task 6 审查回归红灯覆盖 ToolSpec 嵌套参数映射可修改、`model_copy()` 可绕过入口校验、额外参数/重复输入声明，以及 significant/normalized/size-factor CSV 和损坏数值/PCA 因子值未校验；均已修复并转绿。
+- Task 6 定向单元测试：`uv run pytest tests/unit/tools tests/unit/execution -v -p no:cacheprovider` 为 19 passed。
+- Task 6 独立审查确认无 Critical；启动文件隔离、产物实体身份和 significant results 一致性 3 个 Important 已用回归测试关闭。运行中强制终止建议与批准的 `subprocess.run()` 及 Task 9 的 preflight `Future.cancel()` 边界冲突，本任务保持执行前后取消映射，不改为 `Popen`。
+- Task 6 真实 R 集成：`uv run pytest tests/integration/test_deseq2_runner.py -v -p no:cacheprovider` 为 17 passed；固定 fixture 的 `GENE_001` 在 AD/Control 比较中 log2 fold change 为正，15 个必需产物通过 Python QC。
+- Task 6 完整 Python 回归：`uv run pytest -v -p no:cacheprovider` 为 167 passed；`uv run ruff check .` 和 `uv run mypy src` 均通过。
+- 任务 4–6 检查点复跑 R testthat：31 passed、0 failed；仅保留已记录的 testthat 使用 R 4.5.3 构建警告。
 
 ## 阻塞项
 
@@ -128,7 +140,7 @@
 
 ## 下一任务
 
-任务 6：实现 Tool Registry、R Runner 和确定性输出 QC。
+任务 7：实现 DeepSeek/Ollama 工厂与结构化 Planner。
 
 下一会话应先确认 Task 5 的独立提交和 Git 状态，再按 TDD 编写 Tool Registry 与 R Runner 的失败测试；不要提前实现任务 7 内容。
 
@@ -137,6 +149,6 @@
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 6。先按 TDD 编写 Registry/R Runner 失败测试，
-完成测试、更新进度文件并提交，不要提前进入任务 7。
+检查 Git 状态后只执行任务 7。先按 TDD 编写无 Key 与 Mock Planner 失败测试，
+完成测试、更新进度文件并提交，不要提前进入任务 8。
 ```
