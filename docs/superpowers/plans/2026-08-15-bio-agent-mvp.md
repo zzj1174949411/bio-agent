@@ -905,7 +905,7 @@ git commit -m "feat(执行): 添加安全 R Runner 与结果校验"
 - 创建：`tests/unit/llm/test_factory.py`
 - 创建：`tests/unit/llm/test_planner.py`
 
-- [ ] **步骤 1：编写无 Key 与 Mock 计划测试**
+- [x] **步骤 1：编写无 Key 与 Mock 计划测试**
 
 ```python
 import pytest
@@ -922,15 +922,15 @@ def test_deepseek_requires_key() -> None:
 
 Planner 测试使用实现 `with_structured_output` 的 FakeChatModel，断言输出只能是 `AnalysisPlan`，未知 metadata level 会在确定性验证阶段被拒绝。
 
-- [ ] **步骤 2：实现模型工厂**
+- [x] **步骤 2：实现模型工厂**
 
 `factory.py`：DeepSeek 使用 `ChatOpenAI(api_key=settings.deepseek_api_key, base_url=settings.deepseek_base_url, model=settings.deepseek_model, timeout=60, max_retries=2)`；Ollama 使用 `ChatOllama(base_url=settings.ollama_base_url, model=settings.ollama_model)`。工厂不创建自定义 Provider 继承树，不记录 SecretStr 内容。
 
-- [ ] **步骤 3：实现受约束 Planner**
+- [x] **步骤 3：实现受约束 Planner**
 
 `planner.py` 的输入只包含用户目标和经过清洗的数据摘要，不包含上传文件的自由文本。系统提示明确支持范围、比较方向和禁止事项；调用 `model.with_structured_output(AnalysisPlan)`；第一次 schema 失败时追加 Pydantic 错误并重试 1 次。
 
-- [ ] **步骤 4：运行测试**
+- [x] **步骤 4：运行测试**
 
 运行：
 
@@ -942,12 +942,12 @@ uv run mypy src
 
 预期：全部 PASS；测试期间无网络请求。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```powershell
-git add src/bioagent/llm tests/unit/llm
+git add src/bioagent/llm tests/unit/llm docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
 git diff --cached --check
-git commit -m "feat(规划): 添加可切换模型与结构化分析计划"
+git commit -m "feat(任务7): 添加可切换模型与结构化分析计划"
 ```
 
 ### 任务 8：实现 LangGraph 审批状态机与 SQLite checkpoint

@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 6 已实现并通过完整验证，下一任务为 Task 7
+**当前阶段：** Task 7 已实现并通过完整验证，下一任务为 Task 8
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 6 已单独提交，当前任务为「任务 7：实现 DeepSeek/Ollama 工厂与结构化 Planner」。
-5. 只执行任务 7，不提前实现任务 8。
+4. 确认 Task 7 已单独提交，当前任务为「任务 8：实现 LangGraph 审批状态机与 SQLite checkpoint」。
+5. 只执行任务 8，不提前实现任务 9。
 
 ## 已完成
 
@@ -62,6 +62,11 @@
 - Task 6 的 Runner 只继承 R/Windows 运行所需环境变量，并仅允许显式 R/renv 环境覆盖，避免把 DeepSeek 等应用 Secret 传入 R 子进程。
 - Task 6 已实现受控 DESeq2 参数 JSON 适配和确定性输出 QC；检查 15 个必需产物、固定 CSV 字段、feature/sample 身份、结果/样本行数、数值范围、PCA、size factor、显著结果与 execution summary，`padj = NA` 按比例记录 WARN。
 - 已完成任务 4–6 整体复盘：artifact/provenance、固定 R 工具、Registry/Runner/QC 三层边界可独立测试，LLM 仍未进入执行边界，也未实现任务 7 或任务 9 的编排逻辑。
+- Task 7 已实现 DeepSeek/Ollama 模型工厂；DeepSeek 缺少、为空或仅含空白的 API Key 时使用稳定错误拒绝，校验后仍把原 `SecretStr` 传给构造器，测试通过 Mock 构造器保证无网络访问。
+- Task 7 已定义最小 `PlanningDatasetSummary`，只包含 dataset ID、feature/sample 数量与经过约束的分类水平，不接受上传文件自由文本或额外字段；分类水平保存为可正常 JSON 序列化的深层不可变快照。
+- Task 7 已实现 `AnalysisPlanner`：系统提示固定 bulk RNA-seq 双组 DESeq2 范围和 numerator 相对 denominator 方向，禁止任意代码、formula、跳过审批或自动更换统计方法。
+- Planner 使用 `with_structured_output(AnalysisPlan)`；模型返回 Pydantic 实例时先转成 Python round-trip payload，再执行 `AnalysisPlan` 校验，防止同类实例跳过重验。首次 schema 失败只追加不含原始 input/context/url 的清洗错误并重试 1 次，第二次失败向调用方抛出 `ValidationError`。
+- Planner 在调用模型前从完整 dump 重建并重新验证可信 summary，阻止 `model_copy(update=...)` 绕过；模型返回后确定性核对 dataset ID、factor、恰好两个观测 levels 和比较集合，语义错误不向模型重试，也不会把模型或用户任意代码传入执行层。
 
 ## 当前环境
 
@@ -133,6 +138,14 @@
 - Task 6 真实 R 集成：`uv run pytest tests/integration/test_deseq2_runner.py -v -p no:cacheprovider` 为 17 passed；固定 fixture 的 `GENE_001` 在 AD/Control 比较中 log2 fold change 为正，15 个必需产物通过 Python QC。
 - Task 6 完整 Python 回归：`uv run pytest -v -p no:cacheprovider` 为 167 passed；`uv run ruff check .` 和 `uv run mypy src` 均通过。
 - 任务 4–6 检查点复跑 R testthat：31 passed、0 failed；仅保留已记录的 testthat 使用 R 4.5.3 构建警告。
+- Task 7 初始红灯：`uv run --offline pytest tests/unit/llm -v -p no:cacheprovider` 因 `bioagent.llm` 尚不存在产生 2 个预期 `ModuleNotFoundError`，退出码为 1。
+- Task 7 定向单元测试：`uv run --offline pytest tests/unit/llm -v -p no:cacheprovider` 为 16 passed；工厂构造器全部使用 Mock，无网络请求。
+- Task 7 静态检查：`uv run --offline ruff check src/bioagent/llm tests/unit/llm` 为 `All checks passed!`；`uv run --offline mypy src` 为 22 个源文件无问题。
+- Task 7 review 修复 A 的 RED：空 key 由 provider 抛出错误消息不符，纯空白 key 未抛异常，参数化用例 2 failed；最小校验修复后 factory 测试 5 passed，错误消息固定为 `DeepSeek API key is required`。
+- Task 7 review 修复 B 的 RED：summary 嵌套 dict 可修改，copy 绕过会在模型调用后才失败，定向用例 2 failed；加入只读映射、字段 serializer 和 `plan()` 边界重验后 2 passed。
+- Task 7 review 修复 C 的 RED：被 `model_copy(update=...)` 篡改为 `alpha = 2.0` 的 `AnalysisPlan` 实例被直接返回，新用例 1 failed；将 Pydantic 返回值先完整 dump 为 Python payload 再校验后 1 passed。
+- Task 7 独立规格审查通过；独立代码质量审查发现的 3 个 Important 均已用回归测试关闭，最终复审无 Critical 或 Important。
+- Task 7 最终门禁：llm 定向测试 16 passed；完整 Python 回归 183 passed；Task 7 定向 ruff、全仓 ruff 与 mypy 均退出 0；`git diff --check` 和 `git diff --cached --check` 均退出 0。
 
 ## 阻塞项
 
@@ -140,15 +153,15 @@
 
 ## 下一任务
 
-任务 7：实现 DeepSeek/Ollama 工厂与结构化 Planner。
+任务 8：实现 LangGraph 审批状态机与 SQLite checkpoint。
 
-下一会话应先确认 Task 5 的独立提交和 Git 状态，再按 TDD 编写 Tool Registry 与 R Runner 的失败测试；不要提前实现任务 7 内容。
+下一会话应先确认 Task 7 的独立提交和 Git 状态，再按 TDD 编写审批前不得执行、批准后只执行 1 次及 checkpoint 恢复的失败测试；不要提前实现任务 9 内容。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 7。先按 TDD 编写无 Key 与 Mock Planner 失败测试，
-完成测试、更新进度文件并提交，不要提前进入任务 8。
+检查 Git 状态后只执行任务 8。先按 TDD 编写审批中断、恢复与持久化失败测试，
+完成测试、更新进度文件并提交，不要提前进入任务 9。
 ```
