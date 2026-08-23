@@ -741,7 +741,7 @@ git commit -m "fix(任务4.1): 加固产物路径与 manifest 不变量"
 - 生成：`renv/settings.json`
 - 生成：`renv.lock`
 
-- [ ] **步骤 1：初始化隔离的 R 环境**
+- [x] **步骤 1：初始化隔离的 R 环境**
 
 运行：
 
@@ -755,7 +755,7 @@ Rscript -e "renv::snapshot(prompt=FALSE)"
 
 预期：`renv.lock` 记录 R 4.5.2、DESeq2、apeglm、jsonlite、ggplot2、pheatmap 和 testthat。
 
-- [ ] **步骤 2：编写失败的 R 契约测试**
+- [x] **步骤 2：编写失败的 R 契约测试**
 
 `r/tests/testthat/test-deseq2.R` 使用固定种子生成 200 个基因、AD/Control 各 3 个样本的整数矩阵，并断言：
 
@@ -780,9 +780,9 @@ test_that("DESeq2 comparison direction is numerator over denominator", {
 
 预期：FAIL，`make_bulk_fixture` 和 `run_deseq2` 尚不存在。
 
-`r/tests/testthat/helper-source.R` 固定执行 `source("r/deseq2/functions.R", local=FALSE)`，确保从项目根目录运行 testthat 时加载同一实现文件。
+`r/tests/testthat/helper-source.R` 从 helper 自身位置向上定位项目根目录，再加载 `r/deseq2/functions.R`，因此不依赖 testthat 改变后的工作目录。
 
-- [ ] **步骤 3：实现 DESeq2 纯函数**
+- [x] **步骤 3：实现 DESeq2 纯函数**
 
 `functions.R` 必须导出 4 个精确接口：
 
@@ -793,15 +793,15 @@ test_that("DESeq2 comparison direction is numerator over denominator", {
 
 固定实现行为：metadata 按 counts 列顺序重排；所选 factor 在 MVP 中必须恰好包含 2 个水平；denominator 通过 `relevel()` 设为 reference；使用 `results(dds, contrast=c(factor, numerator, denominator), alpha=alpha)`；启用 shrink 时从 `setdiff(resultsNames(dds), "Intercept")` 取得唯一 coefficient 并调用 `lfcShrink(type="apeglm")`；结果表按 `padj`、`pvalue` 稳定排序；输出 normalized counts、PCA 坐标、全部结果、显著结果、size factors 和 session info。
 
-- [ ] **步骤 4：实现唯一 Rscript 入口**
+- [x] **步骤 4：实现唯一 Rscript 入口**
 
 `run.R` 只接收 1 个 JSON 参数文件路径，检查字段白名单并调用纯函数。它创建 PNG/PDF 图和 `execution_summary.json`，发生错误时写入 stderr 并以非 0 退出；不解析或执行 JSON 中的代码和路径表达式。使用 `make_bulk_fixture(seed=42L)` 生成并提交 2 个 CLI fixture CSV，`deseq2_parameters.json` 只引用这 2 个固定输入和测试输出目录。
 
-- [ ] **步骤 5：定义 Tool Registry 条目**
+- [x] **步骤 5：定义 Tool Registry 条目**
 
 `tool_specs/deseq2.yaml` 明确：`schema_version: "1.0"`、固定入口 `r/deseq2/run.R`、超时 1800 秒、输入类型、计划参数、必需产物、运行前规则和运行后规则。不登记 edgeR、富集或任意脚本执行能力。
 
-- [ ] **步骤 6：运行 R 测试与命令行烟雾测试**
+- [x] **步骤 6：运行 R 测试与命令行烟雾测试**
 
 运行：
 
@@ -812,10 +812,10 @@ Rscript r/deseq2/run.R tests/fixtures/deseq2_parameters.json
 
 预期：testthat 0 failures；烟雾测试生成全部必需产物，进程退出码为 0。
 
-- [ ] **步骤 7：Commit**
+- [x] **步骤 7：Commit**
 
 ```powershell
-git add r/deseq2 r/tests tool_specs/deseq2.yaml renv.lock renv/activate.R renv/settings.json .Rprofile tests/fixtures/deseq2_parameters.json
+git add r/deseq2 r/tests tool_specs/deseq2.yaml renv.lock renv/activate.R renv/settings.json .Rprofile tests/fixtures/counts_deseq2.csv tests/fixtures/metadata_deseq2.csv tests/fixtures/deseq2_parameters.json
 git diff --cached --check
 git commit -m "feat(DESeq2): 添加受控差异分析工具"
 ```

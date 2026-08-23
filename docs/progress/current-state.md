@@ -1,12 +1,12 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-08-16
+**最后更新：** 2026-08-24
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 4.1 阶段审查修复已实现并通过验证，下一任务为 Task 5
+**当前阶段：** Task 5 已实现并通过定向验证，下一任务为 Task 6
 
 ## 恢复工作时先做什么
 
@@ -52,6 +52,11 @@
 - Task 4.1 将 POSIX 相对路径、路径穿越和 Windows 文件名规则集中到同一校验器；`ArtifactManager` 与 `ArtifactRecord` 统一拒绝保留设备名、NTFS ADS、非法/控制字符及尾随空格或点。
 - `RunManifest` 的 input hashes、software versions 与 comparison 现在保存为不可原位修改的验证后快照；写 manifest 前会从全部字段重建模型并重新验证。
 - 顶层 `status`、`qc` 和 `ended_at` 必须与 `attempt_id` 指向的 attempt 一致，构造和写盘边界均覆盖冲突回归测试。
+- Task 5 已建立隔离的 R 4.5.2 / Bioconductor 3.22 renv 环境，锁定 DESeq2 1.50.2、apeglm 1.32.0、jsonlite、pheatmap 和 testthat。
+- Task 5 的 R 输入校验覆盖样本集合/重复 ID、feature ID、非整数/负数/非有限 counts、零文库、缺失 factor、两水平限制和比较方向，并使用稳定错误码。
+- Task 5 已实现确定性的 `run_deseq2()`、`write_deseq2_outputs()` 和固定 200 基因 fixture；metadata 会按 counts 列顺序重排，比较方向覆盖 AD/Control 与 Control/AD。
+- Task 5 的设计公式使用固定内部列名，不把用户提供的 factor 字符串交给 R formula 解析；回归测试覆盖带表达式字符的恶意列名。
+- Task 5 已实现仅接受一个 JSON 参数文件的 `r/deseq2/run.R`，严格白名单、不执行 JSON 中的代码或路径表达式，并登记 15 个 CSV/JSON/PNG/PDF/TXT 产物。
 
 ## 当前环境
 
@@ -110,22 +115,28 @@
 - Task 4.1 顶层/current attempt 一致性红灯：status、QC 和 ended_at 的构造冲突与写盘冲突共 6 个用例均未被拒绝；加入跨字段不变量后 6 passed。
 - Task 4.1 定向回归 `uv run pytest tests/unit/artifacts -v -p no:cacheprovider`：73 passed；额外覆盖顶层与 attempt 共享的嵌套 QC 被低层污染时仍会在写盘前拒绝。
 - Task 4.1 完整回归 `uv run pytest -p no:cacheprovider`：131 passed；`uv run ruff check .`：All checks passed；`uv run mypy src`：Success，14 个源文件无问题；`git diff --check` 退出码为 0。
+- Task 5 R 定向测试：`testthat::test_dir('r/tests/testthat')` 为 31 passed、0 failed；覆盖 factor 表达式注入与 PCA 因子列名冲突回归；保留 testthat 使用 R 4.5.3 构建的兼容性警告。
+- Task 5 CLI 烟雾测试：`Rscript --vanilla r/deseq2/run.R tests/fixtures/deseq2_parameters.json` 退出码 0，15 个必需产物全部存在；DESeq2 的 dispersion/局部拟合警告不影响产物生成。
+- Task 5 Python 回归：`uv run pytest -p no:cacheprovider` 为 131 passed；`uv run ruff check .` 和 `uv run mypy src` 均通过。
+- Task 5 R 源码解析与固定入口审计通过；runner 只 source 固定的 `functions.R`，未发现 `eval`、`system` 或 `shell` 任意执行路径。
+- Task 5 按默认 implicit snapshot 重新核验 renv 时，沙盒可写缓存路径已验证有效，但 Bioconductor/CRAN 仓库网络不可达导致 preflight 拒绝；随后仅以明确的 5 个直接依赖包（DESeq2、apeglm、jsonlite、pheatmap、testthat）整理 lockfile，未把全局 R 库中的 Seurat/WGCNA 等无关包带入。
+- 在 Codex 沙盒中，正常 `.Rprofile` 激活 renv 时会因 `AppData/Local/R/cache/R/renv` ACL 失败；验证使用项目 renv library 配合 `Rscript --vanilla`，未关闭 renv 重要检查。
 
 ## 阻塞项
 
-无。
+无。沙盒的 renv cache ACL 和 testthat 构建版本警告已记录，不影响当前定向测试结果。
 
 ## 下一任务
 
-任务 5：实现可独立验证的 R/DESeq2 工具。
+任务 6：实现 Tool Registry、R Runner 和确定性输出 QC。
 
-下一会话应先确认 Task 4.1 的独立提交和 Git 状态，再按 TDD 初始化隔离 R 环境并编写 R 契约失败测试；不要提前实现 Tool Registry、Python R Runner 或任务 6 内容。
+下一会话应先确认 Task 5 的独立提交和 Git 状态，再按 TDD 编写 Tool Registry 与 R Runner 的失败测试；不要提前实现任务 7 内容。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 5。过程中解释关键 Agent 工程概念，完成测试、
-更新进度文件并提交，但不要开始任务 6。
+检查 Git 状态后只执行任务 6。先按 TDD 编写 Registry/R Runner 失败测试，
+完成测试、更新进度文件并提交，不要提前进入任务 7。
 ```
