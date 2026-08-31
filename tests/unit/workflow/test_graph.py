@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -9,12 +10,20 @@ from langgraph.types import Command
 from pydantic import ValidationError
 
 from bioagent.domain.plans import AnalysisPlan
+from bioagent.domain.qc import QCIssue, QCReport, QCStatus
+from bioagent.domain.runs import RunStatus
+from bioagent.execution.controller import (
+    ExecutionRejectedError,
+    ExecutionResult,
+    calculate_plan_hash,
+)
 from bioagent.execution.r_runner import RExecutionCancelledError
 from bioagent.llm.planner import PlanningDatasetSummary
 from bioagent.workflow.graph import build_graph
 
 DATASET_ID = "12345678-1234-4234-8234-123456789012"
 RUN_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+ATTEMPT_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
 
 def _plan() -> AnalysisPlan:
@@ -25,6 +34,20 @@ def _plan() -> AnalysisPlan:
             "numerator": "AD",
             "denominator": "Control",
         },
+    )
+
+
+def _execution_result(
+    *,
+    status: RunStatus = RunStatus.COMPLETED,
+    qc: QCReport | None = None,
+) -> ExecutionResult:
+    return ExecutionResult(
+        attempt_id=ATTEMPT_ID,
+        execution_key="e" * 64,
+        status=status,
+        qc=qc or QCReport(status=QCStatus.PASS),
+        reused=False,
     )
 
 
@@ -44,9 +67,9 @@ class FakePlanner:
 class SpyExecutor:
     calls: list[dict[str, Any]] = field(default_factory=list)
 
-    def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
+    def __call__(self, state: dict[str, Any]) -> ExecutionResult:
         self.calls.append(state)
-        return {"qc": {"status": "PASS", "issues": []}}
+        return _execution_result()
 
 
 class StateOverrideExecutor:
@@ -78,11 +101,33 @@ class CancelledExecutor:
         raise RExecutionCancelledError
 
 
-class MutatingExecutor:
+class RejectedExecutor:
     def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
+        raise ExecutionRejectedError("PLAN_HASH_MISMATCH")
+
+
+class MutatingExecutor:
+    def __call__(self, state: dict[str, Any]) -> ExecutionResult:
         state["approval"]["status"] = "BYPASSED"
         state["plan"]["comparison"]["numerator"] = "MUTATED"
-        return {"qc": {"status": "PASS", "issues": []}}
+        return _execution_result()
+
+
+class FailedResultExecutor:
+    def __call__(self, state: dict[str, Any]) -> ExecutionResult:
+        return _execution_result(
+            status=RunStatus.FAILED,
+            qc=QCReport(
+                status=QCStatus.FAIL,
+                issues=(
+                    QCIssue(
+                        code="R_EXECUTION_FAILED",
+                        status=QCStatus.FAIL,
+                        message="R execution failed",
+                    ),
+                ),
+            ),
+        )
 
 
 def _initial_state() -> dict[str, Any]:
@@ -166,12 +211,49 @@ def test_approval_executes_once_and_completes(
 
     assert result["status"] == "COMPLETED"
     assert len(spy_executor.calls) == 1
-    assert result["attempt_id"] == spy_executor.calls[0]["attempt_id"]
+    assert "attempt_id" not in spy_executor.calls[0]
+    assert result["attempt_id"] == ATTEMPT_ID
 
     with pytest.raises(ValueError, match="already exists"):
         graph.invoke(_initial_state(), config)
 
     assert len(spy_executor.calls) == 1
+
+
+def test_approval_binds_current_plan_hash(
+    fake_planner: FakePlanner,
+    spy_executor: SpyExecutor,
+) -> None:
+    graph = build_graph(
+        fake_planner,
+        spy_executor,
+        InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": RUN_ID}}
+
+    graph.invoke(_initial_state(), config)
+
+    result = graph.invoke(
+        Command(
+            resume={
+                "action": "approve",
+                "plan_revision": 1,
+            }
+        ),
+        config,
+    )
+
+    approval = result["approval"]
+    assert approval == {
+        "action": "approve",
+        "status": "APPROVED",
+        "plan_revision": 1,
+        "plan_hash": calculate_plan_hash(_plan()),
+        "actor": "user",
+        "decided_at": approval["decided_at"],
+    }
+    decided_at = datetime.fromisoformat(approval["decided_at"])
+    assert decided_at.tzinfo is not None
 
 
 def test_existing_thread_rejects_replacement_initial_input(
@@ -261,20 +343,24 @@ def test_executor_cannot_override_workflow_control_fields(
 
     assert result["status"] == "FAILED"
     assert result["error"] == {"code": "EXECUTOR_OUTPUT_INVALID"}
-    assert result["attempt_id"] != "executor-controlled-attempt"
+    assert "attempt_id" not in result
     assert result["approval"]["status"] == "APPROVED"
 
 
 @pytest.mark.parametrize(
     ("output", "expected_error"),
     [
-        ({}, "OUTPUT_VALIDATION_FAILED"),
+        ({}, "EXECUTOR_OUTPUT_INVALID"),
         (
-            {"qc": {"status": "BANANA", "issues": []}},
-            "OUTPUT_VALIDATION_FAILED",
+            {
+                "attempt_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                "qc": {"status": "BANANA", "issues": []},
+            },
+            "EXECUTOR_OUTPUT_INVALID",
         ),
         (
             {
+                "attempt_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
                 "qc": {
                     "status": "FAIL",
                     "issues": [
@@ -287,10 +373,11 @@ def test_executor_cannot_override_workflow_control_fields(
                     ],
                 }
             },
-            "OUTPUT_VALIDATION_FAILED",
+            "EXECUTOR_OUTPUT_INVALID",
         ),
         (
             {
+                "attempt_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
                 "qc": {"status": "PASS", "issues": []},
                 "report": {"forged": True},
             },
@@ -315,6 +402,23 @@ def test_invalid_or_failed_executor_qc_never_completes(
     assert result["status"] == "FAILED"
     assert result["error"] == {"code": expected_error}
     assert "report" not in result
+
+
+def test_failed_execution_result_preserves_attempt_and_stable_error(
+    fake_planner: FakePlanner,
+) -> None:
+    graph = build_graph(fake_planner, FailedResultExecutor(), InMemorySaver())
+    config = {"configurable": {"thread_id": RUN_ID}}
+    graph.invoke(_initial_state(), config)
+
+    result = graph.invoke(
+        Command(resume={"action": "approve", "plan_revision": 1}),
+        config,
+    )
+
+    assert result["status"] == "FAILED"
+    assert result["attempt_id"] == ATTEMPT_ID
+    assert result["error"] == {"code": "R_EXECUTION_FAILED"}
 
 
 def test_plan_revision_requires_fresh_approval(
@@ -392,6 +496,22 @@ def test_executor_cancellation_uses_cancelled_terminal_state(
 
     assert result["status"] == "CANCELLED"
     assert result["error"] == {"code": "R_EXECUTION_CANCELLED"}
+
+
+def test_controller_rejection_preserves_stable_error_code(
+    fake_planner: FakePlanner,
+) -> None:
+    graph = build_graph(fake_planner, RejectedExecutor(), InMemorySaver())
+    config = {"configurable": {"thread_id": RUN_ID}}
+    graph.invoke(_initial_state(), config)
+
+    result = graph.invoke(
+        Command(resume={"action": "approve", "plan_revision": 1}),
+        config,
+    )
+
+    assert result["status"] == "FAILED"
+    assert result["error"] == {"code": "PLAN_HASH_MISMATCH"}
 
 
 @pytest.mark.parametrize(

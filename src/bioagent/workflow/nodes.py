@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from typing import Any, cast
-from uuid import uuid4
+from uuid import UUID
 
 from langgraph.types import interrupt
 from pydantic import BaseModel, ValidationError
@@ -11,13 +12,17 @@ from pydantic import BaseModel, ValidationError
 from bioagent.domain.plans import AnalysisPlan
 from bioagent.domain.qc import QCReport, QCStatus
 from bioagent.domain.runs import RunStatus, ensure_transition
+from bioagent.execution.controller import (
+    ExecutionRejectedError,
+    ExecutionResult,
+    calculate_plan_hash,
+)
 from bioagent.execution.r_runner import RExecutionCancelledError, RRunnerError
 from bioagent.llm.planner import PlanningDatasetSummary
 from bioagent.workflow.state import WorkflowState, validate_workflow_state
 
 Planner = Any
 Executor = Any
-_EXECUTOR_OUTPUT_FIELDS = frozenset({"qc"})
 
 
 def _status(state: Mapping[str, object]) -> RunStatus:
@@ -200,14 +205,18 @@ def approval_interrupt(state: WorkflowState) -> dict[str, object]:
         }
     if action != "approve" or decision.get("plan_revision") != plan_revision:
         return _failure(state, "APPROVAL_INVALID", RunStatus.CANCELLED)
+
+    approved_plan = AnalysisPlan.model_validate(state.get("plan"))
     _transition(state, RunStatus.QUEUED)
     return {
         "approval": {
             "action": "approve",
             "status": "APPROVED",
             "plan_revision": plan_revision,
+            "plan_hash": calculate_plan_hash(approved_plan),
+            "actor": "user",
+            "decided_at": datetime.now(UTC).isoformat(),
         },
-        "attempt_id": str(uuid4()),
         "status": RunStatus.QUEUED.value,
         "error": {},
     }
@@ -217,57 +226,80 @@ def execute(state: WorkflowState, *, executor: Executor) -> dict[str, object]:
     if _status(state) is not RunStatus.QUEUED:
         return {}
     _transition(state, RunStatus.RUNNING)
-    attempt_id = state.get("attempt_id")
-    if not isinstance(attempt_id, str):
-        return {
-            "status": RunStatus.FAILED.value,
-            "error": {"code": "ATTEMPT_ID_MISSING"},
-        }
     running_state = cast(
         dict[str, object],
         json.loads(json.dumps(state, allow_nan=False, separators=(",", ":"))),
     )
-    running_state.update({"status": RunStatus.RUNNING.value, "attempt_id": attempt_id})
+    running_state.update({"status": RunStatus.RUNNING.value})
     try:
         execute_method = cast(
             Callable[..., object], getattr(executor, "execute", None) or executor
         )
         output = execute_method(cast(WorkflowState, running_state))
-        if output is None:
-            output = {}
-        if not isinstance(output, dict):
-            raise TypeError("executor must return a mapping")
-        validate_workflow_state(cast(WorkflowState, output))
-        if set(output) - _EXECUTOR_OUTPUT_FIELDS:
+        if not isinstance(output, ExecutionResult):
             return {
-                "attempt_id": attempt_id,
+                "status": RunStatus.FAILED.value,
+                "error": {"code": "EXECUTOR_OUTPUT_INVALID"},
+            }
+        if not _is_uuid4(output.attempt_id):
+            return {
+                "status": RunStatus.FAILED.value,
+                "error": {"code": "EXECUTOR_OUTPUT_INVALID"},
+            }
+        result_output = output.workflow_output()
+        validate_workflow_state(cast(WorkflowState, result_output))
+        if output.status in {RunStatus.FAILED, RunStatus.CANCELLED}:
+            fallback = (
+                "R_EXECUTION_CANCELLED"
+                if output.status is RunStatus.CANCELLED
+                else "EXECUTION_FAILED"
+            )
+            code = output.qc.issues[0].code if output.qc.issues else fallback
+            return {
+                **cast(dict[str, object], result_output),
+                "status": output.status.value,
+                "error": {"code": code},
+            }
+        if output.status is not RunStatus.COMPLETED:
+            return {
                 "status": RunStatus.FAILED.value,
                 "error": {"code": "EXECUTOR_OUTPUT_INVALID"},
             }
     except RExecutionCancelledError as error:
         return {
-            "attempt_id": attempt_id,
             "status": RunStatus.CANCELLED.value,
+            "error": {"code": error.code},
+        }
+    except ExecutionRejectedError as error:
+        return {
+            "status": RunStatus.FAILED.value,
             "error": {"code": error.code},
         }
     except RRunnerError as error:
         return {
-            "attempt_id": attempt_id,
             "status": RunStatus.FAILED.value,
             "error": {"code": error.code},
         }
     except Exception:
         return {
-            "attempt_id": attempt_id,
             "status": RunStatus.FAILED.value,
             "error": {"code": "EXECUTION_FAILED"},
         }
     result: dict[str, object] = {
-        "attempt_id": attempt_id,
         "status": RunStatus.RUNNING.value,
     }
-    result.update(cast(dict[str, object], output))
+    result.update(cast(dict[str, object], result_output))
     return result
+
+
+def _is_uuid4(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = UUID(value)
+    except ValueError:
+        return False
+    return parsed.version == 4 and str(parsed) == value
 
 
 def validate_outputs(state: WorkflowState) -> dict[str, object]:

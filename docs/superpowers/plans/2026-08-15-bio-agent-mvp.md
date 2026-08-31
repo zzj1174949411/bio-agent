@@ -1022,8 +1022,11 @@ git commit -m "feat(工作流): 添加审批中断与持久化恢复"
 - 创建：`src/bioagent/execution/job_runner.py`
 - 创建：`tests/unit/execution/test_controller.py`
 - 创建：`tests/unit/execution/test_job_runner.py`
+- 修改：`src/bioagent/workflow/nodes.py`
+- 修改：`tests/unit/workflow/test_graph.py`
+- 修改：`tests/integration/test_checkpoint_resume.py`
 
-- [ ] **步骤 1：编写审批、plan hash 与幂等测试**
+- [x] **步骤 1：编写审批、plan hash 与幂等测试**
 
 关键断言：未审批计划被拒绝；修改计划后旧审批无效；相同 `plan_hash` 且产物完整时不再次调用 R；失败 attempt 不覆盖之前日志；Job Runner 的 `submit` 立即返回 job ID。
 
@@ -1035,19 +1038,19 @@ def test_controller_reuses_completed_identical_plan(controller, approved_plan, s
     assert spy_tool.call_count == 1
 ```
 
-- [ ] **步骤 2：实现规范化 plan hash**
+- [x] **步骤 2：实现规范化 plan hash**
 
 先用 `plan.model_dump(mode="json", exclude_none=True)` 得到字典，再用 `json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)` 生成规范 JSON 和 SHA-256；审批记录同时保存 plan revision 和 plan hash。Controller 在任何文件或进程操作前验证二者一致。
 
-- [ ] **步骤 3：实现 ExecutionController**
+- [x] **步骤 3：实现 ExecutionController**
 
 Controller 负责解析安全路径、创建 attempt、生成参数 JSON、调用 Registry 工具、运行输出 QC、更新 run 状态和 manifest。每次进入执行边界都必须通过 `DatasetRepository.paths()` 重新核对文件 SHA-256，再从磁盘重新解析并调用 `validate_dataset()`；不得复用或信任之前返回的 `DatasetValidation` 快照。它不包含 LLM、HTTP 或 Streamlit 逻辑。
 
-- [ ] **步骤 4：实现 LocalJobRunner**
+- [x] **步骤 4：实现 LocalJobRunner**
 
 使用 `ThreadPoolExecutor(max_workers=1)` 包装外部 R subprocess；公共接口为 `submit(run_id, callable) -> job_id`、`status(job_id)` 和 `cancel(job_id)`。每个 worker 内重新取得自己的 repository/checkpoint 资源，不复用 FastAPI request scope 对象。
 
-- [ ] **步骤 5：运行测试**
+- [x] **步骤 5：运行测试**
 
 运行：
 
@@ -1059,7 +1062,7 @@ uv run mypy src
 
 预期：全部 PASS；幂等测试只执行 1 次工具调用。
 
-- [ ] **步骤 6：Commit**
+- [x] **步骤 6：Commit**
 
 ```powershell
 git add src/bioagent/execution tests/unit/execution

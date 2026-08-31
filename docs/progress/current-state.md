@@ -1,20 +1,20 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-08-24
+**最后更新：** 2026-08-31
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 8 已实现并通过完整验证，下一任务为 Task 9
+**当前阶段：** Task 9 已实现并通过完整验证，下一任务为 Task 10
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 8 已单独提交，当前任务为「任务 9：实现 Execution Controller 与本地单 Worker」。
-5. 只执行任务 9，不提前实现任务 10。
+4. 确认 Task 9 已单独提交，当前任务为「任务 10：实现 FastAPI 资源接口」。
+5. 只执行任务 10，不提前实现任务 11。
 
 ## 已完成
 
@@ -71,8 +71,15 @@
 - Task 8 已实现显式 LangGraph 节点与路由：可信摘要加载、计划生成与重验、人工审批 interrupt、受控执行、QC 重验、报告和完成；验证错误进入 `await_user`，执行错误进入 `failed`，拒绝与取消不会调用 executor。
 - 审批支持 approve、revise/modify、reject 和 cancel；计划修订递增 `plan_revision`、清除旧审批并再次 interrupt，非法修订保持 `AWAITING_APPROVAL`，旧 revision 不能批准新计划。
 - executor 只接收 JSON 深复制的隔离状态，只能返回 QC；不能原位或通过返回值覆盖计划、审批、状态、attempt 或报告。缺失、非法或 `FAIL` QC 进入 `FAILED`，仅 PASS/WARN 在确定性报告完成后转为 `COMPLETED`。
-- 获批时先生成并 checkpoint 稳定 `attempt_id`，为 Task 9 的 plan hash、attempt 记录和产物校验提供恢复身份；跨外部副作用的执行幂等仍按批准计划由 Task 9 实现。
+- 获批时 checkpoint 当前 plan revision、规范化 plan hash、可信 actor 与带时区的决定时间；`attempt_id` 只由 Task 9 的执行边界在真正开始 attempt 时生成。
 - Task 8 已实现独立 SQLite checkpoint context manager，以及 UUID4、解析后边界、payload 身份、状态、唯一临时文件、fsync、原子替换和失败清理保护的 `RunRepository`；run.json 仅作为 API 查询索引，科研证据仍由 manifest/artifact 保存。
+- Task 9 已实现规范化 plan hash 与包含 run、plan 和输入哈希的 execution key；Controller 在任何执行副作用前重新验证审批 action、revision、hash、actor 和决定时间。
+- Execution Controller 每次从 DatasetRepository 重新核对 SHA-256、从磁盘解析并运行确定性 validator；已有 manifest 会先绑定 dataset 与输入哈希，任何不一致均在覆盖 input snapshot 前拒绝。
+- 每个执行 attempt 使用独立 UUID4 目录，持久化 parameters、attempt、QC、stdout/stderr 和工具产物哈希；R 失败或取消也返回带 attempt_id 的结构化终态，并保留旧 attempt 证据。
+- 完整且语义一致的已完成 attempt 可复用且不会再次调用 R；缺失、篡改或参数不一致的证据会创建新 attempt。损坏 manifest 被稳定拒绝且不会覆盖，遗留 RUNNING attempt 会恢复为带 `EXECUTION_INTERRUPTED` QC 的 FAILED 记录并进入下一份 manifest。
+- Task 9 已实现进程内 `ThreadPoolExecutor(max_workers=1)` 队列、execution key 在途去重、立即返回 job ID、确定性状态、排队取消和协作式运行中取消；关闭队列会把尚未开始的 job 标记为 CANCELLED。
+- 工作流执行节点只接受可信 `ExecutionResult`，普通 mapping 即使包含合法 UUID4 也不能伪造 attempt/QC；FAILED/CANCELLED 结果会保留 attempt_id 与稳定错误码。
+- 已完成任务 7–9 整体复盘：LLM 只生成受约束计划，LangGraph 只负责编排与审批，Controller/Registry/RRunner/QC 负责确定性执行和 provenance；边界仍符合已批准 MVP，未进入任务 10 API 或多 Agent 运行时范围。
 
 ## 当前环境
 
@@ -157,6 +164,12 @@
 - Task 8 定向测试 `uv run --offline pytest tests/unit/workflow tests/integration/test_checkpoint_resume.py -v -p no:cacheprovider`：28 passed；覆盖审批前零执行、批准后一次执行、修订重新审批、拒绝/取消、错误路由、QC、状态隔离、RunRepository 与跨 graph SQLite 恢复。
 - Task 8 完整 Python 回归 `uv run --offline pytest -v -p no:cacheprovider`：211 passed；`uv run --offline ruff check .`：All checks passed；`uv run --offline mypy src`：Success，29 个源文件无问题；`git diff --check` 退出码为 0。
 - Task 8 独立规格审查与代码质量审查的全部 Critical/Important 均已用回归测试关闭；两位审查者最终复审均为 Critical 0、Important 0，未修改项目文件。
+- Task 9 初始 TDD 覆盖未审批/过期审批、规范 plan hash、磁盘数据重验、幂等复用、产物篡改、失败重试隔离、execution key 去重和单 worker 取消；实现后定向测试曾达到 58 passed。
+- Task 9 第一轮独立审查发现 2 个 Critical 与 6 个 Important；新增回归测试得到 12 failed、46 passed，证明输入绑定顺序、损坏 manifest、可信 executor 输出、取消/关闭语义、孤儿 attempt 恢复、失败 attempt 关联和审批审计字段均可被测试捕获。
+- Task 9 第二轮复审继续发现并关闭 2 个 Important：foreign manifest 的 run ID 身份错位，以及 Controller 返回 FAILED/CANCELLED 时 Job Runner 错报 COMPLETED；对应 RED 为 3 failed，修复后 3 passed。
+- Task 9 审查修复后定向回归 `uv run --offline pytest -p no:cacheprovider tests/unit/execution/test_controller.py tests/unit/execution/test_job_runner.py tests/unit/workflow/test_graph.py tests/integration/test_checkpoint_resume.py -q`：61 passed。
+- Task 9 最终完整 Python 回归 `uv run --offline pytest -p no:cacheprovider -q`：244 passed；`uv run --offline ruff check src tests`：All checks passed；`uv run --offline mypy src`：Success，31 个源文件无问题。
+- Task 9 最终独立复审确认全部 Critical/Important 已关闭，无新增高优先级问题，结论为可以提交；审查代理未修改项目文件。
 
 ## 阻塞项
 
@@ -164,15 +177,15 @@
 
 ## 下一任务
 
-任务 9：实现 Execution Controller 与本地单 Worker。
+任务 10：实现 FastAPI 资源接口。
 
-下一会话应先确认 Task 8 的独立提交和 Git 状态，再按 TDD 编写审批、plan hash、幂等复用和本地单 Worker 的失败测试；不要提前实现任务 10 内容。
+下一会话应先确认 Task 9 的独立提交和 Git 状态，再按 TDD 编写 datasets、runs、approval、cancel 和 artifacts API 的失败测试；不要提前实现任务 11 内容。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 9。先按 TDD 编写审批、plan hash、幂等复用与
-本地单 Worker 失败测试，完成测试、更新进度文件并提交，不要提前进入任务 10。
+检查 Git 状态后只执行任务 10。先按 TDD 编写 datasets、runs、approval、
+cancel 和 artifacts API 失败测试，完成测试、更新进度文件并提交，不要提前进入任务 11。
 ```

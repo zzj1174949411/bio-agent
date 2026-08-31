@@ -11,6 +11,9 @@ from langgraph.types import Command
 from pydantic import ValidationError
 
 from bioagent.domain.plans import AnalysisPlan
+from bioagent.domain.qc import QCReport, QCStatus
+from bioagent.domain.runs import RunStatus
+from bioagent.execution.controller import ExecutionResult
 from bioagent.llm.planner import PlanningDatasetSummary
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
@@ -42,9 +45,15 @@ class ResumePlanner:
 class ResumeExecutor:
     calls: list[dict[str, Any]] = field(default_factory=list)
 
-    def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
+    def __call__(self, state: dict[str, Any]) -> ExecutionResult:
         self.calls.append(state)
-        return {"qc": {"status": "PASS", "issues": []}}
+        return ExecutionResult(
+            attempt_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            execution_key="e" * 64,
+            status=RunStatus.COMPLETED,
+            qc=QCReport(status=QCStatus.PASS),
+            reused=False,
+        )
 
 
 def _state() -> dict[str, Any]:
