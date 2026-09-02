@@ -1082,7 +1082,7 @@ git commit -m "feat(调度): 添加幂等执行控制与本地任务队列"
 - 创建：`tests/integration/api/test_runs.py`
 - 创建：`tests/integration/api/test_artifacts.py`
 
-- [ ] **步骤 1：编写 API 失败测试**
+- [x] **步骤 1：编写 API 失败测试**
 
 使用 `TestClient` 验证：合法上传返回 dataset ID；样本不匹配返回 422 和稳定错误码；创建 run 返回 `AWAITING_APPROVAL`；批准返回 HTTP 202；未审批产物返回 409；artifact 路径穿越返回 404；`/health` 与 `/ready` 分别反映进程和依赖状态。
 
@@ -1097,15 +1097,15 @@ def test_run_requires_approval_before_execution(client, dataset_id) -> None:
     assert run["status"] == "AWAITING_APPROVAL"
 ```
 
-- [ ] **步骤 2：实现应用工厂和依赖装配**
+- [x] **步骤 2：实现应用工厂和依赖装配**
 
 `create_app(settings, overrides=None)` 创建 FastAPI；所有 repository、planner、graph、controller 和 job runner 从 `dependencies.py` 注入。测试通过 overrides 注入 Mock，不读取真实 Key。
 
-- [ ] **步骤 3：实现设计规格中的 API**
+- [x] **步骤 3：实现设计规格中的 API**
 
 实现 dataset 上传/校验、run 创建/查询/计划、审批/取消、artifact 列表/下载、health/ready。上传设置明确的最大字节数；下载使用 artifact ID 查 manifest，不接受路径参数。
 
-- [ ] **步骤 4：运行 API 测试与 OpenAPI 检查**
+- [x] **步骤 4：运行 API 测试与 OpenAPI 检查**
 
 运行：
 
@@ -1118,7 +1118,7 @@ uv run mypy src
 
 预期：全部 PASS，OpenAPI 包含全部 MVP 路径。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```powershell
 git add src/bioagent/api tests/integration/api

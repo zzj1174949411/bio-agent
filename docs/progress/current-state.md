@@ -1,20 +1,20 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-08-31
+**最后更新：** 2026-09-02
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 9 已实现并通过完整验证，下一任务为 Task 10
+**当前阶段：** Task 10 已实现并通过完整验证，下一任务为 Task 11
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 9 已单独提交，当前任务为「任务 10：实现 FastAPI 资源接口」。
-5. 只执行任务 10，不提前实现任务 11。
+4. 确认 Task 10 已单独提交，当前任务为「任务 11：实现确定性报告和受约束摘要」。
+5. 只执行任务 11，不提前实现任务 12。
 
 ## 已完成
 
@@ -80,6 +80,11 @@
 - Task 9 已实现进程内 `ThreadPoolExecutor(max_workers=1)` 队列、execution key 在途去重、立即返回 job ID、确定性状态、排队取消和协作式运行中取消；关闭队列会把尚未开始的 job 标记为 CANCELLED。
 - 工作流执行节点只接受可信 `ExecutionResult`，普通 mapping 即使包含合法 UUID4 也不能伪造 attempt/QC；FAILED/CANCELLED 结果会保留 attempt_id 与稳定错误码。
 - 已完成任务 7–9 整体复盘：LLM 只生成受约束计划，LangGraph 只负责编排与审批，Controller/Registry/RRunner/QC 负责确定性执行和 provenance；边界仍符合已批准 MVP，未进入任务 10 API 或多 Agent 运行时范围。
+- Task 10 已实现 FastAPI 应用工厂和集中依赖装配；测试可注入 repository、graph、controller、job runner 与 readiness，不读取真实模型密钥。
+- 已实现 dataset 上传/校验、run 创建/查询/计划、审批/取消、artifact 列表/下载以及 health/ready 全部 MVP 路由；批准立即返回 202 并交由单 worker 队列执行。
+- 上传边界会在 multipart 解析前检查请求长度，并限制单文件字节、表格行列数；完整 pandas 解析与确定性校验在可超时强制终止的独立进程中执行。
+- artifact 下载只接受由 manifest 相对路径和哈希派生的不透明 ID，重新解析受控路径并复算 SHA-256；未完成运行、未登记产物、路径穿越与篡改均返回稳定错误。
+- API 以 per-run 锁保护审批、排队、注册和取消竞争；worker 持久化 RUNNING，关闭时持久化取消状态，进程重启时会先验证完成态 manifest 及全部已登记产物哈希，再决定恢复 COMPLETED 或标记 FAILED。
 
 ## 当前环境
 
@@ -170,6 +175,12 @@
 - Task 9 审查修复后定向回归 `uv run --offline pytest -p no:cacheprovider tests/unit/execution/test_controller.py tests/unit/execution/test_job_runner.py tests/unit/workflow/test_graph.py tests/integration/test_checkpoint_resume.py -q`：61 passed。
 - Task 9 最终完整 Python 回归 `uv run --offline pytest -p no:cacheprovider -q`：244 passed；`uv run --offline ruff check src tests`：All checks passed；`uv run --offline mypy src`：Success，31 个源文件无问题。
 - Task 9 最终独立复审确认全部 Critical/Important 已关闭，无新增高优先级问题，结论为可以提交；审查代理未修改项目文件。
+- Task 10 初始 API 红灯：`uv run --offline pytest tests/integration/api -v -p no:cacheprovider` 收集后 10 项均因 `ModuleNotFoundError: No module named 'bioagent.api'` 失败，符合预期。
+- Task 10 首轮审查发现 artifact 路径型 ID、上传资源限制、运行状态恢复和并发竞争 4 个 Important；均先补失败测试，再以不透明 ID、请求/表格限制、持久化状态与 per-run 锁关闭。
+- Task 10 第二轮审查的 2 个 Important 回归红灯为 2 failed：完整解析未受超时约束，以及 stale run index 覆盖有效 COMPLETED manifest；独立解析进程和 manifest/产物哈希恢复修复后 3 项定向测试全部通过。
+- Task 10 API 集成回归 `uv run --offline pytest tests/integration/api -v -p no:cacheprovider`：22 passed；OpenAPI 冒烟检查包含 `/api/v1/runs`，并由集成测试核对全部 MVP 路径。
+- Task 10 最终完整 Python 回归 `uv run --offline pytest -q -p no:cacheprovider`：266 passed；`uv run --offline ruff check .`：All checks passed；`uv run --offline mypy src`：Success，35 个源文件无问题。
+- Task 10 最终独立复审为 Critical 0、Important 0，可以提交；3 项 Minor（按 ToolSpec 核验恢复产物全集、补齐恢复态字段、增强 readiness 写入探针）记录为后续防御性增强，不扩大本任务范围。
 
 ## 阻塞项
 
@@ -177,15 +188,15 @@
 
 ## 下一任务
 
-任务 10：实现 FastAPI 资源接口。
+任务 11：实现确定性报告和受约束摘要。
 
-下一会话应先确认 Task 9 的独立提交和 Git 状态，再按 TDD 编写 datasets、runs、approval、cancel 和 artifacts API 的失败测试；不要提前实现任务 11 内容。
+下一会话应先确认 Task 10 的独立提交和 Git 状态，再按 TDD 编写离线报告失败测试；不要提前实现任务 12 内容。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 10。先按 TDD 编写 datasets、runs、approval、
-cancel 和 artifacts API 失败测试，完成测试、更新进度文件并提交，不要提前进入任务 11。
+检查 Git 状态后只执行任务 11。先按 TDD 编写离线确定性报告与受约束摘要失败测试，
+完成测试、更新进度文件并提交，不要提前进入任务 12。
 ```
