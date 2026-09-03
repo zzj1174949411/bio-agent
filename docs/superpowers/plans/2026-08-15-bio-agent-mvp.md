@@ -1183,19 +1183,19 @@ git commit -m "feat(报告): 添加离线可用的分析报告"
 - 创建：`ui/streamlit_app.py`
 - 创建：`tests/unit/ui/test_streamlit_app.py`
 
-- [ ] **步骤 1：编写 Streamlit 页面烟雾测试**
+- [x] **步骤 1：编写 Streamlit 页面烟雾测试**
 
 使用 `streamlit.testing.v1.AppTest` 和 Mock HTTP client，断言侧栏包含 New Analysis、Plan Review、Run Monitor、Results、Run History；上传页面没有直接导入 `bioagent.workflow` 或 `bioagent.execution`。
 
-- [ ] **步骤 2：实现 API client 与 Session State**
+- [x] **步骤 2：实现 API client 与 Session State**
 
 `streamlit_app.py` 仅通过 `httpx.Client(base_url=settings.api_base_url, timeout=30)` 调用 API。Session State 保存 dataset ID、run ID、plan revision 和页面选择，不保存 DataFrame、API Key 或模型对象。
 
-- [ ] **步骤 3：实现 5 个 MVP 页面**
+- [x] **步骤 3：实现 5 个 MVP 页面**
 
 New Analysis 展示上传和校验；Plan Review 明确显示 numerator 相对 denominator 并提供批准/修改/拒绝；Run Monitor 轮询状态并支持取消；Results 展示 QC、PNG、报告和下载；Run History 列出 manifest 摘要。
 
-- [ ] **步骤 4：运行 UI 测试**
+- [x] **步骤 4：运行 UI 测试**
 
 运行：
 
@@ -1206,7 +1206,7 @@ uv run streamlit run ui/streamlit_app.py --server.headless true
 
 预期：测试 PASS；Streamlit 启动后健康检查成功且没有直接访问 R 或 LangGraph。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```powershell
 git add ui/streamlit_app.py tests/unit/ui/test_streamlit_app.py
