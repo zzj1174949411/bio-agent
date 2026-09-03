@@ -1,20 +1,20 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-09-02
+**最后更新：** 2026-09-03
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 10 已实现并通过完整验证，下一任务为 Task 11
+**当前阶段：** Task 11 已实现并通过完整验证，下一任务为 Task 12
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 10 已单独提交，当前任务为「任务 11：实现确定性报告和受约束摘要」。
-5. 只执行任务 11，不提前实现任务 12。
+4. 确认 Task 11 已单独提交，当前任务为「任务 12：实现 Streamlit HTTP 客户端」。
+5. 只执行任务 12，不提前实现任务 13。
 
 ## 已完成
 
@@ -85,6 +85,10 @@
 - 上传边界会在 multipart 解析前检查请求长度，并限制单文件字节、表格行列数；完整 pandas 解析与确定性校验在可超时强制终止的独立进程中执行。
 - artifact 下载只接受由 manifest 相对路径和哈希派生的不透明 ID，重新解析受控路径并复算 SHA-256；未完成运行、未登记产物、路径穿越与篡改均返回稳定错误。
 - API 以 per-run 锁保护审批、排队、注册和取消竞争；worker 持久化 RUNNING，关闭时持久化取消状态，进程重启时会先验证完成态 manifest 及全部已登记产物哈希，再决定恢复 COMPLETED 或标记 FAILED。
+- Task 11 已实现离线可用的确定性 HTML 报告，固定展示 DESeq2 方法、比较方向、样本与 feature 数、阈值、QC、软件版本、前 10 个结果、当前 attempt 图表和相对下载链接；Jinja2 自动转义用户可控文本。
+- `ReportSummary.from_artifacts()` 只从当前 manifest 登记的 `execution_summary.json` 与 `all_results.csv` 原始字节构造 summary；每次渲染或生成摘要前都会重新核对 SHA-256、解析内容并逐字段比较，拒绝跨 run、跨 attempt、手工构造、复制或构造后篡改。
+- 可选 LLM 只接收比较方向、样本数、显著基因数、QC issue 和前 10 个结果的白名单 JSON；模型输出只能逐行选择由这些字段确定性派生的带角色、带 JSON 引号事实句，无法注入新统计数字、未执行方法、因果或临床结论。
+- LLM 不可用或输出违反约束时生成稳定 WARN，并保留完整确定性报告；模型错误详情不会写入报告。报告只链接当前成功 attempt 的产物，不混入失败重试残留。
 
 ## 当前环境
 
@@ -181,6 +185,13 @@
 - Task 10 API 集成回归 `uv run --offline pytest tests/integration/api -v -p no:cacheprovider`：22 passed；OpenAPI 冒烟检查包含 `/api/v1/runs`，并由集成测试核对全部 MVP 路径。
 - Task 10 最终完整 Python 回归 `uv run --offline pytest -q -p no:cacheprovider`：266 passed；`uv run --offline ruff check .`：All checks passed；`uv run --offline mypy src`：Success，35 个源文件无问题。
 - Task 10 最终独立复审为 Critical 0、Important 0，可以提交；3 项 Minor（按 ToolSpec 核验恢复产物全集、补齐恢复态字段、增强 readiness 写入探针）记录为后续防御性增强，不扩大本任务范围。
+- Task 11 初始红灯：`uv run --offline pytest tests/unit/reporting/test_generator.py -v -p no:cacheprovider` 因 `ModuleNotFoundError: No module named 'bioagent.reporting'` 在收集阶段失败，符合预期。
+- Task 11 重试产物回归先红后绿：旧失败 attempt 的图表最初进入当前报告，新增过滤后只保留 manifest 当前 attempt 的产物链接。
+- Task 11 独立审查先后复现直接 `NarrativeResult` 注入、数字角色错配、未执行方法/多语言临床结论、跨 run/hash summary、自报 attestation 和恶意 comparison/feature 标签绕过；均以失败测试复现后改为 artifact 字节重验和抽取式确定性句子约束。
+- Task 11 source-hash 回归通过移除校验确认测试确实失败，恢复校验后转绿；私有 attestation 伪造测试也先以 99/199 统计篡改稳定失败，再通过原始 artifact 字节重验修复。
+- Task 11 定向回归 `uv run --offline pytest tests/unit/reporting -v -p no:cacheprovider`：28 passed；定向 ruff 与 `uv run --offline mypy src` 均通过。
+- Task 11 最终独立复审为 Critical 0、Important 0；审查者未修改项目文件。
+- Task 11 最终完整 Python 回归 `uv run --offline pytest -q -p no:cacheprovider`：294 passed；`uv run --offline ruff check .`：All checks passed；`uv run --offline mypy src`：Success，37 个源文件无问题；`git diff --check` 退出码为 0。
 
 ## 阻塞项
 
@@ -188,15 +199,15 @@
 
 ## 下一任务
 
-任务 11：实现确定性报告和受约束摘要。
+任务 12：实现 Streamlit HTTP 客户端。
 
-下一会话应先确认 Task 10 的独立提交和 Git 状态，再按 TDD 编写离线报告失败测试；不要提前实现任务 12 内容。
+下一会话应先确认 Task 11 的独立提交和 Git 状态，再按 TDD 编写 Streamlit 页面烟雾失败测试；不要提前实现任务 13 内容。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 11。先按 TDD 编写离线确定性报告与受约束摘要失败测试，
-完成测试、更新进度文件并提交，不要提前进入任务 12。
+检查 Git 状态后只执行任务 12。先按 TDD 编写 Streamlit 页面烟雾失败测试，
+完成测试、更新进度文件并提交，不要提前进入任务 13。
 ```

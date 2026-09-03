@@ -1135,7 +1135,7 @@ git commit -m "feat(API): 添加数据、审批与产物接口"
 - 创建：`src/bioagent/reporting/templates/report.html.j2`
 - 创建：`tests/unit/reporting/test_generator.py`
 
-- [ ] **步骤 1：编写离线报告测试**
+- [x] **步骤 1：编写离线报告测试**
 
 ```python
 def test_report_builds_without_llm(report_generator, validated_run) -> None:
@@ -1148,15 +1148,15 @@ def test_report_builds_without_llm(report_generator, validated_run) -> None:
 
 测试还要断言所有统计数字来自结构化 summary，HTML 转义用户文本，artifact 链接为相对路径。
 
-- [ ] **步骤 2：实现确定性报告模型与模板**
+- [x] **步骤 2：实现确定性报告模型与模板**
 
 `generator.py` 只接受 `RunManifest`、`QCReport` 和经过验证的结果 summary。模板固定渲染方法、比较方向、样本数、阈值、QC、软件版本、图和下载链接。
 
-- [ ] **步骤 3：增加可选 LLM 摘要**
+- [x] **步骤 3：增加可选 LLM 摘要**
 
 摘要输入为白名单 JSON：比较方向、样本数、显著基因数量、QC issue 和前 10 个结果。返回值是纯文本；模型失败时记录 WARN 并生成完整确定性报告。摘要不得修改表格或数字。
 
-- [ ] **步骤 4：运行测试**
+- [x] **步骤 4：运行测试**
 
 运行：
 
@@ -1168,7 +1168,7 @@ uv run mypy src
 
 预期：全部 PASS；没有 API Key 也能生成报告。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```powershell
 git add src/bioagent/reporting tests/unit/reporting
