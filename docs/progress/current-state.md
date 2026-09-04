@@ -1,19 +1,19 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-09-03
+**最后更新：** 2026-09-04
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 12 已实现并通过完整验证，下一任务为 Task 13
+**当前阶段：** Task 12.1 已实现并通过完整验证，下一任务为 Task 13
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 12 已单独提交，当前任务为「任务 13：建立 Agent eval 与端到端验收」。
+4. 确认 Task 12.1 已单独提交，当前任务为「任务 13：建立 Agent eval 与端到端验收」。
 5. 只执行任务 13，不提前实现任务 14。
 
 ## 已完成
@@ -90,10 +90,14 @@
 - 可选 LLM 只接收比较方向、样本数、显著基因数、QC issue 和前 10 个结果的白名单 JSON；模型输出只能逐行选择由这些字段确定性派生的带角色、带 JSON 引号事实句，无法注入新统计数字、未执行方法、因果或临床结论。
 - LLM 不可用或输出违反约束时生成稳定 WARN，并保留完整确定性报告；模型错误详情不会写入报告。报告只链接当前成功 attempt 的产物，不混入失败重试残留。
 - Task 12 已实现纯 HTTP 的 Streamlit 客户端，固定使用 `httpx.Client(base_url=settings.api_base_url, timeout=30)` 调用既有 dataset、run、approval、cancel 和 artifact API；界面不导入 workflow、execution 或 R Runner。
-- Streamlit Session State 只保存 dataset ID、当前 run ID、plan revision、页面选择和轻量 run ID 列表，不保存 DataFrame、API Key、HTTP client、模型或执行对象。
+- Streamlit Session State 只保存 dataset ID、当前 run ID、plan revision 和页面选择，不保存运行历史、DataFrame、API Key、HTTP client、模型或执行对象。
 - 已实现 New Analysis、Plan Review、Run Monitor、Results 和 Run History 五个 MVP 页面；计划页明确显示 numerator 相对 denominator，并支持批准、修改和拒绝，监控页每次刷新从 API 轮询并支持取消。
 - Results 会从完成态 run 获取 QC，通过不透明 artifact ID 下载并展示 PNG 与确定性 HTML 报告，同时为全部产物提供下载；下载文件名拒绝路径分隔符。
-- 现有 API 没有全局 run/manifest 列表端点，因此 Run History 明确限定为当前浏览器会话中已知 run 的 manifest 对齐摘要，通过 `GET /api/v1/runs/{run_id}` 获取状态、revision、attempt 与 QC，不扫描后端目录或越过 HTTP 边界。
+- Task 12.1 已新增只读 `GET /api/v1/runs` 项目级历史端点，可按合法 `RunStatus` 精确筛选全部分析运行；非法状态返回 422。
+- `RunRepository.list_entries()` 只枚举直接 UUID4 子目录，重用现有读取与路径边界校验，按 `run.json` 修改时间降序返回摘要，并以 `RUN_INDEX_INVALID` 隔离损坏项。
+- 完成态列表会重验 `RunManifest` 并核对 run、dataset、attempt、plan revision、状态和完整 QC；一致时返回 `VERIFIED` 与 manifest 完成时间，缺失或不一致时保留 run、标记 `INVALID` 并返回 `RUN_MANIFEST_INVALID`。
+- 状态筛选只影响合法 runs，不隐藏任何完整性 issues；API 响应不包含用户目标、完整计划、主机路径、manifest 全文或原始异常。
+- Run History 每次通过 HTTP 获取项目级摘要，显示 dataset、状态、QC、revision、attempt、证据强度和时间，并可把一个历史 run 选为当前 run；不再依赖或缓存浏览器会话 run ID 列表。
 
 ## 当前环境
 
@@ -202,16 +206,23 @@
 - Task 12 五页行为红灯为 5 failed、4 passed，分别覆盖轻量 Session State、计划方向与审批、状态轮询与取消、QC/PNG/HTML/下载和会话 run 历史；实现后 UI 定向测试为 9 passed。
 - Task 12 headless 烟雾验收使用 `uv run --offline streamlit run ui/streamlit_app.py --server.headless true --server.port 8512 --browser.gatherUsageStats false` 启动成功，`/_stcore/health` 返回 HTTP 200 和 `ok`，随后测试服务器已终止。
 - Task 12 最终完整 Python 回归 `uv run --offline pytest -q -p no:cacheprovider`：303 passed；`uv run --offline ruff check .`：All checks passed；`uv run --offline mypy src`：Success，37 个源文件无问题。
+- Task 12.1 Repository 红灯：`tests/unit/storage/test_runs.py` 为 3 failed、1 skipped，3 项均因 `RunRepository.list_entries()` 尚不存在失败；实现后为 3 passed、1 skipped，跳过项仅因当前 Windows 用户无创建目录 symlink 权限。
+- Task 12.1 API 红灯：新增项目历史测试为 5 failed、原有 10 passed，失败均为列表 GET 尚不存在而返回 405；实现与边界补强后 `tests/integration/api/test_runs.py` 为 16 passed。
+- Task 12.1 UI 红灯：`tests/unit/ui/test_streamlit_app.py` 为 5 failed、6 passed，准确捕获 `ApiClient.list_runs()` 缺失、`run_ids` Session State 残留和会话级历史；实现后为 11 passed。
+- Task 12.1 issue 筛选回归先稳定复现 `RUN_MANIFEST_INVALID` 被非匹配状态过滤隐藏，再将 manifest 核验提前到 runs 筛选之前；缺失 manifest、身份不一致和筛选边界 3 项测试均通过。
+- Task 12.1 定向验收：Repository、API 和 UI 合计 30 passed、1 skipped；定向 Ruff、mypy、OpenAPI GET 检查均退出 0，headless Streamlit `/_stcore/health` 返回 HTTP 200 和 `ok`。
+- Task 12.1 首轮全量 pytest 因新增 `tests/unit/storage/test_runs.py` 与既有 domain 同名测试模块产生收集冲突；为 storage 测试目录增加包命名空间后完整回归为 314 passed、1 skipped。
+- Task 12.1 最终 `uv run --offline ruff check .`、`uv run --offline mypy src` 和 `git diff --check` 均退出 0。
 
 ## 阻塞项
 
-无。沙盒的 renv cache ACL 和 testthat 构建版本警告已记录，不影响当前定向测试结果。
+无。沙盒的 renv cache ACL、testthat 构建版本警告和 Windows symlink 权限限制已记录，不影响当前验证结果。
 
 ## 下一任务
 
 任务 13：建立 Agent eval 与端到端验收。
 
-下一会话应先确认 Task 12 的独立提交和 Git 状态，再按 TDD 写入固定 eval cases 并编写 Agent 行为失败测试；不要提前实现任务 14 内容。
+下一会话应先确认 Task 12.1 的独立提交和 Git 状态，再按 TDD 写入固定 eval cases 并编写 Agent 行为失败测试；不要提前实现任务 14 内容。
 
 ## 新会话启动提示词
 

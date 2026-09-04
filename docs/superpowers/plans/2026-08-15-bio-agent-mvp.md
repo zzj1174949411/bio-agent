@@ -1214,6 +1214,270 @@ git diff --cached --check
 git commit -m "feat(界面): 添加分析审批与结果展示页面"
 ```
 
+### 任务 12.1：实现项目级运行历史 API
+
+**设计规格：** `docs/superpowers/specs/2026-09-04-project-run-history-api-design.md`
+
+**文件：**
+
+- 修改：`src/bioagent/storage/runs.py`
+- 修改：`src/bioagent/api/routes.py`
+- 修改：`ui/streamlit_app.py`
+- 创建：`tests/unit/storage/test_runs.py`
+- 创建：`tests/unit/storage/__init__.py`
+- 修改：`tests/integration/api/test_runs.py`
+- 修改：`tests/unit/ui/test_streamlit_app.py`
+- 修改：`docs/superpowers/specs/2026-09-04-project-run-history-api-design.md`
+- 修改：`docs/superpowers/plans/2026-08-15-bio-agent-mvp.md`
+- 修改：`docs/progress/current-state.md`
+
+- [x] **步骤 1：编写 RunRepository 枚举失败测试**
+
+创建 `tests/unit/storage/test_runs.py`，使用真实临时目录覆盖空目录、更新时间排序、损坏 index 隔离和 UUID4 边界：
+
+```python
+def test_list_entries_orders_valid_runs_and_isolates_corrupt_index(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path / "runs")
+    older = str(uuid4())
+    newer = str(uuid4())
+    corrupt = str(uuid4())
+    repository.write(older, {"run_id": older, "dataset_id": str(uuid4()), "status": "FAILED"})
+    repository.write(newer, {"run_id": newer, "dataset_id": str(uuid4()), "status": "RUNNING"})
+    os.utime(tmp_path / "runs" / older / "run.json", (1, 1))
+    os.utime(tmp_path / "runs" / newer / "run.json", (2, 2))
+    corrupt_dir = tmp_path / "runs" / corrupt
+    corrupt_dir.mkdir()
+    (corrupt_dir / "run.json").write_text("not-json", encoding="utf-8")
+
+    entries, issues = repository.list_entries()
+
+    assert [entry.run_id for entry in entries] == [newer, older]
+    assert [(issue.run_id, issue.code) for issue in issues] == [
+        (corrupt, "RUN_INDEX_INVALID")
+    ]
+```
+
+测试还要断言非 UUID 目录被忽略，解析后越过 `runs_dir` 的目录不能被读取；若 Windows 环境不允许创建测试 symlink，则只跳过该 symlink 用例，不跳过其他路径测试。
+
+- [x] **步骤 2：运行 Repository 测试并确认红灯**
+
+运行：
+
+```powershell
+uv run --offline pytest tests/unit/storage/test_runs.py -v -p no:cacheprovider
+```
+
+预期：FAIL，`RunRepository` 尚无 `list_entries()`，`RunIndexEntry` 和 `RunIndexIssue` 尚不存在。
+
+- [x] **步骤 3：实现安全的运行索引枚举**
+
+在 `src/bioagent/storage/runs.py` 增加冻结结果类型和只读方法：
+
+```python
+@dataclass(frozen=True)
+class RunIndexEntry:
+    run_id: str
+    state: dict[str, JsonValue]
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class RunIndexIssue:
+    run_id: str
+    code: Literal["RUN_INDEX_INVALID"] = "RUN_INDEX_INVALID"
+
+
+def list_entries(self) -> tuple[tuple[RunIndexEntry, ...], tuple[RunIndexIssue, ...]]:
+    entries: list[RunIndexEntry] = []
+    issues: list[RunIndexIssue] = []
+    if not self._runs_dir.exists():
+        return (), ()
+    for candidate in self._runs_dir.iterdir():
+        try:
+            run_id = validate_run_id(candidate.name)
+        except ValueError:
+            continue
+        try:
+            state = self.read(run_id)
+            updated_at = datetime.fromtimestamp(
+                (self._run_dir(run_id) / "run.json").stat().st_mtime,
+                tz=timezone.utc,
+            )
+        except (FileNotFoundError, json.JSONDecodeError, OSError, TypeError, ValueError):
+            issues.append(RunIndexIssue(run_id=run_id))
+            continue
+        entries.append(RunIndexEntry(run_id=run_id, state=state, updated_at=updated_at))
+    entries.sort(key=lambda item: (-item.updated_at.timestamp(), item.run_id))
+    issues.sort(key=lambda item: item.run_id)
+    return tuple(entries), tuple(issues)
+```
+
+实现不能返回主机路径或原始异常文本。运行步骤 2 的命令，预期全部 PASS。
+
+- [x] **步骤 4：编写全局运行列表 API 失败测试**
+
+扩展 `tests/integration/api/test_runs.py`，用真实 `RunRepository` 和 `ArtifactManager` 断言：
+
+```python
+def test_project_run_history_lists_all_states_and_filters_by_status(tmp_path: Path) -> None:
+    repository = RunRepository(tmp_path / "runs")
+    failed_id = _write_run(repository, status="FAILED")
+    running_id = _write_run(repository, status="RUNNING")
+    with TestClient(_app(tmp_path, extra_overrides={"run_repository": repository})) as client:
+        all_runs = client.get("/api/v1/runs")
+        running = client.get("/api/v1/runs", params={"status": "RUNNING"})
+
+    assert all_runs.status_code == 200
+    assert {item["run_id"] for item in all_runs.json()["runs"]} == {
+        failed_id,
+        running_id,
+    }
+    assert [item["run_id"] for item in running.json()["runs"]] == [running_id]
+```
+
+另加完成态 manifest 一致、manifest 缺失/身份不一致、损坏 `run.json` 不阻塞其他项、非法状态返回 422，以及响应不包含 `user_goal`、`plan`、绝对路径或原始异常的测试。
+
+- [x] **步骤 5：运行 API 测试并确认红灯**
+
+运行：
+
+```powershell
+uv run --offline pytest tests/integration/api/test_runs.py -v -p no:cacheprovider
+```
+
+预期：新增列表测试 FAIL，`GET /api/v1/runs` 尚不存在或不满足列表契约；现有单 run 测试保持 PASS。
+
+- [x] **步骤 6：实现摘要模型、manifest 核验和列表路由**
+
+在 `src/bioagent/api/routes.py` 增加严格响应模型：
+
+```python
+class RunListItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    run_id: str
+    dataset_id: str
+    status: RunStatus
+    qc_status: QCStatus | None = None
+    plan_revision: int | None = None
+    attempt_id: str | None = None
+    index_updated_at: datetime
+    completed_at: datetime | None = None
+    evidence_status: Literal["VERIFIED", "INDEX_ONLY", "INVALID"]
+
+
+class RunListIssue(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    run_id: str
+    code: Literal["RUN_INDEX_INVALID", "RUN_MANIFEST_INVALID"]
+```
+
+新增 `GET /api/v1/runs`。它使用 `RunRepository.list_entries()`，按可选 `status: RunStatus | None` 过滤合法摘要；完成态通过 `RunManifest` 重验 run、dataset、attempt、status 和 QC，一致时返回 `VERIFIED` 与 manifest `ended_at`，否则保留该 run、标记 `INVALID` 并追加 `RUN_MANIFEST_INVALID`。未完成态标记 `INDEX_ONLY`。任何响应都不包含路径或原始异常。
+
+运行步骤 5 的命令和：
+
+```powershell
+uv run --offline python -c "from bioagent.api.app import create_app; assert '/api/v1/runs' in create_app().openapi()['paths']"
+```
+
+预期：API 测试全部 PASS，OpenAPI 包含列表路径。
+
+- [x] **步骤 7：编写 Streamlit 全局历史失败测试**
+
+修改 `tests/unit/ui/test_streamlit_app.py`：删除依赖 `run_ids` Session State 的旧历史测试，改为 Mock 项目列表 API：
+
+```python
+def test_run_history_loads_project_runs_without_session_run_ids() -> None:
+    run_id = "b8b439c9-c576-4f87-ae41-69e0810c38c9"
+    dataset_id = "61d32f63-7c68-41df-814e-296fc47b5730"
+    attempt_id = "b99fb530-a935-45d8-8ccd-c5c01c07354d"
+    transport = MagicMock(spec=httpx.Client)
+    transport.get.return_value = _response(
+        {
+            "runs": [
+                {
+                    "run_id": run_id,
+                    "dataset_id": dataset_id,
+                    "status": "COMPLETED",
+                    "qc_status": "PASS",
+                    "plan_revision": 2,
+                    "attempt_id": attempt_id,
+                    "index_updated_at": "2026-09-04T08:30:00+00:00",
+                    "completed_at": "2026-09-04T08:29:58+00:00",
+                    "evidence_status": "VERIFIED",
+                }
+            ],
+            "issues": [],
+        }
+    )
+    with patch("httpx.Client", return_value=transport):
+        app = AppTest.from_file(str(APP_PATH)).run()
+        app.sidebar.radio[0].set_value("Run History").run()
+
+    assert not app.exception
+    assert any(run_id in element.value for element in app.markdown)
+    transport.get.assert_called_with("/api/v1/runs")
+    assert "run_ids" not in app.session_state.filtered_state
+```
+
+补充选择 run、状态过滤和 `RUN_MANIFEST_INVALID` 展示测试。选择 run 后只允许更新 `run_id` 与 `plan_revision`，不得把完整列表写入 Session State。
+
+- [x] **步骤 8：运行 Streamlit 测试并确认红灯**
+
+运行：
+
+```powershell
+uv run --offline pytest tests/unit/ui/test_streamlit_app.py -v -p no:cacheprovider
+```
+
+预期：新增测试 FAIL，因为 `ApiClient.list_runs()` 不存在且 Run History 仍依赖 `run_ids`。
+
+- [x] **步骤 9：实现项目历史页面并移除会话历史缓存**
+
+在 `ui/streamlit_app.py` 增加：
+
+```python
+def list_runs(self, status: str | None = None) -> dict[str, object]:
+    if status is None:
+        response = self._client.get("/api/v1/runs")
+    else:
+        response = self._client.get("/api/v1/runs", params={"status": status})
+    return self._json(response)
+```
+
+Run History 每次渲染调用 `list_runs()`，显示摘要、evidence 状态和结构化 issues，并提供“Open run”按钮。删除 `run_ids` Session State、`_remember_run()` 和相关缓存逻辑；选择历史 run 时只写入当前 `run_id` 与 `plan_revision`。运行步骤 8 命令，预期全部 PASS。
+
+- [x] **步骤 10：运行 Task 12.1 定向验收**
+
+运行：
+
+```powershell
+uv run --offline pytest tests/unit/storage/test_runs.py tests/integration/api/test_runs.py tests/unit/ui/test_streamlit_app.py -v -p no:cacheprovider
+uv run --offline ruff check src/bioagent/storage/runs.py src/bioagent/api/routes.py ui/streamlit_app.py tests/unit/storage tests/integration/api/test_runs.py tests/unit/ui
+uv run --offline mypy src
+uv run --offline python -c "from bioagent.api.app import create_app; assert '/api/v1/runs' in create_app().openapi()['paths']"
+```
+
+再以 headless 模式启动 Streamlit 并请求 `/_stcore/health`。预期：定向测试、Ruff、mypy、OpenAPI 和健康检查全部退出 0。
+
+- [x] **步骤 11：运行完整门禁、更新状态并 Commit**
+
+运行：
+
+```powershell
+uv run --offline pytest -q -p no:cacheprovider
+uv run --offline ruff check .
+uv run --offline mypy src
+git diff --check
+```
+
+更新本任务复选框和 `docs/progress/current-state.md`，记录红灯、绿灯、完整验证、阻塞项和下一任务 Task 13。只暂存本任务文件：
+
+```powershell
+git add src/bioagent/storage/runs.py src/bioagent/api/routes.py ui/streamlit_app.py tests/unit/storage/__init__.py tests/unit/storage/test_runs.py tests/integration/api/test_runs.py tests/unit/ui/test_streamlit_app.py docs/superpowers/specs/2026-09-04-project-run-history-api-design.md docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
+git diff --cached --check
+git commit -m "feat(任务12.1): 添加项目级运行历史 API"
+```
+
 ### 任务 13：建立 Agent eval 与端到端验收
 
 **文件：**

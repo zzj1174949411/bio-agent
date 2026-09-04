@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import re
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from hashlib import sha256
 from io import StringIO
 from multiprocessing import get_context
@@ -12,7 +13,7 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Annotated, Literal, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
@@ -22,12 +23,14 @@ from bioagent.artifacts.manifest import RunManifest
 from bioagent.datasets.parser import ParsedDataset, load_dataset
 from bioagent.datasets.validator import DatasetValidation, validate_dataset
 from bioagent.domain.plans import Comparison
+from bioagent.domain.qc import QCReport, QCStatus
 from bioagent.domain.runs import RunStatus
 from bioagent.execution.r_runner import RExecutionCancelledError
 from bioagent.llm.planner import PlanningDatasetSummary
 from bioagent.workflow.state import (
     WorkflowState,
     validate_approval_decision,
+    validate_run_id,
     validate_workflow_state,
 )
 
@@ -58,6 +61,34 @@ class ApprovalRequest(BaseModel):
     action: Literal["approve", "reject", "cancel", "revise", "modify"]
     plan_revision: int | None = Field(default=None, ge=1)
     plan: dict[str, JsonValue] | None = None
+
+
+class RunListItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    run_id: str
+    dataset_id: str
+    status: RunStatus
+    qc_status: QCStatus | None = None
+    plan_revision: int | None = None
+    attempt_id: str | None = None
+    index_updated_at: datetime
+    completed_at: datetime | None = None
+    evidence_status: Literal["VERIFIED", "INDEX_ONLY", "INVALID"]
+
+
+class RunListIssue(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    run_id: str
+    code: Literal["RUN_INDEX_INVALID", "RUN_MANIFEST_INVALID"]
+
+
+class RunListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    runs: tuple[RunListItem, ...]
+    issues: tuple[RunListIssue, ...]
 
 
 def _error(code: str, status_code: int, **details: object) -> HTTPException:
@@ -318,6 +349,105 @@ def create_run(request: RunCreate, dependencies: Dependencies) -> dict[str, Json
     state = _workflow_state(result)
     dependencies.run_repository.write(run_id, state)
     return state
+
+
+def _optional_positive_int(state: Mapping[str, object], key: str) -> int | None:
+    value = state.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"invalid {key}")
+    return value
+
+
+def _run_list_item(
+    run_id: str,
+    state: Mapping[str, object],
+    updated_at: datetime,
+) -> tuple[RunListItem, QCReport | None]:
+    dataset_id = validate_run_id(state.get("dataset_id"))
+    status_value = RunStatus(str(state.get("status")))
+    plan_revision = _optional_positive_int(state, "plan_revision")
+    attempt_value = state.get("attempt_id")
+    attempt_id = None if attempt_value is None else validate_run_id(attempt_value)
+    qc_value = state.get("qc")
+    qc = None if qc_value is None else QCReport.model_validate(qc_value)
+    return (
+        RunListItem(
+            run_id=run_id,
+            dataset_id=dataset_id,
+            status=status_value,
+            qc_status=None if qc is None else qc.status,
+            plan_revision=plan_revision,
+            attempt_id=attempt_id,
+            index_updated_at=updated_at,
+            evidence_status="INDEX_ONLY",
+        ),
+        qc,
+    )
+
+
+def _verified_completed_manifest(
+    item: RunListItem,
+    qc: QCReport | None,
+    dependencies: DependencyContainer,
+) -> RunManifest | None:
+    try:
+        path = dependencies.artifact_manager.resolve(item.run_id, "manifest.json")
+        manifest = RunManifest.model_validate_json(path.read_text(encoding="utf-8"))
+        if (
+            str(manifest.run_id) != item.run_id
+            or str(manifest.dataset_id) != item.dataset_id
+            or str(manifest.attempt_id) != item.attempt_id
+            or manifest.plan_revision != item.plan_revision
+            or manifest.status != item.status
+            or manifest.qc != qc
+        ):
+            raise ValueError("manifest does not match run index")
+    except (FileNotFoundError, OSError, TypeError, ValueError):
+        return None
+    return manifest
+
+
+@router.get("/api/v1/runs", response_model=RunListResponse)
+def list_runs(
+    dependencies: Dependencies,
+    run_status: Annotated[RunStatus | None, Query(alias="status")] = None,
+) -> RunListResponse:
+    entries, index_issues = dependencies.run_repository.list_entries()
+    runs: list[RunListItem] = []
+    issues = [
+        RunListIssue(run_id=issue.run_id, code=issue.code) for issue in index_issues
+    ]
+    for entry in entries:
+        try:
+            item, qc = _run_list_item(entry.run_id, entry.state, entry.updated_at)
+        except (TypeError, ValueError, ValidationError):
+            issues.append(
+                RunListIssue(run_id=entry.run_id, code="RUN_INDEX_INVALID")
+            )
+            continue
+        if item.status == RunStatus.COMPLETED:
+            manifest = _verified_completed_manifest(item, qc, dependencies)
+            if manifest is None:
+                item = item.model_copy(update={"evidence_status": "INVALID"})
+                issues.append(
+                    RunListIssue(
+                        run_id=entry.run_id,
+                        code="RUN_MANIFEST_INVALID",
+                    )
+                )
+            else:
+                item = item.model_copy(
+                    update={
+                        "completed_at": manifest.ended_at,
+                        "evidence_status": "VERIFIED",
+                    }
+                )
+        if run_status is not None and item.status != run_status:
+            continue
+        runs.append(item)
+    return RunListResponse(runs=tuple(runs), issues=tuple(issues))
 
 
 @router.get("/api/v1/runs/{run_id}")

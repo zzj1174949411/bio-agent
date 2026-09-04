@@ -2,14 +2,29 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from uuid import uuid4
 
 from pydantic import JsonValue
 
 from bioagent.domain.runs import RunStatus
 from bioagent.workflow.state import ensure_json_safe, validate_run_id
+
+
+@dataclass(frozen=True)
+class RunIndexEntry:
+    run_id: str
+    state: dict[str, JsonValue]
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class RunIndexIssue:
+    run_id: str
+    code: Literal["RUN_INDEX_INVALID"] = "RUN_INDEX_INVALID"
 
 
 class RunRepository:
@@ -46,6 +61,34 @@ class RunRepository:
 
     def exists(self, run_id: str) -> bool:
         return (self._run_dir(run_id) / "run.json").is_file()
+
+    def list_entries(
+        self,
+    ) -> tuple[tuple[RunIndexEntry, ...], tuple[RunIndexIssue, ...]]:
+        if not self._runs_dir.exists():
+            return (), ()
+        entries: list[RunIndexEntry] = []
+        issues: list[RunIndexIssue] = []
+        for candidate in self._runs_dir.iterdir():
+            try:
+                run_id = validate_run_id(candidate.name)
+            except ValueError:
+                continue
+            try:
+                state = self.read(run_id)
+                updated_at = datetime.fromtimestamp(
+                    (self._run_dir(run_id) / "run.json").stat().st_mtime,
+                    tz=UTC,
+                )
+            except (OSError, TypeError, ValueError):
+                issues.append(RunIndexIssue(run_id=run_id))
+                continue
+            entries.append(
+                RunIndexEntry(run_id=run_id, state=state, updated_at=updated_at)
+            )
+        entries.sort(key=lambda item: (-item.updated_at.timestamp(), item.run_id))
+        issues.sort(key=lambda item: item.run_id)
+        return tuple(entries), tuple(issues)
 
     def _run_dir(self, run_id: str) -> Path:
         validate_run_id(run_id)

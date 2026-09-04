@@ -84,6 +84,86 @@ def _upload(client: TestClient) -> str:
     return response.json()["dataset_id"]
 
 
+def _write_run(
+    repository: RunRepository,
+    *,
+    status: RunStatus,
+    dataset_id: str | None = None,
+    qc: QCReport | None = None,
+    plan_revision: int | None = None,
+    attempt_id: str | None = None,
+    private_fields: bool = False,
+) -> str:
+    run_id = str(uuid4())
+    state: dict[str, Any] = {
+        "run_id": run_id,
+        "dataset_id": dataset_id or str(uuid4()),
+        "status": status.value,
+    }
+    if qc is not None:
+        state["qc"] = qc.model_dump(mode="json")
+    if plan_revision is not None:
+        state["plan_revision"] = plan_revision
+    if attempt_id is not None:
+        state["attempt_id"] = attempt_id
+    if private_fields:
+        state["user_goal"] = "private goal"
+        state["plan"] = {"comparison": {"factor": "condition"}}
+    repository.write(run_id, state)
+    return run_id
+
+
+def _completed_manifest(
+    *,
+    run_id: str,
+    dataset_id: str,
+    attempt_id: str,
+    now: datetime,
+    qc: QCReport,
+) -> RunManifest:
+    return RunManifest(
+        run_id=run_id,
+        dataset_id=dataset_id,
+        attempt_id=attempt_id,
+        plan_revision=1,
+        plan_hash="a" * 64,
+        input_hashes={"counts": "b" * 64, "metadata": "c" * 64},
+        tool="deseq2",
+        software_versions={"r": "4.5.2", "deseq2": "1.50.2"},
+        git_commit="d" * 40,
+        comparison={
+            "factor": "condition",
+            "numerator": "AD",
+            "denominator": "Control",
+        },
+        alpha=0.05,
+        lfc_shrink=True,
+        random_seed=42,
+        started_at=now,
+        ended_at=now,
+        status=RunStatus.COMPLETED,
+        qc=qc,
+        approvals=(
+            ApprovalRecord(
+                decision="APPROVED",
+                actor="user",
+                decided_at=now,
+                plan_revision=1,
+                plan_hash="a" * 64,
+            ),
+        ),
+        attempts=(
+            AttemptRecord(
+                attempt_id=attempt_id,
+                started_at=now,
+                ended_at=now,
+                status=RunStatus.COMPLETED,
+                qc=qc,
+            ),
+        ),
+    )
+
+
 def test_run_requires_approval_before_execution(tmp_path: Path) -> None:
     with TestClient(_app(tmp_path)) as client:
         dataset_id = _upload(client)
@@ -175,6 +255,220 @@ def test_openapi_contains_every_mvp_route(tmp_path: Path) -> None:
         "/health",
         "/ready",
     }.issubset(paths)
+
+
+def test_project_run_history_lists_all_states_and_filters_by_status(
+    tmp_path: Path,
+) -> None:
+    repository = RunRepository(tmp_path / "runs")
+    app = _app(tmp_path, extra_overrides={"run_repository": repository})
+
+    with TestClient(app) as client:
+        run_ids = {
+            status: _write_run(repository, status=status)
+            for status in RunStatus
+            if status != RunStatus.COMPLETED
+        }
+        all_runs = client.get("/api/v1/runs")
+        running = client.get("/api/v1/runs", params={"status": "RUNNING"})
+
+    assert all_runs.status_code == 200
+    assert {item["run_id"] for item in all_runs.json()["runs"]} == set(
+        run_ids.values()
+    )
+    assert all_runs.json()["issues"] == []
+    assert [item["run_id"] for item in running.json()["runs"]] == [
+        run_ids[RunStatus.RUNNING]
+    ]
+    assert running.json()["issues"] == []
+
+
+def test_project_run_history_rejects_invalid_status_filter(tmp_path: Path) -> None:
+    with TestClient(_app(tmp_path)) as client:
+        response = client.get("/api/v1/runs", params={"status": "UNKNOWN"})
+
+    assert response.status_code == 422
+
+
+def test_project_run_history_verifies_completed_manifest(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    repository = RunRepository(runs_dir)
+    manager = ArtifactManager(runs_dir)
+    app = _app(
+        tmp_path,
+        extra_overrides={
+            "run_repository": repository,
+            "artifact_manager": manager,
+        },
+    )
+    run_id = manager.create_run()
+    dataset_id = str(uuid4())
+    attempt_id = str(uuid4())
+    now = datetime.now(UTC)
+    qc = QCReport(status=QCStatus.PASS, issues=())
+    manager.write_manifest(
+        run_id,
+        _completed_manifest(
+            run_id=run_id,
+            dataset_id=dataset_id,
+            attempt_id=attempt_id,
+            now=now,
+            qc=qc,
+        ),
+    )
+    repository.write(
+        run_id,
+        {
+            "run_id": run_id,
+            "dataset_id": dataset_id,
+            "status": RunStatus.COMPLETED.value,
+            "qc": qc.model_dump(mode="json"),
+            "plan_revision": 1,
+            "attempt_id": attempt_id,
+        },
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/runs")
+
+    assert response.status_code == 200
+    assert response.json()["issues"] == []
+    assert response.json()["runs"] == [
+        {
+            "run_id": run_id,
+            "dataset_id": dataset_id,
+            "status": "COMPLETED",
+            "qc_status": "PASS",
+            "plan_revision": 1,
+            "attempt_id": attempt_id,
+            "index_updated_at": response.json()["runs"][0]["index_updated_at"],
+            "completed_at": now.isoformat().replace("+00:00", "Z"),
+            "evidence_status": "VERIFIED",
+        }
+    ]
+
+
+def test_project_run_history_marks_missing_completed_manifest_invalid(
+    tmp_path: Path,
+) -> None:
+    repository = RunRepository(tmp_path / "runs")
+    app = _app(tmp_path, extra_overrides={"run_repository": repository})
+    run_id = _write_run(
+        repository,
+        status=RunStatus.COMPLETED,
+        qc=QCReport(status=QCStatus.PASS, issues=()),
+        plan_revision=1,
+        attempt_id=str(uuid4()),
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/runs")
+        filtered = client.get("/api/v1/runs", params={"status": "RUNNING"})
+
+    assert response.status_code == 200
+    assert response.json()["runs"][0]["run_id"] == run_id
+    assert response.json()["runs"][0]["evidence_status"] == "INVALID"
+    assert response.json()["runs"][0]["completed_at"] is None
+    assert response.json()["issues"] == [
+        {"run_id": run_id, "code": "RUN_MANIFEST_INVALID"}
+    ]
+    assert filtered.json() == {
+        "runs": [],
+        "issues": [{"run_id": run_id, "code": "RUN_MANIFEST_INVALID"}],
+    }
+
+
+def test_project_run_history_rejects_completed_manifest_identity_mismatch(
+    tmp_path: Path,
+) -> None:
+    runs_dir = tmp_path / "runs"
+    repository = RunRepository(runs_dir)
+    manager = ArtifactManager(runs_dir)
+    app = _app(
+        tmp_path,
+        extra_overrides={
+            "run_repository": repository,
+            "artifact_manager": manager,
+        },
+    )
+    run_id = manager.create_run()
+    index_dataset_id = str(uuid4())
+    attempt_id = str(uuid4())
+    now = datetime.now(UTC)
+    qc = QCReport(status=QCStatus.PASS, issues=())
+    manager.write_manifest(
+        run_id,
+        _completed_manifest(
+            run_id=run_id,
+            dataset_id=str(uuid4()),
+            attempt_id=attempt_id,
+            now=now,
+            qc=qc,
+        ),
+    )
+    repository.write(
+        run_id,
+        {
+            "run_id": run_id,
+            "dataset_id": index_dataset_id,
+            "status": RunStatus.COMPLETED.value,
+            "qc": qc.model_dump(mode="json"),
+            "plan_revision": 1,
+            "attempt_id": attempt_id,
+        },
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/runs")
+
+    assert response.status_code == 200
+    assert response.json()["runs"][0]["evidence_status"] == "INVALID"
+    assert response.json()["issues"] == [
+        {"run_id": run_id, "code": "RUN_MANIFEST_INVALID"}
+    ]
+
+
+def test_project_run_history_isolates_corrupt_index_and_redacts_private_state(
+    tmp_path: Path,
+) -> None:
+    runs_dir = tmp_path / "runs"
+    repository = RunRepository(runs_dir)
+    app = _app(tmp_path, extra_overrides={"run_repository": repository})
+    valid_id = _write_run(
+        repository,
+        status=RunStatus.FAILED,
+        private_fields=True,
+    )
+    corrupt_id = str(uuid4())
+    corrupt_dir = runs_dir / corrupt_id
+    corrupt_dir.mkdir(parents=True)
+    (corrupt_dir / "run.json").write_text(
+        "not-json C:\\private\\runs\\secret",
+        encoding="utf-8",
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/runs")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert [item["run_id"] for item in payload["runs"]] == [valid_id]
+    assert payload["issues"] == [
+        {"run_id": corrupt_id, "code": "RUN_INDEX_INVALID"}
+    ]
+    assert set(payload["runs"][0]) == {
+        "run_id",
+        "dataset_id",
+        "status",
+        "qc_status",
+        "plan_revision",
+        "attempt_id",
+        "index_updated_at",
+        "completed_at",
+        "evidence_status",
+    }
+    assert "private" not in response.text.lower()
+    assert "secret" not in response.text.lower()
 
 
 class _BlockingExecutor:

@@ -14,6 +14,17 @@ from bioagent.config import Settings
 
 PAGES = ("New Analysis", "Plan Review", "Run Monitor", "Results", "Run History")
 _CANCELLABLE_STATUSES = {"AWAITING_APPROVAL", "QUEUED", "RUNNING"}
+_RUN_STATUSES = (
+    "DRAFT",
+    "VALIDATING",
+    "AWAITING_APPROVAL",
+    "QUEUED",
+    "RUNNING",
+    "COMPLETED",
+    "VALIDATION_FAILED",
+    "FAILED",
+    "CANCELLED",
+)
 _FILENAME_PATTERN = re.compile(r'filename="?([^";]+)"?', re.IGNORECASE)
 
 
@@ -107,6 +118,16 @@ class ApiClient:
     def list_artifacts(self, run_id: str) -> dict[str, object]:
         return self._json(self._client.get(f"/api/v1/runs/{run_id}/artifacts"))
 
+    def list_runs(self, status: str | None = None) -> dict[str, object]:
+        if status is None:
+            response = self._client.get("/api/v1/runs")
+        else:
+            response = self._client.get(
+                "/api/v1/runs",
+                params={"status": status},
+            )
+        return self._json(response)
+
     def download_artifact(self, run_id: str, artifact_id: str) -> DownloadedArtifact:
         response = self._client.get(f"/api/v1/runs/{run_id}/artifacts/{artifact_id}")
         response.raise_for_status()
@@ -124,7 +145,6 @@ def _initialize_session_state() -> None:
         "dataset_id": None,
         "run_id": None,
         "plan_revision": None,
-        "run_ids": [],
         "page": PAGES[0],
     }
     for key, value in defaults.items():
@@ -135,18 +155,6 @@ def _initialize_session_state() -> None:
 def _current_identifier(key: str) -> str | None:
     value = st.session_state.get(key)
     return value if isinstance(value, str) and value else None
-
-
-def _remember_run(run_id: str) -> None:
-    current = st.session_state.get("run_ids", [])
-    run_ids = (
-        [item for item in current if isinstance(item, str)]
-        if isinstance(current, list)
-        else []
-    )
-    if run_id not in run_ids:
-        run_ids.append(run_id)
-    st.session_state["run_ids"] = run_ids
 
 
 def _error_code(error: httpx.HTTPStatusError) -> str:
@@ -242,7 +250,6 @@ def _render_new_analysis(api: ApiClient) -> None:
             st.session_state["run_id"] = run_id
             revision = run.get("plan_revision")
             st.session_state["plan_revision"] = revision if isinstance(revision, int) else None
-            _remember_run(run_id)
             st.success(f"Run created: {run_id}")
         except (httpx.HTTPError, ValueError) as error:
             _show_api_error(error)
@@ -427,29 +434,64 @@ def _render_results(api: ApiClient) -> None:
 
 
 def _render_run_history(api: ApiClient) -> None:
-    known = st.session_state.get("run_ids", [])
-    run_ids = [item for item in known if isinstance(item, str)] if isinstance(known, list) else []
-    current = _current_identifier("run_id")
-    if current and current not in run_ids:
-        run_ids.append(current)
-    if not run_ids:
-        st.info("No runs are known in this browser session.")
+    selected_status = st.selectbox("Status filter", ("All", *_RUN_STATUSES))
+    status_filter = None if selected_status == "All" else selected_status
+    try:
+        payload = api.list_runs(status_filter)
+        runs = payload.get("runs")
+        issues = payload.get("issues")
+        if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
+            raise ValueError("runs response is invalid")
+        if not isinstance(issues, list) or not all(
+            isinstance(issue, dict) for issue in issues
+        ):
+            raise ValueError("run issues response is invalid")
+    except (httpx.HTTPError, ValueError) as error:
+        _show_api_error(error)
         return
-    st.caption("History is scoped to runs known in this browser session.")
-    for run_id in reversed(run_ids):
-        try:
-            run = api.get_run(run_id)
-        except (httpx.HTTPError, ValueError) as error:
-            st.markdown(f"**{run_id}** — unavailable")
-            _show_api_error(error)
+
+    st.caption("History includes every analysis run indexed by this Bio-Agent project.")
+    for issue in issues:
+        issue_run_id = issue.get("run_id")
+        code = issue.get("code")
+        if not isinstance(issue_run_id, str) or not isinstance(code, str):
             continue
+        st.warning(f"{code}: integrity issue for run {issue_run_id}")
+
+    if not runs:
+        st.info("No project runs match this filter.")
+        return
+
+    for run in runs:
+        run_id = run.get("run_id")
+        dataset_id = run.get("dataset_id")
         status = run.get("status", "UNKNOWN")
         revision = run.get("plan_revision", "—")
         attempt = run.get("attempt_id", "—")
-        qc = run.get("qc")
-        qc_status = qc.get("status", "—") if isinstance(qc, dict) else "—"
+        qc_status = run.get("qc_status", "—")
+        evidence_status = run.get("evidence_status", "INVALID")
+        completed_at = run.get("completed_at")
+        index_updated_at = run.get("index_updated_at")
+        if not isinstance(run_id, str) or not isinstance(dataset_id, str):
+            st.warning("RUN_INDEX_INVALID: a run summary is missing its identity.")
+            continue
         st.markdown(f"**{run_id}** — **{status}**")
-        st.caption(f"Plan revision: {revision} · Attempt: {attempt} · QC: {qc_status}")
+        time_label = (
+            f"Completed: {completed_at}"
+            if isinstance(completed_at, str)
+            else f"Index updated: {index_updated_at}"
+        )
+        st.caption(
+            f"Dataset: {dataset_id} · Plan revision: {revision or '—'} · "
+            f"Attempt: {attempt or '—'} · QC: {qc_status or '—'} · "
+            f"Evidence: {evidence_status} · {time_label}"
+        )
+        if st.button("Open run", key=f"open-run-{run_id}"):
+            st.session_state["run_id"] = run_id
+            st.session_state["plan_revision"] = (
+                revision if isinstance(revision, int) else None
+            )
+            st.success(f"Current run selected: {run_id}")
 
 
 def main() -> None:

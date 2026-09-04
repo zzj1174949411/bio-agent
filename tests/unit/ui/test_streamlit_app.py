@@ -59,6 +59,7 @@ def test_api_client_uses_only_declared_http_endpoints() -> None:
         _response({"run_id": "run-id", "status": "RUNNING"}),
         _response({"run_id": "run-id", "plan_revision": 1, "plan": {}}),
         _response({"run_id": "run-id", "artifacts": []}),
+        _response({"runs": [], "issues": []}),
     ]
 
     with patch("httpx.Client", return_value=transport), api_client("http://api.test") as api:
@@ -77,6 +78,7 @@ def test_api_client_uses_only_declared_http_endpoints() -> None:
         api.approve("run-id", action="approve", plan_revision=1)
         api.cancel("run-id")
         api.list_artifacts("run-id")
+        api.list_runs("RUNNING")
 
     upload_call = transport.post.call_args_list[0]
     assert upload_call.args == ("/api/v1/datasets",)
@@ -89,7 +91,9 @@ def test_api_client_uses_only_declared_http_endpoints() -> None:
         "/api/v1/runs/run-id",
         "/api/v1/runs/run-id/plan",
         "/api/v1/runs/run-id/artifacts",
+        "/api/v1/runs",
     ]
+    assert transport.get.call_args_list[-1].kwargs == {"params": {"status": "RUNNING"}}
 
 
 def test_session_state_keeps_only_lightweight_navigation_data() -> None:
@@ -102,7 +106,6 @@ def test_session_state_keeps_only_lightweight_navigation_data() -> None:
         "page": "New Analysis",
         "plan_revision": None,
         "run_id": None,
-        "run_ids": [],
     }
 
 
@@ -257,27 +260,114 @@ def test_results_show_qc_png_report_and_downloads() -> None:
     ]
 
 
-def test_run_history_lists_known_run_summaries() -> None:
+def test_run_history_loads_project_runs_without_session_run_ids() -> None:
     run_id = "b8b439c9-c576-4f87-ae41-69e0810c38c9"
+    dataset_id = "61d32f63-7c68-41df-814e-296fc47b5730"
+    attempt_id = "b99fb530-a935-45d8-8ccd-c5c01c07354d"
     transport = MagicMock(spec=httpx.Client)
     transport.get.return_value = _response(
         {
-            "run_id": run_id,
-            "status": "COMPLETED",
-            "plan_revision": 2,
-            "attempt_id": "attempt-1",
-            "qc": {"status": "PASS", "issues": []},
+            "runs": [
+                {
+                    "run_id": run_id,
+                    "dataset_id": dataset_id,
+                    "status": "COMPLETED",
+                    "qc_status": "PASS",
+                    "plan_revision": 2,
+                    "attempt_id": attempt_id,
+                    "index_updated_at": "2026-09-04T08:30:00+00:00",
+                    "completed_at": "2026-09-04T08:29:58+00:00",
+                    "evidence_status": "VERIFIED",
+                }
+            ],
+            "issues": [],
         }
     )
 
     with patch("httpx.Client", return_value=transport):
         app = AppTest.from_file(str(APP_PATH)).run()
-        app.session_state["run_ids"] = [run_id]
         app.sidebar.radio[0].set_value("Run History").run()
 
     assert not app.exception
     assert any(run_id in element.value for element in app.markdown)
     assert any("COMPLETED" in element.value for element in app.markdown)
+    assert any(dataset_id in element.value for element in app.caption)
+    transport.get.assert_called_with("/api/v1/runs")
+    assert "run_ids" not in app.session_state.filtered_state
+
+
+def test_run_history_filters_status_and_opens_selected_run() -> None:
+    run_id = "b8b439c9-c576-4f87-ae41-69e0810c38c9"
+    transport = MagicMock(spec=httpx.Client)
+    transport.get.return_value = _response(
+        {
+            "runs": [
+                {
+                    "run_id": run_id,
+                    "dataset_id": "61d32f63-7c68-41df-814e-296fc47b5730",
+                    "status": "RUNNING",
+                    "qc_status": None,
+                    "plan_revision": 3,
+                    "attempt_id": None,
+                    "index_updated_at": "2026-09-04T08:30:00+00:00",
+                    "completed_at": None,
+                    "evidence_status": "INDEX_ONLY",
+                }
+            ],
+            "issues": [],
+        }
+    )
+
+    with patch("httpx.Client", return_value=transport):
+        app = AppTest.from_file(str(APP_PATH)).run()
+        app.sidebar.radio[0].set_value("Run History").run()
+        app.selectbox[0].set_value("RUNNING").run()
+        open_run = next(button for button in app.button if button.label == "Open run")
+        open_run.click().run()
+
+    assert not app.exception
+    assert any(
+        call.args == ("/api/v1/runs",)
+        and call.kwargs == {"params": {"status": "RUNNING"}}
+        for call in transport.get.call_args_list
+    )
+    assert app.session_state["run_id"] == run_id
+    assert app.session_state["plan_revision"] == 3
+    assert "runs" not in app.session_state.filtered_state
+    assert "run_ids" not in app.session_state.filtered_state
+
+
+def test_run_history_displays_manifest_integrity_issue() -> None:
+    run_id = "b8b439c9-c576-4f87-ae41-69e0810c38c9"
+    transport = MagicMock(spec=httpx.Client)
+    transport.get.return_value = _response(
+        {
+            "runs": [
+                {
+                    "run_id": run_id,
+                    "dataset_id": "61d32f63-7c68-41df-814e-296fc47b5730",
+                    "status": "COMPLETED",
+                    "qc_status": "PASS",
+                    "plan_revision": 1,
+                    "attempt_id": "b99fb530-a935-45d8-8ccd-c5c01c07354d",
+                    "index_updated_at": "2026-09-04T08:30:00+00:00",
+                    "completed_at": None,
+                    "evidence_status": "INVALID",
+                }
+            ],
+            "issues": [
+                {"run_id": run_id, "code": "RUN_MANIFEST_INVALID"},
+            ],
+        }
+    )
+
+    with patch("httpx.Client", return_value=transport):
+        app = AppTest.from_file(str(APP_PATH)).run()
+        app.sidebar.radio[0].set_value("Run History").run()
+
+    assert not app.exception
+    assert any("Evidence: INVALID" in element.value for element in app.caption)
+    assert any("RUN_MANIFEST_INVALID" in element.value for element in app.warning)
 
 
 def test_sidebar_exposes_all_mvp_pages_with_mock_http_client() -> None:
