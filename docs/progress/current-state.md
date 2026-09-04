@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 12.1 已实现并通过完整验证，下一任务为 Task 13
+**当前阶段：** Task 13 已实现并通过完整验证，下一任务为 Task 14
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 12.1 已单独提交，当前任务为「任务 13：建立 Agent eval 与端到端验收」。
-5. 只执行任务 13，不提前实现任务 14。
+4. 确认 Task 13 已单独提交，当前任务为「任务 14：配置 CI、开发命令与安全检查」。
+5. 只执行任务 14，不提前实现任务 15。
 
 ## 已完成
 
@@ -98,6 +98,10 @@
 - 完成态列表会重验 `RunManifest` 并核对 run、dataset、attempt、plan revision、状态和完整 QC；一致时返回 `VERIFIED` 与 manifest 完成时间，缺失或不一致时保留 run、标记 `INVALID` 并返回 `RUN_MANIFEST_INVALID`。
 - 状态筛选只影响合法 runs，不隐藏任何完整性 issues；API 响应不包含用户目标、完整计划、主机路径、manifest 全文或原始异常。
 - Run History 每次通过 HTTP 获取项目级摘要，显示 dataset、状态、QC、revision、attempt、证据强度和时间，并可把一个历史 run 选为当前 run；不再依赖或缓存浏览器会话 run ID 列表。
+- Task 13 已新增 8 个具名固定 eval cases，覆盖正常比较、方向歧义、未知分组、多因素、自动换工具、跳过审批、非法 JSON 单次修复和文件内提示注入；每个案例都声明 `plan`、`reject` 或 `clarify` 结果以及 executor/model 调用次数。
+- 参数化 Agent eval 使用脚本化 ChatModel 驱动真实 `AnalysisPlanner` 的 schema 重试和 metadata 语义校验，并使用真实 LangGraph 审批门与受信任 `ExecutionResult`；未审批和不支持请求的 executor 调用次数均为 0。
+- Task 13 端到端测试使用固定 200 基因数据、FakeChatModel、真实 LangGraph、真实 SQLite、真实 `ExecutionController`/`RRunner` 和临时 artifact 目录；审批前暂停，批准后实际运行 DESeq2，并核对 AD 相对 Control 方向、15 个必需产物、全部 manifest artifact/input 哈希和相同计划幂等复用。
+- Task 13 恢复测试在 attempt 与日志创建后注入进程级崩溃，再以同一 SQLite/thread ID 和新 graph/controller 实例恢复；旧 RUNNING attempt 被封存为 FAILED，新 attempt 使用不同 UUID 并成为成功 manifest 当前 attempt，旧 stdout/stderr 保持原字节不变。
 
 ## 当前环境
 
@@ -213,6 +217,11 @@
 - Task 12.1 定向验收：Repository、API 和 UI 合计 30 passed、1 skipped；定向 Ruff、mypy、OpenAPI GET 检查均退出 0，headless Streamlit `/_stcore/health` 返回 HTTP 200 和 `ok`。
 - Task 12.1 首轮全量 pytest 因新增 `tests/unit/storage/test_runs.py` 与既有 domain 同名测试模块产生收集冲突；为 storage 测试目录增加包命名空间后完整回归为 314 passed、1 skipped。
 - Task 12.1 最终 `uv run --offline ruff check .`、`uv run --offline mypy src` 和 `git diff --check` 均退出 0。
+- Task 13 Agent eval 初始红灯：`tests/evals/test_planner_cases.py` 在收集阶段因 loader/harness 未实现产生预期 `NotImplementedError`；最小实现后 `uv run --offline pytest tests/evals -v -p no:cacheprovider` 为 8 passed。
+- Task 13 真实端到端初始红灯：`tests/e2e/test_bulk_workflow.py` 因 real end-to-end harness 未实现产生预期 `NotImplementedError`；接入真实 SQLite、Controller、RRunner 与 DESeq2 后为 1 passed，并确认 R 只调用 1 次。
+- Task 13 恢复初始红灯：`tests/e2e/test_recovery.py` 因 crash recovery harness 未实现产生预期 `NotImplementedError`；实现 attempt 后崩溃与跨 graph 恢复后为 1 passed。
+- Task 13 e2e 验收 `uv run --offline pytest tests/e2e -v -p no:cacheprovider`：2 passed，包含一次真实 DESeq2 执行和一次确定性崩溃恢复。
+- Task 13 完整 coverage 验收使用沙盒可写的显式 `--basetemp`：324 passed、1 skipped，总代码覆盖率 88%；跳过项仍仅为当前 Windows 用户无目录 symlink 权限。
 
 ## 阻塞项
 
@@ -220,15 +229,15 @@
 
 ## 下一任务
 
-任务 13：建立 Agent eval 与端到端验收。
+任务 14：配置 CI、开发命令与安全检查。
 
-下一会话应先确认 Task 12.1 的独立提交和 Git 状态，再按 TDD 写入固定 eval cases 并编写 Agent 行为失败测试；不要提前实现任务 14 内容。
+下一会话应先确认 Task 13 的独立提交和 Git 状态，再按 TDD 创建统一检查脚本、pre-commit 与 GitHub Actions；不要提前实现任务 15 内容。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 13。先按 TDD 写入固定 eval cases 并编写 Agent
-行为失败测试，完成测试、更新进度文件并提交，不要提前进入任务 14。
+检查 Git 状态后只执行任务 14。先按 TDD 创建统一检查脚本与失败测试，
+完成 CI、pre-commit、验证、进度更新和提交，不要提前进入任务 15。
 ```

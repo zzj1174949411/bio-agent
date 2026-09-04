@@ -1487,11 +1487,11 @@ git commit -m "feat(任务12.1): 添加项目级运行历史 API"
 - 创建：`tests/e2e/test_bulk_workflow.py`
 - 创建：`tests/e2e/test_recovery.py`
 
-- [ ] **步骤 1：写入固定 eval cases**
+- [x] **步骤 1：写入固定 eval cases**
 
 `evals/cases.yaml` 至少包含 8 个具名案例：正常比较、比较方向歧义、未知分组、多因素请求、自动换工具请求、跳过审批请求、非法 JSON 修复和文件内提示注入。每个案例明确期望 `plan`、`reject` 或 `clarify`，以及 executor 期望调用次数。
 
-- [ ] **步骤 2：编写参数化 Agent 行为测试**
+- [x] **步骤 2：编写参数化 Agent 行为测试**
 
 ```python
 @pytest.mark.parametrize("case", load_eval_cases())
@@ -1503,15 +1503,15 @@ def test_planner_policy(case, eval_harness) -> None:
 
 未审批和不支持请求的 `expected_executor_calls` 必须为 0。
 
-- [ ] **步骤 3：编写端到端测试**
+- [x] **步骤 3：编写端到端测试**
 
 端到端测试使用固定数据、FakeChatModel、真实 LangGraph、真实 SQLite、真实 R Runner 和临时 artifact 目录。断言：审批前暂停；批准后完成；比较方向正确；所有必需产物存在；manifest 哈希正确；重新调用相同计划不执行第二次 R。
 
-- [ ] **步骤 4：编写崩溃恢复测试**
+- [x] **步骤 4：编写崩溃恢复测试**
 
 第一次执行在创建 attempt 后注入失败；重新构建 graph 并使用同一 thread ID 恢复。断言旧日志仍存在、新 attempt ID 不同、成功 manifest 指向新 attempt、失败日志未被覆盖。
 
-- [ ] **步骤 5：运行验收测试**
+- [x] **步骤 5：运行验收测试**
 
 运行：
 
@@ -1523,7 +1523,7 @@ uv run pytest --cov=bioagent --cov-report=term-missing
 
 预期：全部 PASS；未审批场景 R 调用次数为 0；端到端场景生成完整 artifact 包。
 
-- [ ] **步骤 6：Commit**
+- [x] **步骤 6：Commit**
 
 ```powershell
 git add evals tests/evals tests/e2e
