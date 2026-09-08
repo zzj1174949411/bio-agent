@@ -72,6 +72,8 @@ uv run streamlit run ui/streamlit_app.py --server.address 127.0.0.1
 
 ## DeepSeek / Ollama 配置
 
+当前交付先使用 Mock Planner 验证完整本地流程，真实模型 API 联调由用户后续进行，不是本阶段的阻塞项。无需 Key 的启动步骤见 [Mock 演示指南](docs/demo.md)；接入真实模型时使用下面的配置。
+
 配置从环境变量或仓库根目录 `.env` 加载，示例在 [.env.example](.env.example)。
 
 | 配置 | 默认值 / 用途 |

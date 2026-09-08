@@ -7,7 +7,7 @@ metadata 顺序故意不同，上传后应看到 `METADATA_REORDERED`。
 ![实际 Streamlit 操作关键帧](assets/demo.gif)
 
 当前 GIF 是上传、计划审阅、待审批、历史和断连错误的真实浏览器关键帧；审批后画面尚待这次具体人工授权。完整演示使用固定 Mock Planner 和真实 R/DESeq2；后者已在自动测试执行。GIF 不代表 DeepSeek 的理解能力，也不是连续实时录屏。
-四项验收的实际日期、结果与阻塞见 [进度记录](progress/current-state.md)。
+本阶段先验收 Mock 规划器与本地完整流程；真实模型 API 联调按用户 2026-09-08 的决定延后。各项验收的实际结果见 [进度记录](progress/current-state.md)。
 
 ## 无 DeepSeek Key 的完整演示
 
@@ -146,7 +146,7 @@ uv run python runs/download_demo.py YOUR_RUN_UUID
 
 ## 其余真实手工验收
 
-**真实 DeepSeek 计划：** 在本地 `.env` 配置 `BIOAGENT_DEEPSEEK_API_KEY`，使用默认
+**真实 DeepSeek 计划（用户后续接入，本阶段不要求）：** 在本地 `.env` 配置 `BIOAGENT_DEEPSEEK_API_KEY`，使用默认
 `bioagent.api.app:create_app` 启动 API。上传同一 fixture，以自然语言请求 AD 相对 Control。
 确认 `/plan` 返回合法结构化计划、真实 factor/levels、正确方向与 `AWAITING_APPROVAL`。
 不要点击批准也应保持零 attempt。只记录模型名、日期、run ID 和检查结论；不记录请求凭据。

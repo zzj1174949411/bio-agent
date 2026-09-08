@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 15 文档及发布验收修复已实现；本地自动检查通过，真实手工验收受审批与 Key 配置阻塞，尚未完成任务 15
+**当前阶段：** Task 15 本地流程已接通；用户于 2026-09-08 决定先跳过真实模型 API 实验，后续自行接入。以 Mock Planner 验证本地完整流程；远端发布与剩余手工演示尚未关闭。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 保留 Task 15 当前工作，先查看本文件末尾的手工审批与配置阻塞。
-5. 只继续 Task 15，补齐四项手工验收与 CI；不要领取新任务或标记 Ready for review。
+4. 保留 Task 15 当前工作，先查看本文件末尾的范围调整与发布状态。
+5. 只继续 Task 15；不再要求用户配置模型 Key，不调用真实模型。剩余发布检查通过前不标记 Ready for review。
 
 ## 已完成
 
@@ -245,6 +245,8 @@ Task 14 验证记录：
 
 ## Task 15 发布验证与阻塞
 
+2026-09-08 用户调整范围：先跳过真实模型 API 实验，把本地流程搭完整，模型接入由用户后续完成。调整后重新运行 `scripts/check.ps1` 全部门禁，退出 0：Python suite 353 passed/1 skipped/1 deselected，真实 R 集成与端到端 4 passed，合计 357 passed/1 skipped；R testthat 31 passed，renv restore/严格 status、Ruff、mypy 38 文件均通过。唯一跳过仍为 Windows symlink 权限。端到端包括审批前零执行、真实 DESeq2、HTML/manifest/全部下载哈希及崩溃恢复；未调用外部模型 API。
+
 - 已补齐 README、Windows/Linux 启动、架构、SECURITY、MIT LICENSE、固定 Mock 演示工厂、下载核验脚本及真实浏览器 GIF。GIF 当前仅含上传、计划、待审批、历史和断连错误，明确不是完整获批运行录屏。
 - 真实 API 失败测试先复现 HTML 缺失；manifest 下载测试先复现列表无相应 ID。接入 ArtifactReporter 后，真实 API/R 测试确认审批前零 attempt、审批后 DESeq2、HTML、manifest 和全部登记 artifact/input 哈希。
 - 报告节点验证当前 run/dataset/attempt/revision/plan hash/QC 及全部登记产物字节；失败返回 REPORT_FAILED。manifest 的 COMPLETED 是统计 attempt 的结果，完整 API 运行还须报告发布成功；报告失败时 API 为 FAILED，保留原始统计证据。
@@ -258,7 +260,7 @@ Task 14 验证记录：
 | 真实手工验收 | 结果与证据 |
 | --- | --- |
 | 无 Key Mock 完整演示 | 未完成：真实浏览器已上传 fixture、生成并审阅 AD/Control 计划；run `c705a436-dad3-446a-9bf9-3b4f8421c06f`，dataset `24139df0-437e-47e2-8609-10a82a8813ee`。审批前 attempts=0。点击 Approve plan 被自动审批审查拒绝，理由是需要对这次具体审批明确授权；已向用户请求，未通过其他接口绕过。 |
-| 真实 DeepSeek 结构化计划 | 未完成：Settings 仅检测 Key 存在性，结果 False；worktree/root 均无 .env。已请求用户在本机安全配置 BIOAGENT_DEEPSEEK_API_KEY，未索取或打印密钥。 |
+| 真实 DeepSeek 结构化计划 | 按用户 2026-09-08 最新指令延后，交由用户后续接入；不再作为本阶段阻塞，不要求配置 Key。既有 Mock 接口测试保留，不声称已完成真实模型联调。 |
 | 关闭 API 后 UI 可操作错误 | 已通过：实际停止 API，Results 页面显示 Cannot reach the Bio-Agent API. Check that the backend is running.；重启后 Run Monitor 恢复 AWAITING_APPROVAL，运行仍未执行。 |
 | 新临时目录下载与全部 SHA-256 | 手工未完成：文档下载脚本已语法核验；真实 API 自动测试已逐个核对，但不能代替手工场景。待具体演示审批后用该 run 下载并核验。 |
 
@@ -282,18 +284,18 @@ Task 14 验证记录：
 
 Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线；Task 15 的真实 API 接线验收揭示“独立模块通过”不能证明最终产品流程完整，尤其报告发布和下载、崩溃恢复窗口及 Windows 文件共享。新增用例覆盖这些边界，没有改变 bulk 双组 DESeq2、人工审批、固定工具和单 Agent 架构。
 
-手工审批仍是实际边界：代理执行手工演示需要明确授权，Mock 自动测试不是对真实用户审批的替代。真实模型能力与 Mock 策略 eval 也必须分开陈述。复盘最终结论要等四项手工验收与真实 CI 完成后再关闭。
+手工审批仍是实际边界：代理执行手工演示需要明确授权，Mock 自动测试不是对真实用户审批的替代。真实模型能力与 Mock 策略 eval 也必须分开陈述。用户已将真实模型联调移至后续；当前本地流程包含上传校验、结构化计划、审批门、DESeq2、QC/图表/HTML、manifest 下载及恢复。远端 CI 和剩余手工演示状态独立保留，不影响这一范围决定。
 
 ## 下一任务
 
-仍为 Task 15。先取得上述远端推送的明确授权，推送本地待发送提交并核验最新 CI。取得该固定 fixture 计划的具体审批授权后继续 UI 运行，补录结果/GIF与新目录下载哈希；从安全配置读取真实 DeepSeek Key，验证结构化计划。更新计划与本文件，保留 Draft PR，不直接合并。
+当前交付聚焦已搭建的 Mock 本地完整流程，真实模型 API 由用户后续接入；不再等待 Key。发布收尾仍属 Task 15：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保留 Draft PR，不直接合并。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 的任务 15 收尾。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
-先查看 Task 15 的具体审批和 Key 配置阻塞；不要重复用自动测试替代手工验收。
-补齐已授权的 UI 演示、真实 DeepSeek 计划、下载包 SHA-256、最终 GIF、远端 CI，
+用户已决定跳过真实模型 API 实验，后续自行接入；不要再要求配置 Key。
+检查 Mock 本地完整流程；按已有授权边界收尾 UI 演示、下载 SHA-256、GIF、远端 CI，
 更新进度与任务 13–15 复盘并提交。保持 Draft，不合并、不新建 worktree。
 ```
