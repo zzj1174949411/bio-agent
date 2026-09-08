@@ -14,7 +14,7 @@
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
 4. 保留 Task 15 当前工作，先查看本文件末尾的范围调整与发布状态。
-5. 只继续 Task 15；不再要求用户配置模型 Key，不调用真实模型。剩余发布检查通过前不标记 Ready for review。
+5. Task 15 故障修复单独收尾；用户新增工作台需求正在设计，按下文已确认的 Web/GEO 方向继续，不混入当前修复提交。自动模型测试仍使用 Mock；真实调用仅在用户联调任务范围内进行。剩余发布检查通过前不标记 Ready for review。
 
 ## 已完成
 
@@ -244,6 +244,12 @@ Task 14 验证记录：
 - renv 激活会重新生成 `renv/activate.R` 的上游空白格式；该自动改动已在验收后清除，不纳入提交。未修改 Task 15 文档、推送分支或创建 PR。
 
 ## Task 15 发布验证与阻塞
+
+用户随后报告 run `cdb41503-c4af-4b33-99c6-923c418b3465` 质检列不匹配；只读核验两份 CSV 均缺 stat，获批参数为 `lfc_shrink=true`。原因是 apeglm 返回后验效应量时省略原始 Wald stat，而旧实现直接替换整张表。R 列/原始统计量回归先 2 failed/35 passed，真实 API shrink=true 回归先复现 INVALID_RESULT_COLUMNS。修复保留 raw results 的 stat/pvalue/padj，只替换收缩后的 log2FoldChange/lfcSE；传入批准 alpha 的 raw results，并验证 feature 对齐。README 与 HTML 明确区分后验效应量和原始检验，未修改旧 run 产物或放宽 QC。API 端到端新增 shrink 开/关两种路径。
+
+收缩修复后完整 `scripts/check.ps1` 退出 0：Python suite 354 passed/1 skipped/1 deselected，R/端到端 5 passed，合计 359 passed/1 skipped；R testthat 37 passed，renv restore/严格 status、Ruff、mypy 均通过。真实 API 在 shrink=false/true 两种情况下均完成 QC、报告、manifest 与全文件哈希校验。独立科学/契约复核无 Important。用户需重启后端并新建运行、重新审阅审批；旧失败 run 保留审计证据。
+
+用户新增下一阶段需求：类似 Codex 的工作台、数据库编号下载分析、可配置 Skills/MCP/多模型。已明确选择本地 Web 工作台优先、GEO GSE counts 与样本信息优先。属于下一阶段待确认设计，尚未实现；现有 Task 15 故障修复继续独立收尾。
 
 用户启动正式后端后报告 `/plan` 返回 409。只读核验 run `d93e5f71-6ace-4e68-b179-fd5cdb26d15b` 为 `VALIDATION_FAILED/PLANNER_FAILED`；409 是尚无计划的结果。针对该故障，使用固定合成摘要手工诊断，未传用户上传内容：真实 DeepSeek 先返回 400 `This response_format type is unavailable now`，显式 function calling 后返回 400 `Thinking mode does not support this tool_choice`。规划器选择 function calling、DeepSeek 工厂关闭 thinking 后，同一合成摘要通过生产规划器得到合法 AD/Control 计划。没有打印/保存 Key，没有审批或执行该用户 run；这次定向故障诊断不等于关闭完整真实模型 UI 验收。
 

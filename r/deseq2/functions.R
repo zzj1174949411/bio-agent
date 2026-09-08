@@ -238,11 +238,20 @@ run_deseq2 <- function(
         "exactly one non-intercept coefficient is required for shrinkage"
       )
     }
-    final_results <- DESeq2::lfcShrink(
+    shrunk_results <- DESeq2::lfcShrink(
       dds,
       coef = coefficient_names[[1L]],
+      res = raw_results,
       type = "apeglm"
     )
+    if (!identical(rownames(shrunk_results), rownames(raw_results))) {
+      .deseq2_stop("INVALID_SHRINK_FEATURES", "shrinkage changed feature alignment")
+    }
+    # apeglm omits stat: it is not a statistic of the posterior estimates.
+    # Keep the original Wald test and alpha-specific p-values, replacing only
+    # the effect estimate and its uncertainty (posterior SD when shrunk).
+    final_results$log2FoldChange <- shrunk_results$log2FoldChange
+    final_results$lfcSE <- shrunk_results$lfcSE
   }
 
   result_table <- .stable_result_table(final_results)

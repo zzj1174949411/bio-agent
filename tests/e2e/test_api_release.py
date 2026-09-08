@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class FixturePlanner:
+    def __init__(self, lfc_shrink: bool = False) -> None:
+        self.lfc_shrink = lfc_shrink
+
     def plan(self, *, user_goal: str, summary: object) -> AnalysisPlan:
         return AnalysisPlan.model_validate(
             {
@@ -26,12 +29,15 @@ class FixturePlanner:
                     "numerator": "AD",
                     "denominator": "Control",
                 },
-                "options": {"lfc_shrink": False},
+                "options": {"lfc_shrink": self.lfc_shrink},
             }
         )
 
 
-def test_real_api_downloads_report_manifest_and_all_hashes(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("lfc_shrink", [False, True])
+def test_real_api_downloads_report_manifest_and_all_hashes(
+    monkeypatch: pytest.MonkeyPatch, lfc_shrink: bool
+) -> None:
     libraries = sorted((ROOT / "renv/library").glob("*/R-*/**/DESeq2"))
     if libraries:
         monkeypatch.setenv("R_LIBS", str(libraries[0].parent))
@@ -44,7 +50,7 @@ def test_real_api_downloads_report_manifest_and_all_hashes(monkeypatch: pytest.M
                 runs_dir=work / "runs",
                 checkpoint_db=work / "checkpoints.sqlite",
             ),
-            overrides={"planner": FixturePlanner()},
+            overrides={"planner": FixturePlanner(lfc_shrink)},
         )
         with TestClient(app) as client:
             upload = client.post(

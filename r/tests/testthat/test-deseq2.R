@@ -54,6 +54,21 @@ test_that("DESeq2 reorders shuffled metadata and returns a fixed result contract
   expect_true(is.data.frame(result$pca))
   expect_true(is.data.frame(result$size_factors))
   expect_identical(result$summary$status, "success")
+  expect_identical(
+    names(result$table),
+    c("feature_id", "baseMean", "log2FoldChange", "lfcSE", "stat", "pvalue", "padj")
+  )
+  raw <- DESeq2::results(
+    result$dds,
+    contrast = c("bioagent_condition", "AD", "Control"),
+    alpha = 0.05
+  )
+  raw <- raw[match(result$table$feature_id, rownames(raw)), ]
+  expect_equal(result$table$stat, raw$stat)
+  expect_equal(result$table$pvalue, raw$pvalue)
+  expect_equal(result$table$padj, raw$padj)
+  expect_true(any(abs(result$table$log2FoldChange - raw$log2FoldChange) > 1e-4))
+  expect_gt(result$table["GENE_001", "log2FoldChange"], 0)
 })
 
 test_that("factor names are treated as data rather than formula code", {

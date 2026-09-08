@@ -1593,6 +1593,7 @@ git commit -m "ci(任务14): 添加跨语言测试与安全门禁"
 - 修改：`.gitignore`、`.github/workflows/ci.yml`（远端 R fs 系统依赖修复）
 - 修改：`renv.lock`（保留包版本，规范 Bioconductor 仓库字段以通过跨平台严格恢复检查）
 - 用户实际启动故障修复：`src/bioagent/llm/factory.py`、`src/bioagent/llm/planner.py`；对应 `tests/unit/llm/test_factory.py`、`tests/unit/llm/test_planner.py`、`tests/evals/test_planner_cases.py`、`tests/e2e/test_bulk_workflow.py`，显式 function calling 并关闭 DeepSeek thinking，修复真实 HTTP 400 造成的无计划 409。
+- 用户 shrink=true 质检故障修复：`r/deseq2/functions.R`、`r/tests/testthat/test-deseq2.R`、`tests/e2e/test_api_release.py`、`src/bioagent/reporting/templates/report.html.j2`；保留原始 Wald 检验列并明确收缩后效应量的语义，验证两条 shrink 路径。
 - 发布验收必要修复：`src/bioagent/reporting/workflow.py`、`src/bioagent/workflow/graph.py`、`src/bioagent/api/dependencies.py`、`src/bioagent/api/routes.py`、`src/bioagent/execution/controller.py`、`src/bioagent/storage/runs.py`
 - 对应回归：`tests/e2e/test_api_release.py`、`tests/unit/reporting/test_workflow.py`、`tests/integration/api/test_artifacts.py`、`tests/integration/api/test_runs.py`、`tests/unit/execution/test_controller.py`、`tests/unit/storage/test_runs.py`、`tests/unit/test_check_script.py`（远端 Windows UTF-8 读取修复）
 
