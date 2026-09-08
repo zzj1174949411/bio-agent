@@ -249,7 +249,9 @@ def test_approval_returns_202_and_background_job_completes(tmp_path: Path) -> No
         assert response.status_code == 202
         assert response.json()["status"] == "QUEUED"
         job_id = response.json()["job_id"]
-        app.state.dependencies.job_runner.wait(job_id, timeout=2)
+        # Completion includes real SQLite checkpoints and filesystem writes.
+        # This is a functional check, not a two-second CI performance budget.
+        app.state.dependencies.job_runner.wait(job_id, timeout=30)
         completed = client.get(f"/api/v1/runs/{created['run_id']}")
 
     assert completed.status_code == 200

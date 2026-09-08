@@ -1653,7 +1653,7 @@ gh pr create --draft --base main --head agent/bio-agent-mvp --title "feat: 完�
 
 预期：GitHub 创建 Draft PR；CI 全部通过且手工验收完成后再考虑 Ready for review，不直接合并失败的检查。
 
-已创建 [Draft PR #1](https://github.com/zzj1174949411/bio-agent/pull/1)。首次远端 Windows CI 暴露测试默认编码问题，修复后Windows/Ubuntu Python均通过；R恢复进一步暴露fs缺少libuv系统依赖，已补齐，等待新一轮远端核验；步骤6在全部CI通过前保持未勾选。
+已创建 [Draft PR #1](https://github.com/zzj1174949411/bio-agent/pull/1)。首次远端 Windows CI 暴露测试默认编码问题，修复后 Windows/Ubuntu Python 均通过；R 恢复进一步暴露 fs 缺少 libuv 系统依赖，已补齐。随后 PR Windows 的后台完成测试超出两秒预算；延迟实验确认任务仍正常完成，改为 30 秒有界等待后实验和 23 项 API runs 回归通过。步骤 6 在最新提交全部 CI 通过前保持未勾选。
 
 ## 3. 规格覆盖矩阵
 
