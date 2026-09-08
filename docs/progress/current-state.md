@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 15 本地流程已接通；用户于 2026-09-08 决定先跳过真实模型 API 实验，后续自行接入。以 Mock Planner 验证本地完整流程；远端发布与剩余手工演示尚未关闭。
+**当前阶段：** Task 15 本地流程及 DESeq2 收缩列契约修复已验证；用户于 2026-09-08 确认下一阶段采用本地 Web 工作台、多模型配置、GEO GSE counts/样本信息、Skills/MCP。已编写三份规格与任务 16–33 计划，尚未实现新功能；下一编号任务为 16。旧远端发布与剩余手工演示状态独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 保留 Task 15 当前工作，先查看本文件末尾的范围调整与发布状态。
-5. Task 15 故障修复单独收尾；用户新增工作台需求正在设计，按下文已确认的 Web/GEO 方向继续，不混入当前修复提交。自动模型测试仍使用 Mock；真实调用仅在用户联调任务范围内进行。剩余发布检查通过前不标记 Ready for review。
+4. 阅读下文“下一阶段设计与计划”，再读取 2026-09-08 工作台设计/计划；保留 Task 15 的历史发布记录。
+5. 只领取任务 16，不把 GEO 或 MCP 提前混入。自动模型测试使用 Mock；真实调用仅在用户联调任务范围内进行。旧 PR 保持 Draft，文档确认不代表远端 CI 已通过。
 
 ## 已完成
 
@@ -249,7 +249,7 @@ Task 14 验证记录：
 
 收缩修复后完整 `scripts/check.ps1` 退出 0：Python suite 354 passed/1 skipped/1 deselected，R/端到端 5 passed，合计 359 passed/1 skipped；R testthat 37 passed，renv restore/严格 status、Ruff、mypy 均通过。真实 API 在 shrink=false/true 两种情况下均完成 QC、报告、manifest 与全文件哈希校验。独立科学/契约复核无 Important。用户需重启后端并新建运行、重新审阅审批；旧失败 run 保留审计证据。
 
-用户新增下一阶段需求：类似 Codex 的工作台、数据库编号下载分析、可配置 Skills/MCP/多模型。已明确选择本地 Web 工作台优先、GEO GSE counts 与样本信息优先。属于下一阶段待确认设计，尚未实现；现有 Task 15 故障修复继续独立收尾。
+用户新增下一阶段需求：类似 Codex 的工作台、数据库编号下载分析、可配置 Skills/MCP/多模型。已明确选择本地 Web 工作台优先、GEO GSE counts 与样本信息优先，并于 2026-09-08 确认阶段顺序；规格与实施计划见“下一阶段设计与计划”。尚未实现新功能，Task 15 修复保留独立提交。
 
 用户启动正式后端后报告 `/plan` 返回 409。只读核验 run `d93e5f71-6ace-4e68-b179-fd5cdb26d15b` 为 `VALIDATION_FAILED/PLANNER_FAILED`；409 是尚无计划的结果。针对该故障，使用固定合成摘要手工诊断，未传用户上传内容：真实 DeepSeek 先返回 400 `This response_format type is unavailable now`，显式 function calling 后返回 400 `Thinking mode does not support this tool_choice`。规划器选择 function calling、DeepSeek 工厂关闭 thinking 后，同一合成摘要通过生产规划器得到合法 AD/Control 计划。没有打印/保存 Key，没有审批或执行该用户 run；这次定向故障诊断不等于关闭完整真实模型 UI 验收。
 
@@ -300,14 +300,34 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 ## 下一任务
 
-当前交付聚焦已搭建的 Mock 本地完整流程，真实模型 API 由用户后续接入；不再等待 Key。发布收尾仍属 Task 15：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保留 Draft PR，不直接合并。
+任务 16：项目、对话和事务存储，按 [工作台计划](../superpowers/plans/2026-09-08-workbench.md) 先写失败测试，再实现独立 workbench.sqlite 和幂等/并发约束。本次规格与计划的准备不标记任何新实现任务完成。每次一个编号任务；任务 18 后整体复盘。
+
+真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
+
+## 下一阶段设计与计划
+
+2026-09-08 用户确认：先本地 Web 工作台与模型配置，再 GEO GSE counts/样本信息，最后 Skills/MCP；保留 bulk 双组 DESeq2、人工审批和单 Agent 架构。CLI 共用 API 的边界保留，首版不实现 TUI。
+
+| 子项目 | 规格 | 计划 | 状态 |
+| --- | --- | --- | --- |
+| A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 文档已编写，未实现 |
+| B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 文档已编写，依赖 21 |
+| C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 文档已编写，依赖 27 |
+
+设计采用 React/TypeScript + FastAPI 同源工作台、REST/SSE 事件、独立对话存储和 turn 队列；API Key 使用系统凭据存储/环境引用，切换模型只影响新轮次。GEO 下载与样本确认保持科学校验及来源 hash；Skill/MCP 不具有替代分析审批的权限。
+
+本次仅新增规格/计划并更新进度；基线统计修复为 `0b14036`，其 Python 359 passed/1 skipped、R 37 passed 是此前实际验证结果，不是本次新功能验收。文档检查结果在本节记录，产品测试待对应编号任务实现后执行。
+
+文档验收：六份文档的 15 个相对链接全部存在，编号任务恰为 16–33；24 段 Python 示例通过 AST 语法解析，24 段 PowerShell 示例通过原生 Parser 检查，无占位符扫描命中。规格覆盖与字段自检修正了 ArtifactRecord.relative_path、Skill 引用组合 hash 和 GEO 下载/映射顺序。八项 pre-commit hooks 通过，暂存 diff 检查通过。仅做文档语法/一致性检查，未执行计划中的未来代码示例，也未重跑未改动的统计实现。
 
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 15 收尾。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 16。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
-用户已决定跳过真实模型 API 实验，后续自行接入；不要再要求配置 Key。
-检查 Mock 本地完整流程；按已有授权边界收尾 UI 演示、下载 SHA-256、GIF、远端 CI，
-更新进度与任务 13–15 复盘并提交。保持 Draft，不合并、不新建 worktree。
+随后读取 2026-09-08-workbench-design.md 和 2026-09-08-workbench.md。
+用户已确认本地 Web、多模型、GEO GSE、Skills/MCP 的分阶段方向，
+本次只实现任务 16 的项目/对话/事件事务存储，先失败测试，再实现和验收。
+自动模型测试用 Mock，不要求 Key；暂不实现任务 17、GEO 或 MCP。
+完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```
