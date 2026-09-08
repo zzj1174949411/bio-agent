@@ -102,7 +102,7 @@ def test_artifact_list_and_download_use_manifest_ids(tmp_path: Path) -> None:
         downloaded = client.get(f"/api/v1/runs/{run_id}/artifacts/{artifact_id}")
 
     assert listed.status_code == 200
-    assert listed.json()["artifacts"] == [
+    assert listed.json()["artifacts"][:1] == [
         {
             "artifact_id": artifact_id,
             "sha256": sha256(content).hexdigest(),
@@ -144,3 +144,19 @@ def test_download_detects_artifact_tampering(tmp_path: Path) -> None:
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "ARTIFACT_INTEGRITY_ERROR"
+
+
+def test_manifest_is_downloadable_and_stale_manifest_id_is_rejected(tmp_path: Path) -> None:
+    app, run_id, _ = _completed_app(tmp_path)
+    path = tmp_path / "runs" / run_id / "manifest.json"
+    with TestClient(app) as client:
+        records = client.get(f"/api/v1/runs/{run_id}/artifacts").json()["artifacts"]
+        digest = sha256(path.read_bytes()).hexdigest()
+        matching = [record for record in records if record["sha256"] == digest]
+        assert len(matching) == 1
+        url = f"/api/v1/runs/{run_id}/artifacts/{matching[0]['artifact_id']}"
+        response = client.get(url)
+        assert response.content == path.read_bytes()
+        assert response.json()["run_id"] == run_id
+        path.write_bytes(path.read_bytes() + b"\n")
+        assert client.get(url).status_code == 404

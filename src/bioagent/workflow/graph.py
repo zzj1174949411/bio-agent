@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -85,9 +85,7 @@ class WorkflowGraph:
         if isinstance(value, Command):
             if value.update is not None or value.goto or value.graph is not None:
                 raise ValueError("workflow commands may only resume an approval")
-            safe_value: object = Command(
-                resume=validate_approval_decision(value.resume)
-            )
+            safe_value: object = Command(resume=validate_approval_decision(value.resume))
             snapshot = self._compiled.get_state(config)
             if not snapshot.values:
                 raise ValueError("workflow thread does not exist")
@@ -122,6 +120,8 @@ def build_graph(
     planner: Any,
     executor: Any,
     checkpointer: BaseCheckpointSaver[Any],
+    *,
+    reporter: Callable[[WorkflowState], dict[str, object]] | None = None,
 ) -> WorkflowGraph:
     """Build the approval workflow with dependencies kept outside checkpoint state."""
 
@@ -132,7 +132,7 @@ def build_graph(
     workflow.add_node("approval_interrupt", approval_interrupt)
     workflow.add_node("execute", lambda state: execute(state, executor=executor))
     workflow.add_node("validate_outputs", validate_outputs)
-    workflow.add_node("report", report)
+    workflow.add_node("report", lambda state: (reporter or report)(state))
     workflow.add_node("complete", complete)
     workflow.add_node("await_user", await_user)
     workflow.add_node("failed", failed)

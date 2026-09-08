@@ -18,12 +18,14 @@ from bioagent.artifacts.manager import ArtifactManager
 from bioagent.artifacts.manifest import RunManifest
 from bioagent.config import Settings
 from bioagent.datasets.repository import DatasetRepository
+from bioagent.domain.plans import AnalysisPlan
 from bioagent.domain.runs import RunStatus
-from bioagent.execution.controller import ExecutionController
+from bioagent.execution.controller import ExecutionController, calculate_plan_hash
 from bioagent.execution.job_runner import JobStatus, LocalJobRunner
 from bioagent.execution.r_runner import RRunner
 from bioagent.llm.factory import create_chat_model
 from bioagent.llm.planner import AnalysisPlanner
+from bioagent.reporting.workflow import ArtifactReporter
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
@@ -104,10 +106,10 @@ class DependencyContainer:
                 state = self.run_repository.read(run_id)
             except (FileNotFoundError, KeyError, TypeError, ValueError):
                 continue
-            if (
-                job_status is JobStatus.CANCELLED
-                and state.get("status") in {RunStatus.QUEUED.value, RunStatus.RUNNING.value}
-            ):
+            if job_status is JobStatus.CANCELLED and state.get("status") in {
+                RunStatus.QUEUED.value,
+                RunStatus.RUNNING.value,
+            }:
                 state["status"] = RunStatus.CANCELLED.value
                 state["error"] = {"code": "API_SHUTDOWN"}
                 self.run_repository.write(run_id, state)
@@ -175,6 +177,9 @@ def build_dependencies(
             planner,
             execution_adapter,
             cast(BaseCheckpointSaver[Any], checkpointer),
+            reporter=ArtifactReporter(artifact_manager)
+            if isinstance(executor, ExecutionController)
+            else None,
         )
     else:
         execution_adapter = ExecutionAdapter(executor)
@@ -275,12 +280,20 @@ def _recover_completed_run(
 ) -> bool:
     try:
         manifest_path = artifact_manager.resolve(run_id, "manifest.json")
-        manifest = RunManifest.model_validate_json(
-            manifest_path.read_text(encoding="utf-8")
-        )
+        manifest = RunManifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
         if str(manifest.run_id) != run_id or manifest.status is not RunStatus.COMPLETED:
             return False
-        if not manifest.artifacts:
+        plan = AnalysisPlan.model_validate(state.get("plan"))
+        if (
+            str(manifest.dataset_id) != state.get("dataset_id")
+            or plan.dataset_id != str(manifest.dataset_id)
+            or manifest.plan_revision != state.get("plan_revision")
+            or manifest.plan_hash != calculate_plan_hash(plan)
+        ):
+            return False
+        # The controller commits statistical completion before report publication.
+        # Only a reporter-registered HTML artifact proves the full workflow finished.
+        if not any(item.relative_path == "report/report.html" for item in manifest.artifacts):
             return False
         for artifact in manifest.artifacts:
             path = artifact_manager.resolve(run_id, artifact.relative_path)
@@ -291,6 +304,7 @@ def _recover_completed_run(
     state["status"] = RunStatus.COMPLETED.value
     state["attempt_id"] = str(manifest.attempt_id)
     state["qc"] = manifest.qc.model_dump(mode="json")
+    state["report"] = {"status": "completed", "relative_path": "report/report.html"}
     state.pop("error", None)
     repository.write(run_id, state)
     return True
@@ -338,9 +352,7 @@ def _git_commit(project_root: Path) -> str:
 
 
 def _software_versions(project_root: Path) -> dict[str, str]:
-    payload: object = json.loads(
-        (project_root / "renv.lock").read_text(encoding="utf-8")
-    )
+    payload: object = json.loads((project_root / "renv.lock").read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise ValueError("renv.lock must contain an object")
     r_payload = payload.get("R")

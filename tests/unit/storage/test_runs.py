@@ -1,13 +1,67 @@
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
 import pytest
 from pydantic import JsonValue
 
 from bioagent.storage.runs import RunRepository
+
+
+@pytest.mark.parametrize("reader", ["read", "list_entries"])
+def test_repository_does_not_replace_index_while_reader_is_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reader: str,
+) -> None:
+    repository = RunRepository(tmp_path / "runs")
+    run_id = str(uuid4())
+    repository.write(run_id, _state(run_id, "QUEUED"))
+    reading = Event()
+    release_reader = Event()
+    replacing = Event()
+    writing = Event()
+    original_read = Path.read_text
+    original_replace = Path.replace
+
+    def held_read(path: Path, *args, **kwargs):
+        if path.name == "run.json":
+            reading.set()
+            assert release_reader.wait(5)
+        return original_read(path, *args, **kwargs)
+
+    def checked_replace(path: Path, target: Path):
+        replacing.set()
+        if not release_reader.is_set():
+            raise PermissionError("simulated Windows reader sharing violation")
+        return original_replace(path, target)
+
+    def write_running():
+        writing.set()
+        return repository.write(run_id, _state(run_id, "RUNNING"))
+
+    monkeypatch.setattr(Path, "read_text", held_read)
+    monkeypatch.setattr(Path, "replace", checked_replace)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        read_future = (
+            pool.submit(repository.read, run_id)
+            if reader == "read"
+            else pool.submit(repository.list_entries)
+        )
+        try:
+            assert reading.wait(5)
+            write_future = pool.submit(write_running)
+            assert writing.wait(5)
+            assert not replacing.wait(0.2), "replacement overlapped an open index reader"
+        finally:
+            release_reader.set()
+        read_future.result(timeout=5)
+        write_future.result(timeout=5)
+    assert repository.read(run_id)["status"] == "RUNNING"
 
 
 def _state(run_id: str, status: str) -> dict[str, JsonValue]:
@@ -45,9 +99,7 @@ def test_list_entries_orders_valid_runs_and_isolates_corrupt_index(
     assert [entry.run_id for entry in entries] == [newer, older]
     assert [entry.state["status"] for entry in entries] == ["RUNNING", "FAILED"]
     assert all(entry.updated_at.tzinfo is not None for entry in entries)
-    assert [(issue.run_id, issue.code) for issue in issues] == [
-        (corrupt, "RUN_INDEX_INVALID")
-    ]
+    assert [(issue.run_id, issue.code) for issue in issues] == [(corrupt, "RUN_INDEX_INVALID")]
 
 
 def test_list_entries_ignores_non_uuid_directories(tmp_path: Path) -> None:
@@ -86,6 +138,4 @@ def test_list_entries_rejects_run_directory_resolving_outside_root(
     entries, issues = repository.list_entries()
 
     assert entries == ()
-    assert [(issue.run_id, issue.code) for issue in issues] == [
-        (run_id, "RUN_INDEX_INVALID")
-    ]
+    assert [(issue.run_id, issue.code) for issue in issues] == [(run_id, "RUN_INDEX_INVALID")]

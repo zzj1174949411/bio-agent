@@ -6,6 +6,7 @@ from threading import Barrier, BrokenBarrierError, Event
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from bioagent.artifacts.manager import ArtifactManager
@@ -14,7 +15,7 @@ from bioagent.config import Settings
 from bioagent.domain.plans import AnalysisPlan
 from bioagent.domain.qc import QCReport, QCStatus
 from bioagent.domain.runs import RunStatus
-from bioagent.execution.controller import ExecutionResult
+from bioagent.execution.controller import ExecutionResult, calculate_plan_hash
 from bioagent.execution.job_runner import JobStatus, LocalJobRunner
 from bioagent.storage.runs import RunRepository
 
@@ -40,6 +41,48 @@ class _Executor:
             qc=QCReport(status=QCStatus.PASS, issues=()),
             reused=False,
         )
+
+
+def test_running_index_write_failure_reaches_failed_without_execution(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+
+    class CountingExecutor(_Executor):
+        def execute(self, state):
+            calls.append(state)
+            return super().execute(state)
+
+    app = _app(tmp_path, executor=CountingExecutor())
+    with TestClient(app) as client:
+        dataset_id = _upload(client)
+        created = client.post(
+            "/api/v1/runs",
+            json={"dataset_id": dataset_id, "goal": "Compare AD with Control"},
+        )
+        run_id = created.json()["run_id"]
+        repository = app.state.dependencies.run_repository
+        original_write = repository.write
+
+        def fail_running(target_run_id, state):
+            if state.get("status") == "RUNNING":
+                raise PermissionError("private failure diagnostic")
+            return original_write(target_run_id, state)
+
+        monkeypatch.setattr(repository, "write", fail_running)
+        approved = client.post(
+            f"/api/v1/runs/{run_id}/approval",
+            json={"action": "approve", "plan_revision": 1},
+        )
+        assert approved.status_code == 202
+        runner = app.state.dependencies.job_runner
+        runner.wait(approved.json()["job_id"], timeout=5)
+        state = client.get(f"/api/v1/runs/{run_id}").json()
+        assert state["status"] == "FAILED"
+        assert state["error"] == {"code": "API_JOB_FAILED"}
+        assert runner.status(approved.json()["job_id"]) is JobStatus.FAILED
+        assert calls == []
 
 
 def _app(
@@ -273,13 +316,9 @@ def test_project_run_history_lists_all_states_and_filters_by_status(
         running = client.get("/api/v1/runs", params={"status": "RUNNING"})
 
     assert all_runs.status_code == 200
-    assert {item["run_id"] for item in all_runs.json()["runs"]} == set(
-        run_ids.values()
-    )
+    assert {item["run_id"] for item in all_runs.json()["runs"]} == set(run_ids.values())
     assert all_runs.json()["issues"] == []
-    assert [item["run_id"] for item in running.json()["runs"]] == [
-        run_ids[RunStatus.RUNNING]
-    ]
+    assert [item["run_id"] for item in running.json()["runs"]] == [run_ids[RunStatus.RUNNING]]
     assert running.json()["issues"] == []
 
 
@@ -369,9 +408,7 @@ def test_project_run_history_marks_missing_completed_manifest_invalid(
     assert response.json()["runs"][0]["run_id"] == run_id
     assert response.json()["runs"][0]["evidence_status"] == "INVALID"
     assert response.json()["runs"][0]["completed_at"] is None
-    assert response.json()["issues"] == [
-        {"run_id": run_id, "code": "RUN_MANIFEST_INVALID"}
-    ]
+    assert response.json()["issues"] == [{"run_id": run_id, "code": "RUN_MANIFEST_INVALID"}]
     assert filtered.json() == {
         "runs": [],
         "issues": [{"run_id": run_id, "code": "RUN_MANIFEST_INVALID"}],
@@ -423,9 +460,7 @@ def test_project_run_history_rejects_completed_manifest_identity_mismatch(
 
     assert response.status_code == 200
     assert response.json()["runs"][0]["evidence_status"] == "INVALID"
-    assert response.json()["issues"] == [
-        {"run_id": run_id, "code": "RUN_MANIFEST_INVALID"}
-    ]
+    assert response.json()["issues"] == [{"run_id": run_id, "code": "RUN_MANIFEST_INVALID"}]
 
 
 def test_project_run_history_isolates_corrupt_index_and_redacts_private_state(
@@ -453,9 +488,7 @@ def test_project_run_history_isolates_corrupt_index_and_redacts_private_state(
     assert response.status_code == 200
     payload = response.json()
     assert [item["run_id"] for item in payload["runs"]] == [valid_id]
-    assert payload["issues"] == [
-        {"run_id": corrupt_id, "code": "RUN_INDEX_INVALID"}
-    ]
+    assert payload["issues"] == [{"run_id": corrupt_id, "code": "RUN_INDEX_INVALID"}]
     assert set(payload["runs"][0]) == {
         "run_id",
         "dataset_id",
@@ -524,14 +557,24 @@ def test_startup_recovers_orphaned_running_api_state(tmp_path: Path) -> None:
     assert recovered.json()["error"] == {"code": "API_PROCESS_RESTARTED"}
 
 
+@pytest.mark.parametrize(
+    "failure", [None, "no_report", "tampered_report", "dataset", "revision", "plan", "missing_plan"]
+)
 def test_startup_prefers_verified_completed_manifest_over_stale_run_index(
     tmp_path: Path,
+    failure: str | None,
 ) -> None:
     runs_dir = tmp_path / "runs"
     manager = ArtifactManager(runs_dir)
     repository = RunRepository(runs_dir)
     run_id = manager.create_run()
     artifact = manager.write_bytes(run_id, "attempts/recovered/result.txt", b"done")
+    report = manager.write_bytes(run_id, "report/report.html", b"<html>done</html>")
+    plan = AnalysisPlan(
+        dataset_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        comparison={"factor": "condition", "numerator": "AD", "denominator": "Control"},
+    )
+    plan_hash = calculate_plan_hash(plan)
     now = datetime.now(UTC)
     attempt_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
     qc = QCReport(status=QCStatus.PASS, issues=())
@@ -542,7 +585,7 @@ def test_startup_prefers_verified_completed_manifest_over_stale_run_index(
             dataset_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             attempt_id=attempt_id,
             plan_revision=1,
-            plan_hash="a" * 64,
+            plan_hash=plan_hash,
             input_hashes={"counts": "b" * 64, "metadata": "c" * 64},
             tool="deseq2",
             software_versions={"r": "4.5.2", "deseq2": "1.50.2"},
@@ -565,7 +608,7 @@ def test_startup_prefers_verified_completed_manifest_over_stale_run_index(
                     actor="user",
                     decided_at=now,
                     plan_revision=1,
-                    plan_hash="a" * 64,
+                    plan_hash=plan_hash,
                 ),
             ),
             attempts=(
@@ -577,10 +620,27 @@ def test_startup_prefers_verified_completed_manifest_over_stale_run_index(
                     qc=qc,
                 ),
             ),
-            artifacts=(artifact,),
+            artifacts=(artifact,) if failure == "no_report" else (artifact, report),
         ),
     )
-    repository.write(run_id, {"run_id": run_id, "status": "RUNNING"})
+    state = {
+        "run_id": run_id,
+        "status": "RUNNING",
+        "dataset_id": plan.dataset_id,
+        "plan_revision": 1,
+        "plan": plan.model_dump(mode="json"),
+    }
+    if failure == "tampered_report":
+        manager.resolve(run_id, "report/report.html").write_bytes(b"changed")
+    if failure == "dataset":
+        state["dataset_id"] = str(uuid4())
+    if failure == "revision":
+        state["plan_revision"] = 2
+    if failure == "plan":
+        state["plan"]["options"]["alpha"] = 0.1
+    if failure == "missing_plan":
+        state.pop("plan")
+    repository.write(run_id, state)
     app = _app(
         tmp_path,
         extra_overrides={
@@ -594,6 +654,11 @@ def test_startup_prefers_verified_completed_manifest_over_stale_run_index(
         artifacts = client.get(f"/api/v1/runs/{run_id}/artifacts")
 
     assert recovered.status_code == 200
+    if failure:
+        assert recovered.json()["status"] == "FAILED"
+        assert recovered.json()["error"] == {"code": "API_PROCESS_RESTARTED"}
+        assert artifacts.status_code == 409
+        return
     assert recovered.json()["status"] == "COMPLETED"
     assert recovered.json()["attempt_id"] == attempt_id
     assert artifacts.status_code == 200

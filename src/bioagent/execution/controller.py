@@ -820,7 +820,13 @@ class ExecutionController:
     def _merge_artifacts(
         previous: Sequence[ArtifactRecord], current: Sequence[ArtifactRecord]
     ) -> tuple[ArtifactRecord, ...]:
-        merged = {record.relative_path: record for record in previous}
+        # A prior HTML report does not attest to this execution or plan revision.
+        # Keep its bytes for diagnosis; only the reporter can register it again.
+        merged = {
+            record.relative_path: record
+            for record in previous
+            if record.relative_path != "report/report.html"
+        }
         merged.update({record.relative_path: record for record in current})
         return tuple(merged.values())
 

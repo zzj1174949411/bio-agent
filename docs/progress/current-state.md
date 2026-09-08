@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 14 已实现并通过本地完整验证，下一任务为 Task 15（尚未开始）
+**当前阶段：** Task 15 文档及发布验收修复已实现；本地自动检查通过，真实手工验收受审批与 Key 配置阻塞，尚未完成任务 15
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 14 已单独提交，下一任务为「任务 15：完成 README、演示和发布验收」。
-5. 只在用户启动下一任务后执行 Task 15；完成后进行任务 13–15 整体复盘。
+4. 保留 Task 15 当前工作，先查看本文件末尾的手工审批与配置阻塞。
+5. 只继续 Task 15，补齐四项手工验收与 CI；不要领取新任务或标记 Ready for review。
 
 ## 已完成
 
@@ -230,7 +230,7 @@
 
 ## 阻塞项
 
-无本地阻塞。GitHub Actions 工作流已完成配置及本地检查，但尚未推送或在远端运行；该验证属于 Task 15。
+Task 15 的具体手工审批、DeepSeek 安全配置及远端 CI 状态见末尾；Task 14 记录保留为历史证据。
 
 Task 14 验证记录：
 
@@ -243,18 +243,43 @@ Task 14 验证记录：
 - Windows symlink 权限导致原有一项测试跳过；R 保留本机 BiocManager 预加载、locale 和 testthat 构建于 R 4.5.3 的提示。严格 renv 状态和全部统计测试通过。
 - renv 激活会重新生成 `renv/activate.R` 的上游空白格式；该自动改动已在验收后清除，不纳入提交。未修改 Task 15 文档、推送分支或创建 PR。
 
+## Task 15 发布验证与阻塞
+
+- 已补齐 README、Windows/Linux 启动、架构、SECURITY、MIT LICENSE、固定 Mock 演示工厂、下载核验脚本及真实浏览器 GIF。GIF 当前仅含上传、计划、待审批、历史和断连错误，明确不是完整获批运行录屏。
+- 真实 API 失败测试先复现 HTML 缺失；manifest 下载测试先复现列表无相应 ID。接入 ArtifactReporter 后，真实 API/R 测试确认审批前零 attempt、审批后 DESeq2、HTML、manifest 和全部登记 artifact/input 哈希。
+- 报告节点验证当前 run/dataset/attempt/revision/plan hash/QC 及全部登记产物字节；失败返回 REPORT_FAILED。manifest 的 COMPLETED 是统计 attempt 的结果，完整 API 运行还须报告发布成功；报告失败时 API 为 FAILED，保留原始统计证据。
+- 恢复回归先红 7 failed/2 passed，再转绿：Controller 创建/复用执行 manifest 时清除旧报告登记但保留文件；API 重启只在当前计划与已登记 HTML/全部哈希一致时恢复 COMPLETED。所属两测试文件 45 passed。
+- 报告失败、attempt/plan 错配、产物篡改与幂等发布 5 项测试通过。旧历史产物损坏仍阻止报告发布；保留证据和原哈希，必要时从原始输入创建新 run，不伪造可验证的完整包。
+- 发布验收首次以 0.1 秒 GET 轮询时观察到 QUEUED 未推进；故障注入确认 RUNNING 写入异常在错误处理之外，并确认 Windows 读文件与原子替换竞争。新增 3 项失败测试后将后台状态转换纳入 try，并用 RunRepository 实例内 RLock 串行读写。单进程本地服务边界不变。
+- `scripts/check.ps1` 完整退出 0：Ruff 通过、mypy 38 源文件通过、Python 349 passed/1 skipped/1 deselected，R testthat 31 passed，R/端到端 4 passed，合计 Python 353 passed/1 skipped。索引修复后 `uv run --offline pytest -q -p no:cacheprovider --basetemp=runs/task15-review-full` 为 356 passed/1 skipped（97.51 秒）；全仓 Ruff、mypy 38 源文件再次通过。
+- 固定版本 pre-commit 8 个 hook 通过；旧缓存 ACL 不可读，新缓存为 `$env:TEMP/bio-agent-pre-commit-task15`，首次初始化与检查使用工具提权，未禁用检查。
+- 延续 Task 14 的 UV/renv 缓存环境；R 保留已记录的 locale、BiocManager 与 testthat 构建版本提示。唯一 skip 为 Windows 目录 symlink 权限。R 激活生成的 activate.R 上游空白改动不提交。
+
+| 真实手工验收 | 结果与证据 |
+| --- | --- |
+| 无 Key Mock 完整演示 | 未完成：真实浏览器已上传 fixture、生成并审阅 AD/Control 计划；run `c705a436-dad3-446a-9bf9-3b4f8421c06f`，dataset `24139df0-437e-47e2-8609-10a82a8813ee`。审批前 attempts=0。点击 Approve plan 被自动审批审查拒绝，理由是需要对这次具体审批明确授权；已向用户请求，未通过其他接口绕过。 |
+| 真实 DeepSeek 结构化计划 | 未完成：Settings 仅检测 Key 存在性，结果 False；worktree/root 均无 .env。已请求用户在本机安全配置 BIOAGENT_DEEPSEEK_API_KEY，未索取或打印密钥。 |
+| 关闭 API 后 UI 可操作错误 | 已通过：实际停止 API，Results 页面显示 Cannot reach the Bio-Agent API. Check that the backend is running.；重启后 Run Monitor 恢复 AWAITING_APPROVAL，运行仍未执行。 |
+| 新临时目录下载与全部 SHA-256 | 手工未完成：文档下载脚本已语法核验；真实 API 自动测试已逐个核对，但不能代替手工场景。待具体演示审批后用该 run 下载并核验。 |
+
+GitHub 分支、Draft PR 与 CI 的实际信息待发布后补录。保持 Draft，不合并；即使 CI 通过，手工验收未完成也不标记 Ready。
+
+## 任务 13–15 整体复盘（进行中）
+
+Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线；Task 15 的真实 API 接线验收揭示“独立模块通过”不能证明最终产品流程完整，尤其报告发布和下载、崩溃恢复窗口及 Windows 文件共享。新增用例覆盖这些边界，没有改变 bulk 双组 DESeq2、人工审批、固定工具和单 Agent 架构。
+
+手工审批仍是实际边界：代理执行手工演示需要明确授权，Mock 自动测试不是对真实用户审批的替代。真实模型能力与 Mock 策略 eval 也必须分开陈述。复盘最终结论要等四项手工验收与真实 CI 完成后再关闭。
+
 ## 下一任务
 
-任务 15：完成 README、演示和发布验收。
-
-下一会话先确认 Task 14 的独立提交及干净 Git 状态，按任务 15 完成文档与发布验收。需要实际核验四项手工场景，并在推送后确认 GitHub Actions 结果，不把本地通过表述为远端 CI 已通过。
+仍为 Task 15。取得该固定 fixture 计划的具体审批授权后继续 UI 运行，补录结果/GIF与新目录下载哈希；从安全配置读取真实 DeepSeek Key，验证结构化计划。确认最新提交的远端 CI 后更新计划与本文件，保留 Draft PR，不直接合并。
 
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
-agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 15。完成 README、启动/架构/安全/演示文档、
-发布级自动与手工验收、进度更新和提交；按计划推送并创建 Draft PR，
-确认真实 CI 结果，完成任务 13–15 整体复盘，不直接合并。
+继续 Bio-Agent 的任务 15 收尾。进入既有 .worktrees/bio-agent-mvp，确认
+agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
+先查看 Task 15 的具体审批和 Key 配置阻塞；不要重复用自动测试替代手工验收。
+补齐已授权的 UI 演示、真实 DeepSeek 计划、下载包 SHA-256、最终 GIF、远端 CI，
+更新进度与任务 13–15 复盘并提交。保持 Draft，不合并、不新建 worktree。
 ```

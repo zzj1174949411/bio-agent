@@ -1591,12 +1591,17 @@ git commit -m "ci(任务14): 添加跨语言测试与安全门禁"
 - 创建：`SECURITY.md`
 - 创建：`LICENSE`
 - 修改：`.gitignore`
+- 发布验收必要修复：`src/bioagent/reporting/workflow.py`、`src/bioagent/workflow/graph.py`、`src/bioagent/api/dependencies.py`、`src/bioagent/api/routes.py`、`src/bioagent/execution/controller.py`、`src/bioagent/storage/runs.py`
+- 对应回归：`tests/e2e/test_api_release.py`、`tests/unit/reporting/test_workflow.py`、`tests/integration/api/test_artifacts.py`、`tests/integration/api/test_runs.py`、`tests/unit/execution/test_controller.py`、`tests/unit/storage/test_runs.py`
 
-- [ ] **步骤 1：编写面向招聘者的 README**
+验收发现原报告节点尚未接入生成器、manifest 不可下载，以及报告发布前恢复假成功和 Windows 索引读写竞争；上述修复仍属任务 15 已批准的发布验收范围，不增加分析类型。README/GIF 如实标记当前手工审批尚未完成。
+
+
+- [x] **步骤 1：编写面向招聘者的 README**
 
 README 依次包含：一句话价值、实际文件 `docs/assets/demo.gif`、核心能力、架构 Mermaid、科学边界、安全边界、快速开始、DeepSeek/Ollama 配置、运行测试、示例产物、路线图和许可证。`docs/demo.md` 记录 GIF 的录制步骤和命令；不得宣称未通过验收的功能。
 
-- [ ] **步骤 2：编写可复制的启动文档**
+- [x] **步骤 2：编写可复制的启动文档**
 
 `docs/getting-started.md` 给出 Windows 与 Linux 的 uv、Python 3.12、R、renv 安装和启动命令：
 
@@ -1608,7 +1613,7 @@ uv run uvicorn bioagent.api.app:create_app --factory --reload
 uv run streamlit run ui/streamlit_app.py
 ```
 
-- [ ] **步骤 3：编写架构、安全与演示文档**
+- [x] **步骤 3：编写架构、安全与演示文档**
 
 `docs/architecture.md` 说明责任边界、状态机和 provenance；`SECURITY.md` 说明无任意代码执行、上传限制、密钥报告方式和非临床用途；`docs/demo.md` 使用固定 fixture 完整走一遍上传、审批、运行、QC 和下载。
 
@@ -1624,14 +1629,17 @@ git status -sb
 
 手工验收：在无 DeepSeek Key 时完成 Mock 演示；配置 DeepSeek Key 后生成真实结构化计划；关闭 API 后 Streamlit 显示可操作错误；下载包能在新临时目录核对全部 SHA-256。
 
-预期：自动检查全部通过；手工验收 4 项均通过；Git 状态只包含本任务计划提交的文档。
+预期：自动检查全部通过；手工验收 4 项均通过；Git 状态只包含本任务计划列出的文件。
 
-- [ ] **步骤 5：Commit**
+当前：本地自动门禁通过，后端关闭提示已通过真实浏览器验收。Mock 手工演示停在审批门，具体审批被自动审查拒绝，正在等待用户授权；真实 DeepSeek 缺少安全环境 Key；新目录下载验收和审批后 GIF 尚未完成。步骤 4 不勾选，不能用自动测试替代真实手工验收。
+
+
+- [x] **步骤 5：Commit**
 
 ```powershell
-git add README.md docs/getting-started.md docs/architecture.md docs/demo.md docs/assets/demo.gif SECURITY.md LICENSE .gitignore
+git add README.md docs/getting-started.md docs/architecture.md docs/demo.md docs/assets/demo.gif SECURITY.md LICENSE .gitignore src/bioagent/reporting/workflow.py src/bioagent/workflow/graph.py src/bioagent/api/dependencies.py src/bioagent/api/routes.py src/bioagent/execution/controller.py src/bioagent/storage/runs.py tests/e2e/test_api_release.py tests/unit/reporting/test_workflow.py tests/integration/api/test_artifacts.py tests/integration/api/test_runs.py tests/unit/execution/test_controller.py tests/unit/storage/test_runs.py docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
 git diff --cached --check
-git commit -m "docs: 完善项目演示与使用文档"
+git commit -m "fix(任务15): 接通报告发布并补齐发布文档"
 ```
 
 - [ ] **步骤 6：推送分支并创建 Draft PR**

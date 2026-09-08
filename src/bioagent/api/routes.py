@@ -150,13 +150,7 @@ def _comparison_for(dataset: ParsedDataset) -> Comparison:
         factor = str(column)
         if not _FACTOR_PATTERN.fullmatch(factor):
             continue
-        values = (
-            dataset.metadata.iloc[:, position]
-            .dropna()
-            .astype(str)
-            .unique()
-            .tolist()
-        )
+        values = dataset.metadata.iloc[:, position].dropna().astype(str).unique().tolist()
         if len(values) == 2:
             return Comparison(
                 factor=factor,
@@ -230,9 +224,7 @@ def _validate_paths(
     if not isinstance(validation, DatasetValidation):
         raise _error("INVALID_DATASET", status.HTTP_422_UNPROCESSABLE_CONTENT)
     if not validation.is_valid:
-        failures = [
-            issue for issue in validation.qc.issues if issue.status.value == "FAIL"
-        ]
+        failures = [issue for issue in validation.qc.issues if issue.status.value == "FAIL"]
         code = failures[0].code if failures else "DATASET_VALIDATION_FAILED"
         raise _error(
             code,
@@ -246,9 +238,7 @@ def _summary(dataset_id: str, validation: DatasetValidation) -> PlanningDatasetS
     categorical_levels: dict[str, tuple[str, ...]] = {}
     for column in validation.metadata.columns:
         name = str(column)
-        levels = tuple(
-            validation.metadata[column].dropna().astype(str).unique().tolist()
-        )
+        levels = tuple(validation.metadata[column].dropna().astype(str).unique().tolist())
         if len(levels) == 2:
             categorical_levels[name] = levels
     return PlanningDatasetSummary(
@@ -416,16 +406,12 @@ def list_runs(
 ) -> RunListResponse:
     entries, index_issues = dependencies.run_repository.list_entries()
     runs: list[RunListItem] = []
-    issues = [
-        RunListIssue(run_id=issue.run_id, code=issue.code) for issue in index_issues
-    ]
+    issues = [RunListIssue(run_id=issue.run_id, code=issue.code) for issue in index_issues]
     for entry in entries:
         try:
             item, qc = _run_list_item(entry.run_id, entry.state, entry.updated_at)
         except (TypeError, ValueError, ValidationError):
-            issues.append(
-                RunListIssue(run_id=entry.run_id, code="RUN_INDEX_INVALID")
-            )
+            issues.append(RunListIssue(run_id=entry.run_id, code="RUN_INDEX_INVALID"))
             continue
         if item.status == RunStatus.COMPLETED:
             manifest = _verified_completed_manifest(item, qc, dependencies)
@@ -510,18 +496,18 @@ def approve_run(
         dependencies.run_repository.write(run_id, queued)
 
         def task(cancelled: Callable[[], bool]) -> object:
-            with run_lock:
-                if cancelled():
-                    _resume(
-                        run_id,
-                        cast(dict[str, JsonValue], {"action": "cancel"}),
-                        dependencies,
-                    )
-                    raise RExecutionCancelledError()
-                running = dict(queued)
-                running["status"] = RunStatus.RUNNING.value
-                dependencies.run_repository.write(run_id, running)
             try:
+                with run_lock:
+                    if cancelled():
+                        _resume(
+                            run_id,
+                            cast(dict[str, JsonValue], {"action": "cancel"}),
+                            dependencies,
+                        )
+                        raise RExecutionCancelledError()
+                    running = dict(queued)
+                    running["status"] = RunStatus.RUNNING.value
+                    dependencies.run_repository.write(run_id, running)
                 with dependencies.execution_adapter.cancellation_scope(cancelled):
                     state = _resume(run_id, decision, dependencies)
             except Exception:
@@ -611,12 +597,19 @@ def list_artifacts(run_id: str, dependencies: Dependencies) -> dict[str, object]
         "artifacts": [
             {"artifact_id": _artifact_id(item.relative_path, item.sha256), "sha256": item.sha256}
             for item in manifest.artifacts
-        ],
+        ]
+        + [_manifest_download_record(run_id, dependencies)],
     }
 
 
 def _artifact_id(relative_path: str, digest: str) -> str:
     return sha256(f"{relative_path}\0{digest}".encode()).hexdigest()
+
+
+def _manifest_download_record(run_id: str, dependencies: DependencyContainer) -> dict[str, str]:
+    content = dependencies.artifact_manager.resolve(run_id, "manifest.json").read_bytes()
+    digest = sha256(content).hexdigest()
+    return {"artifact_id": _artifact_id("manifest.json", digest), "sha256": digest}
 
 
 def _file_sha256(path: Path) -> str:
@@ -632,9 +625,21 @@ def download_artifact(
     run_id: str,
     artifact_id: str,
     dependencies: Dependencies,
-) -> FileResponse:
+) -> Response:
     _require_completed(run_id, dependencies)
     manifest = _manifest(run_id, dependencies)
+    content = dependencies.artifact_manager.resolve(run_id, "manifest.json").read_bytes()
+    if artifact_id == _artifact_id("manifest.json", sha256(content).hexdigest()):
+        snapshot = RunManifest.model_validate_json(content)
+        if str(snapshot.run_id) != run_id:
+            raise _error("ARTIFACT_NOT_FOUND", status.HTTP_404_NOT_FOUND)
+        return Response(
+            content,
+            media_type="application/json",
+            headers={
+                "Content-Disposition": 'attachment; filename="manifest.json"',
+            },
+        )
     record = next(
         (
             item

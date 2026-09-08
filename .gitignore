@@ -14,3 +14,4 @@ data/
 checkpoints.sqlite*
 .Rproj.user/
 renv/library/
+docs/assets/raw/

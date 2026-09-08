@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import RLock
 from typing import Literal, cast
 from uuid import uuid4
 
@@ -32,8 +33,15 @@ class RunRepository:
 
     def __init__(self, runs_dir: Path) -> None:
         self._runs_dir = runs_dir.resolve()
+        # Windows cannot atomically replace a file held open by an index reader.
+        # All API and graph access shares this process-local repository instance.
+        self._lock = RLock()
 
     def write(self, run_id: str, state: dict[str, JsonValue]) -> Path:
+        with self._lock:
+            return self._write(run_id, state)
+
+    def _write(self, run_id: str, state: dict[str, JsonValue]) -> Path:
         run_dir = self._run_dir(run_id)
         self._validate_state(run_id, state)
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -51,6 +59,10 @@ class RunRepository:
         return target
 
     def read(self, run_id: str) -> dict[str, JsonValue]:
+        with self._lock:
+            return self._read(run_id)
+
+    def _read(self, run_id: str) -> dict[str, JsonValue]:
         target = self._run_dir(run_id) / "run.json"
         payload = json.loads(target.read_text(encoding="utf-8"))
         if not isinstance(payload, dict):
@@ -60,9 +72,16 @@ class RunRepository:
         return state
 
     def exists(self, run_id: str) -> bool:
-        return (self._run_dir(run_id) / "run.json").is_file()
+        with self._lock:
+            return (self._run_dir(run_id) / "run.json").is_file()
 
     def list_entries(
+        self,
+    ) -> tuple[tuple[RunIndexEntry, ...], tuple[RunIndexIssue, ...]]:
+        with self._lock:
+            return self._list_entries()
+
+    def _list_entries(
         self,
     ) -> tuple[tuple[RunIndexEntry, ...], tuple[RunIndexIssue, ...]]:
         if not self._runs_dir.exists():
@@ -83,9 +102,7 @@ class RunRepository:
             except (OSError, TypeError, ValueError):
                 issues.append(RunIndexIssue(run_id=run_id))
                 continue
-            entries.append(
-                RunIndexEntry(run_id=run_id, state=state, updated_at=updated_at)
-            )
+            entries.append(RunIndexEntry(run_id=run_id, state=state, updated_at=updated_at))
         entries.sort(key=lambda item: (-item.updated_at.timestamp(), item.run_id))
         issues.sort(key=lambda item: item.run_id)
         return tuple(entries), tuple(issues)

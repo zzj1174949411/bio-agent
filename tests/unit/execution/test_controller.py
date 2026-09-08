@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from bioagent.artifacts.manager import ArtifactManager
+from bioagent.artifacts.manifest import RunManifest
 from bioagent.datasets.repository import DatasetIntegrityError, DatasetRepository
 from bioagent.domain.plans import AnalysisOptions, AnalysisPlan, Comparison
 from bioagent.domain.qc import QCStatus
@@ -377,6 +378,36 @@ def test_controller_reuses_completed_identical_plan(tmp_path: Path) -> None:
     assert first.attempt_id == second.attempt_id
     assert second.reused is True
     assert len(harness.runner.calls) == 1
+
+
+@pytest.mark.parametrize("new_plan", [False, True])
+def test_execution_manifest_does_not_republish_previous_report(
+    tmp_path: Path, new_plan: bool
+) -> None:
+    harness = _harness(tmp_path)
+    state = _state(harness.run_id, harness.plan)
+    harness.controller.execute(state)
+    report = harness.artifacts.write_bytes(harness.run_id, "report/report.html", b"old report")
+    manifest_path = harness.artifacts.resolve(harness.run_id, "manifest.json")
+    previous = RunManifest.model_validate_json(manifest_path.read_bytes())
+    harness.artifacts.write_manifest(
+        harness.run_id, previous.model_copy(update={"artifacts": (*previous.artifacts, report)})
+    )
+    if new_plan:
+        state = _state(harness.run_id, _plan(harness.plan.dataset_id, alpha=0.01))
+        state["plan_revision"] = 2
+        state["approval"]["plan_revision"] = 2
+
+    result = harness.controller.execute(state)
+
+    assert result.reused is not new_plan
+    updated = RunManifest.model_validate_json(manifest_path.read_bytes())
+    assert "report/report.html" not in {item.relative_path for item in updated.artifacts}
+    assert (
+        harness.artifacts.resolve(harness.run_id, "report/report.html").read_bytes()
+        == b"old report"
+    )
+    assert len(harness.runner.calls) == (2 if new_plan else 1)
 
 
 def test_run_rejects_replaced_dataset_without_overwriting_input_snapshot(
