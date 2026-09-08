@@ -12,6 +12,7 @@ __pycache__/
 runs/
 data/
 checkpoints.sqlite*
+workbench.sqlite*
 .Rproj.user/
 renv/library/
 docs/assets/raw/

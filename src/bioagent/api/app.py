@@ -3,13 +3,21 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator, Mapping
 from contextlib import ExitStack, asynccontextmanager
+from secrets import token_urlsafe
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from bioagent.api.dependencies import build_dependencies
+from bioagent.api.local_access import LocalAccessMiddleware, is_workbench_path
+from bioagent.api.model_routes import router as model_router
 from bioagent.api.routes import router
 from bioagent.config import Settings
+from bioagent.models.profiles import ModelError
 
 
 class RequestSizeLimitMiddleware:
@@ -79,6 +87,34 @@ def create_app(
             yield
 
     app = FastAPI(title="Bio-Agent API", version="0.1.0", lifespan=lifespan)
+    app.state.csrf_token = token_urlsafe(32)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+        if is_workbench_path(request.url.path):
+            # Pydantic errors include raw inputs by default, including malformed keys.
+            return JSONResponse({"detail": {"code": "REQUEST_INVALID"}}, status_code=422)
+        return await request_validation_exception_handler(request, error)
+
+    @app.exception_handler(ValidationError)
+    async def profile_validation_error(request: Request, error: ValidationError) -> JSONResponse:
+        return JSONResponse({"detail": {"code": "PROFILE_INVALID"}}, status_code=422)
+
+    @app.exception_handler(ModelError)
+    async def model_error(request: Request, error: ModelError) -> JSONResponse:
+        codes = {
+            "PROFILE_READ_ONLY": 409,
+            "PROFILE_REVISION_CONFLICT": 409,
+            "PROFILE_INVALID": 422,
+            "INVALID_LIMIT": 422,
+            "INVALID_CURSOR": 422,
+            "CREDENTIAL_INVALID": 422,
+            "MODEL_NOT_CONFIGURED": 404,
+            "SECRET_STORE_UNAVAILABLE": 503,
+        }
+        code = error.code if error.code in codes else "MODEL_UNAVAILABLE"
+        return JSONResponse({"detail": {"code": code}}, status_code=codes.get(code, 503))
+
     max_upload_bytes = _positive_override(
         overrides,
         "max_upload_bytes",
@@ -90,7 +126,14 @@ def create_app(
         2 * max_upload_bytes + 64 * 1024,
     )
     app.add_middleware(RequestSizeLimitMiddleware, max_bytes=max_request_bytes)
+    app.add_middleware(
+        LocalAccessMiddleware,
+        allowed_hosts=configured_settings.local_allowed_hosts,
+        dev_origin=configured_settings.local_dev_origin,
+        csrf_token=app.state.csrf_token,
+    )
     app.include_router(router)
+    app.include_router(model_router)
     return app
 
 

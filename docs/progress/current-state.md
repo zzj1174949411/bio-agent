@@ -6,7 +6,7 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16 已完成独立工作台项目、对话、消息、turn 与事件事务存储，定向测试、既有 Python 回归与提交门禁通过。下一编号任务为 17（多模型配置、凭据和探针），本次停在任务 16 检查点。Task 15 的旧远端发布与剩余手工演示状态独立保留。
+**当前阶段：** Task 17 已完成多模型 profile、系统凭据/环境引用、固定探针与本地访问保护，定向测试、Python 回归和提交门禁通过。下一编号任务为 18（后台对话、SSE 和恢复），本次停在任务 17 检查点。Task 15 的旧远端发布与剩余手工演示状态独立保留。
 
 ## 恢复工作时先做什么
 
@@ -14,7 +14,7 @@
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
 4. 阅读下文“下一阶段设计与计划”，再读取 2026-09-08 工作台设计/计划；保留 Task 15 的历史发布记录。
-5. 只领取任务 17，不把 GEO 或 MCP 提前混入。自动模型测试使用 Mock，不调用真实模型 API。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。
+5. 只领取任务 18，不把 GEO 或 MCP 提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。任务 18 完成后进行 16–18 整体复盘。
 
 ## 已完成
 
@@ -313,9 +313,26 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 提交范围仅 7 个任务文件（3 个新包文件、1 个测试文件、config、计划与进度）；本地提交信息为 `feat(任务16): 建立工作台项目对话与事务事件存储`。提交后检查工作区状态；下一会话以 Git 实际状态为准。
 - 范围：仅任务 16；未接 API/SSE、队列、模型配置、真实模型、GEO、Skills 或 MCP。未更改 R/统计实现，未推送、合并或修改 Draft PR；任务 18 的整体复盘尚未到达。
 
+## Task 17 多模型配置、凭据和探针
+
+- 起点 `1542bf4`（任务 16），worktree 为 `.worktrees/bio-agent-mvp`，分支 `agent/bio-agent-mvp`；开始时干净，领先 origin 8 个提交。使用 executing-plans、TDD 和完成前验证流程，仅领取任务 17。
+- 新增 `models/{profiles,store,secrets,adapters}.py`：`ModelSnapshot` 复用任务 16 的 `TurnModelSnapshot`；profile 冻结、复制重验、公开字段白名单，URL 禁止 userinfo/query/fragment。配置进入同一个 workbench DB 的 `model_profiles` 表和独立 `model_schema_version`，不改 checkpoint 或历史 turn。
+- 配置更新要求 `expected_revision`，并发覆盖返回 `PROFILE_REVISION_CONFLICT`；删除后禁止用于新请求，已保存 turn 快照保持原值。DeepSeek/Ollama 环境配置投影为固定 ID、只读 profile，不经 API 写 `.env`。
+- 新增并锁定 keyring 25.7.0。`SecretStore.set/get/delete` 使用 `SecretStr`；系统后端限定 OS 凭据存储，拒绝未知、文件和链式 fallback，返回 `SECRET_STORE_UNAVAILABLE`，允许继续使用环境 profile。无凭据配置不访问 keyring；写入后 DB 仅保存内部引用，删除 profile 同时清除对应凭据。测试使用内存 SecretStore 和假 OS 后端，未访问真实系统凭据。[keyring API 依据](https://keyring.readthedocs.io/en/stable/)
+- 新 `ModelAdapter` 每次请求解析配置/凭据并创建客户端，无跨 revision 或凭据缓存；DeepSeek 固定 function calling + thinking disabled，Ollama 原生 function calling，兼容服务支持 function calling/json_schema。旧工厂签名及 DeepSeek/Ollama 参数契约保留，共用 DeepSeek 参数函数。
+- 固定探针仅由 `POST /api/v1/model-profiles/{id}/test` 触发，要求 `{"ok":true}`，60 秒总超时及请求超时，无自动重试/fallback，不发送用户数据。错误映射仅返回稳定白名单 code，不返回 provider body 或异常文本。
+- 新 `model_routes.py` 提供分页列表、创建/修改/删除、凭据写入/清除与探针；`GET /api/v1/workbench/bootstrap` 返回随机 CSRF token，`Cache-Control: no-store`。新端点和带 Origin 的浏览器请求检查 Host/Origin；旧 API 无 Origin 客户端保持原兼容行为。新写请求只认 `X-CSRF-Token`，实际请求体最大 32 KiB，422 不回显输入。生产同源；开发需显式设置 `BIOAGENT_LOCAL_DEV_ORIGIN=http://localhost:5173` 或对应 127.0.0.1:5173 origin，精确匹配，不增加任意来源 CORS。
+- TDD 红灯：两份新测试因 `ModuleNotFoundError: No module named 'bioagent.models'` 收集失败。实现后兼容 provider 的空 DeepSeek 参数触发 2 failed/33 passed，去掉该字段后通过。凭据补充回归先发现无凭据配置提前持有引用，调整为写凭据时登记、删除 profile 清理后通过。超时测试改为在 Mock 调用开始后推进可注入截止时间，避免用 10 ms 线程调度时间判断功能正确性。
+- 最终定向命令为 `uv run --offline pytest tests/unit/models/test_model_profiles.py tests/integration/api/test_model_profiles.py -v -p task17_isolation -p no:cacheprovider --basetemp=runs/task17-final`，**42 passed**。覆盖 profile/快照与凭据生命周期、并发 revision、环境只读、provider 参数、401/429/超时、无自动 fallback、CSRF/Host/Origin、分页和 API/日志/DB/快照脱敏；4 项使用真实 SDK + MockTransport 验证合法/非法 function calling 和 json_schema 输出。
+- 计划要求的 `tests/unit/llm tests/integration/api` 回归 **65 passed**（55.25 秒）；更广回归 `uv run --offline pytest tests/unit tests/integration tests/evals -k 'not test_real_deseq2_runner_preserves_ad_vs_control_direction' -q -p task17_isolation -p no:cacheprovider --basetemp=runs/task17-full-regression` 为 **411 passed、1 skipped、1 deselected**（73.76 秒）。跳过项为原有 Windows symlink 权限，排除项为真实 R 集成，不表述为完整统计验收。
+- 全仓 Ruff 通过，mypy **48 个源文件**通过，`uv run --offline pre-commit run --all-files` 的 **8 项 hooks 全部通过**；`git diff --check`、`git diff --cached --check` 通过。UV/PRE_COMMIT 缓存沿用任务 16 的临时目录；公开 keyring 依赖下载、Git 索引和旧 hook 缓存读取使用获准提权，未关闭 hooks。
+- 本地提交信息为 `feat(任务17): 增加多模型配置与系统凭据存储`，范围仅计划列出的 18 个实现、测试、依赖和状态文件；提交后核验 Git 状态，下一会话以实际 Git 为准。
+- 测试隔离：仅检查到 worktree 中 `.env` 存在，未读取内容。临时插件 `runs/task17-tools/task17_isolation.py` 在测试导入前关闭 Settings dotenv、清除模型/追踪环境变量，并把旧 API 测试的 workbench DB 定位到其临时 data_dir；通过 `PYTHONPATH=runs/task17-tools` 与 `-p task17_isolation` 加载，不修改生产 dotenv 行为。首次基线插件改变默认 DB 路径导致 1 个默认值断言失败，修正隔离方式后基线 **32 passed**。临时插件与测试数据库全部位于忽略的 runs 目录。
+- 本次不实现任务 18 的聊天队列/SSE/恢复，不接 GEO、Skills 或 MCP，不更改统计执行。未调用真实模型、读取真实 Key 或写真实 keyring；未重跑真实 R/testthat/e2e，不声称完成真实模型/系统凭据联调。任务 15 发布和 Draft PR 状态保留，不 push、不合并。
+
 ## 下一任务
 
-任务 17：多模型配置、凭据和探针，按 [工作台计划](../superpowers/plans/2026-09-08-workbench.md) 先写失败测试；依赖任务 16 的独立事务库。只在下一次领取时实施，真实模型测试仍使用 Mock。每次一个编号任务；任务 18 后整体复盘。
+任务 18：后台对话、SSE 和恢复，按 [工作台计划](../superpowers/plans/2026-09-08-workbench.md) 先写失败测试，复用任务 16 存储、任务 17 模型快照与 local_access。仅在下一次领取时实施，自动模型测试仍使用 Mock。完成后必须进行 16–18 整体复盘。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -325,7 +342,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 | 子项目 | 规格 | 计划 | 状态 |
 | --- | --- | --- | --- |
-| A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16 已实现，17–21 待实施 |
+| A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16–17 已实现，18–21 待实施 |
 | B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 文档已编写，依赖 21 |
 | C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 文档已编写，依赖 27 |
 
@@ -338,11 +355,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 17。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 18。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-workbench-design.md 和 2026-09-08-workbench.md。
 用户已确认本地 Web、多模型、GEO GSE、Skills/MCP 的分阶段方向，
-本次只实现任务 17 的多模型配置、凭据和探针，先失败测试，再实现和验收。
-自动模型测试用 Mock，不要求 Key；暂不实现任务 18、GEO 或 MCP。
+本次只实现任务 18 的后台对话、SSE 和恢复，先失败测试，再实现和验收。
+自动模型测试用 Mock，不读取真实 Key；暂不实现任务 19、GEO 或 MCP。
+任务 18 完成后进行 16–18 整体复盘。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

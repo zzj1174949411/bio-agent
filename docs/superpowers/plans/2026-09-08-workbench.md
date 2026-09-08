@@ -97,7 +97,7 @@ git commit -m "feat(任务16): 建立工作台项目对话与事务事件存储"
 **创建：** `src/bioagent/models/__init__.py`、`profiles.py`、`store.py`、`secrets.py`、`adapters.py`；`src/bioagent/api/model_routes.py`、`local_access.py`；`tests/unit/models/test_model_profiles.py`、`tests/integration/api/test_model_profiles.py`。
 **修改：** `pyproject.toml`、`uv.lock`、`.gitignore`、`src/bioagent/api/{app,dependencies}.py`、`src/bioagent/config.py`、`src/bioagent/llm/factory.py`。
 
-- [ ] 写失败测试；`ModelProfile` 的 `snapshot()` 返回冻结且无凭据的 `ModelSnapshot`，`public_dict(credential_configured=...)` 明确列出公开字段。
+- [x] 写失败测试；`ModelProfile` 的 `snapshot()` 返回冻结且无凭据的 `ModelSnapshot`，`public_dict(credential_configured=...)` 明确列出公开字段。
 
 ```python
 from uuid import uuid4
@@ -117,9 +117,9 @@ def test_snapshot_survives_profile_change():
     assert "credential_ref" not in profile.public_dict(credential_configured=False)
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/unit/models/test_model_profiles.py tests/integration/api/test_model_profiles.py -v -p no:cacheprovider`，预期缺少模型配置模块/API。
-- [ ] `uv add keyring` 后锁定依赖；配置入 workbench DB 的独立表，Key 只通过 `SecretStore.set(ref,value)`、`get(ref)`、`delete(ref)` 接口进入 keyring。测试注入内存 SecretStore。旧环境设置投影为只读 profile，禁止经 UI 覆写 `.env`。配置更新用预期 revision 防止并发覆盖；被引用 profile 删除后保留快照但不可再用于新请求。
-- [ ] 实现 provider 适配及固定探针，保留已有工厂兼容入口。客户端在每次请求开始解析凭据，无跨 revision/凭据修改缓存。DeepSeek 参数必须保持既有故障回归：
+- [x] 运行 `uv run --offline pytest tests/unit/models/test_model_profiles.py tests/integration/api/test_model_profiles.py -v -p no:cacheprovider`，预期缺少模型配置模块/API。
+- [x] `uv add keyring` 后锁定依赖；配置入 workbench DB 的独立表，Key 只通过 `SecretStore.set(ref,value)`、`get(ref)`、`delete(ref)` 接口进入 keyring。测试注入内存 SecretStore。旧环境设置投影为只读 profile，禁止经 UI 覆写 `.env`。配置更新用预期 revision 防止并发覆盖；被引用 profile 删除后保留快照但不可再用于新请求。
+- [x] 实现 provider 适配及固定探针，保留已有工厂兼容入口。客户端在每次请求开始解析凭据，无跨 revision/凭据修改缓存。DeepSeek 参数必须保持既有故障回归：
 
 ```python
 def structured_options(provider: str, method: str) -> dict[str, object]:
@@ -132,8 +132,8 @@ def structured_options(provider: str, method: str) -> dict[str, object]:
 ```
 
 `extra_body` 传模型构造器，`method` 传 `with_structured_output`，不要原样混传。固定探针只要求返回 `{"ok":true}`，按钮显式触发，60 秒超时；不发送用户数据，也不自动探测全部 profile。按规格 §7 白名单映射异常，不返回异常字符串或 HTTP body。
-- [ ] 在挂载凭据 API 前实现 local_access：Host 白名单、Origin 精确匹配、同源 bootstrap 随机 CSRF token、新端点写请求校验 token。开发仅允许配置的 5173 origin；无 Origin 的旧 API 请求保持现有兼容。测试恶意 Origin/Host、缺 token、token 不进入 URL、无 keyring 时不创建明文文件；扫描 API/日志/DB/快照中不存在虚拟秘密。补充 DeepSeek/Ollama/兼容 schema 分支、401/429/超时及无自动 fallback 测试。
-- [ ] 重跑两份新测试及 `uv run --offline pytest tests/unit/llm tests/integration/api -q -p no:cacheprovider`，预期全部通过；执行公共门禁并提交：
+- [x] 在挂载凭据 API 前实现 local_access：Host 白名单、Origin 精确匹配、同源 bootstrap 随机 CSRF token、新端点写请求校验 token。开发仅允许配置的 5173 origin；无 Origin 的旧 API 请求保持现有兼容。测试恶意 Origin/Host、缺 token、token 不进入 URL、无 keyring 时不创建明文文件；扫描 API/日志/DB/快照中不存在虚拟秘密。补充 DeepSeek/Ollama/兼容 schema 分支、401/429/超时及无自动 fallback 测试。
+- [x] 重跑两份新测试及 `uv run --offline pytest tests/unit/llm tests/integration/api -q -p no:cacheprovider`，预期全部通过；执行公共门禁并提交：
 
 ```powershell
 git add src/bioagent/models src/bioagent/api/model_routes.py src/bioagent/api/local_access.py src/bioagent/api/app.py src/bioagent/api/dependencies.py src/bioagent/config.py src/bioagent/llm/factory.py tests/unit/models/test_model_profiles.py tests/integration/api/test_model_profiles.py pyproject.toml uv.lock .gitignore docs/superpowers/plans/2026-09-08-workbench.md docs/progress/current-state.md
