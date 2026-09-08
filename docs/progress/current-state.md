@@ -272,6 +272,8 @@ Task 14 验证记录：
 
 `c4f0960` 的 push Windows/Ubuntu Python 均通过，PR Windows job 则在后台完成测试的 `wait(timeout=2)` 超时（1 failed、352 passed），没有执行异常证据。对 Mock executor 注入 2.2 秒延迟后，旧断言稳定超时，但原任务无需重试即达到 COMPLETED；说明功能测试错误地绑定了两秒完成预算。仅将该用例的有界等待改为 30 秒，保留 HTTP 202/QUEUED 与最终 COMPLETED 断言。相同延迟实验通过；API runs 回归 23 passed，全仓 Ruff 与 mypy 38 个源文件通过。远端最新结果仍须复核。
 
+同轮 R 恢复已通过，但严格状态检查暴露锁文件来源字段不一致：16 个 `Source=Bioconductor` 的记录残留 `Repository=https://bioc-release.r-universe.dev`，Linux 官方源安装后报告 repo 不匹配。新增来源一致性断言先 1 failed/14 passed；将这 16 个 Repository 字段规范为锁定的 `Bioconductor 3.22` 后 15 passed，未修改任何包版本或放宽 synchronized 断言。本地 Windows `renv::restore()` 与严格 `renv::status()` 均再次通过；最终远端 CI 待该修复推送后核验。
+
 ## 任务 13–15 整体复盘（进行中）
 
 Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线；Task 15 的真实 API 接线验收揭示“独立模块通过”不能证明最终产品流程完整，尤其报告发布和下载、崩溃恢复窗口及 Windows 文件共享。新增用例覆盖这些边界，没有改变 bulk 双组 DESeq2、人工审批、固定工具和单 Agent 架构。

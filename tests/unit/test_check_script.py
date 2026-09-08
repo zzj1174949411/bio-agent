@@ -147,6 +147,17 @@ def test_precommit_pins_checks_without_automatic_lint_fixes() -> None:
     assert "--fix" not in hooks["ruff-check"].get("args", [])
 
 
+def test_bioconductor_lock_records_use_the_canonical_repository() -> None:
+    lock = json.loads((ROOT / "renv.lock").read_text(encoding="utf-8"))
+    records = [
+        record for record in lock["Packages"].values()
+        if record.get("Source") == "Bioconductor"
+    ]
+    assert records
+    for record in records:
+        assert record["Repository"] == f"Bioconductor {lock['Bioconductor']['Version']}"
+
+
 def test_renv_bootstrap_is_recorded_in_lockfile() -> None:
     bootstrap = (ROOT / "renv" / "activate.R").read_text(encoding="utf-8")
     version = re.search(r'version <- "([^"]+)"', bootstrap)

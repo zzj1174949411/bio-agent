@@ -1591,6 +1591,7 @@ git commit -m "ci(任务14): 添加跨语言测试与安全门禁"
 - 创建：`SECURITY.md`
 - 创建：`LICENSE`
 - 修改：`.gitignore`、`.github/workflows/ci.yml`（远端 R fs 系统依赖修复）
+- 修改：`renv.lock`（保留包版本，规范 Bioconductor 仓库字段以通过跨平台严格恢复检查）
 - 发布验收必要修复：`src/bioagent/reporting/workflow.py`、`src/bioagent/workflow/graph.py`、`src/bioagent/api/dependencies.py`、`src/bioagent/api/routes.py`、`src/bioagent/execution/controller.py`、`src/bioagent/storage/runs.py`
 - 对应回归：`tests/e2e/test_api_release.py`、`tests/unit/reporting/test_workflow.py`、`tests/integration/api/test_artifacts.py`、`tests/integration/api/test_runs.py`、`tests/unit/execution/test_controller.py`、`tests/unit/storage/test_runs.py`、`tests/unit/test_check_script.py`（远端 Windows UTF-8 读取修复）
 
@@ -1654,6 +1655,8 @@ gh pr create --draft --base main --head agent/bio-agent-mvp --title "feat: 完�
 预期：GitHub 创建 Draft PR；CI 全部通过且手工验收完成后再考虑 Ready for review，不直接合并失败的检查。
 
 已创建 [Draft PR #1](https://github.com/zzj1174949411/bio-agent/pull/1)。首次远端 Windows CI 暴露测试默认编码问题，修复后 Windows/Ubuntu Python 均通过；R 恢复进一步暴露 fs 缺少 libuv 系统依赖，已补齐。随后 PR Windows 的后台完成测试超出两秒预算；延迟实验确认任务仍正常完成，改为 30 秒有界等待后实验和 23 项 API runs 回归通过。步骤 6 在最新提交全部 CI 通过前保持未勾选。
+
+R 安装修复后的严格状态检查发现 16 个 Bioconductor 包残留镜像 Repository 字段；已规范为 Bioconductor 3.22，保持版本不变。本地 15 项门禁测试、restore 和严格 status 通过，继续核验最终远端结果。
 
 ## 3. 规格覆盖矩阵
 
