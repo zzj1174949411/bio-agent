@@ -16,6 +16,7 @@ from bioagent.api.dependencies import build_dependencies
 from bioagent.api.local_access import LocalAccessMiddleware, is_workbench_path
 from bioagent.api.model_routes import router as model_router
 from bioagent.api.routes import router
+from bioagent.api.workbench_routes import router as workbench_router
 from bioagent.config import Settings
 from bioagent.models.profiles import ModelError
 
@@ -84,7 +85,11 @@ def create_app(
                 overrides=overrides,
                 stack=stack,
             )
-            yield
+            await app.state.dependencies.turn_service.start()
+            try:
+                yield
+            finally:
+                await app.state.dependencies.turn_service.close()
 
     app = FastAPI(title="Bio-Agent API", version="0.1.0", lifespan=lifespan)
     app.state.csrf_token = token_urlsafe(32)
@@ -115,6 +120,30 @@ def create_app(
         code = error.code if error.code in codes else "MODEL_UNAVAILABLE"
         return JSONResponse({"detail": {"code": code}}, status_code=codes.get(code, 503))
 
+    @app.exception_handler(ValueError)
+    async def workbench_error(request: Request, error: ValueError) -> JSONResponse:
+        if not request.url.path.startswith("/api/v1/workbench/"):
+            raise error
+        codes = {
+            "TURN_BUSY": 409,
+            "REQUEST_ID_CONFLICT": 409,
+            "INPUT_RESPONSE_CONFLICT": 409,
+            "TURN_QUEUE_FULL": 429,
+            "TURN_SERVICE_UNAVAILABLE": 503,
+            "MODEL_NOT_CONFIGURED": 409,
+            "TURN_NOT_FOUND": 404,
+            "CONVERSATION_NOT_FOUND": 404,
+            "PROJECT_NOT_FOUND": 404,
+            "DATASET_NOT_FOUND": 404,
+            "INVALID_CURSOR": 422,
+            "INVALID_LIMIT": 422,
+            "MESSAGE_REQUIRED": 422,
+            "MESSAGE_TOO_LARGE": 422,
+        }
+        code = error.args[0] if error.args and isinstance(error.args[0], str) else "REQUEST_INVALID"
+        code = code if code in codes else "REQUEST_INVALID"
+        return JSONResponse({"detail": {"code": code}}, status_code=codes.get(code, 422))
+
     max_upload_bytes = _positive_override(
         overrides,
         "max_upload_bytes",
@@ -134,6 +163,7 @@ def create_app(
     )
     app.include_router(router)
     app.include_router(model_router)
+    app.include_router(workbench_router)
     return app
 
 

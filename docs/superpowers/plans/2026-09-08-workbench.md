@@ -147,7 +147,7 @@ git commit -m "feat(任务17): 增加多模型配置与系统凭据存储"
 **创建：** `src/bioagent/workbench/{turns,events}.py`、`src/bioagent/api/workbench_routes.py`；`tests/unit/workbench/test_turn_service.py`、`tests/integration/api/test_workbench.py`。
 **修改：** `workbench/{models,store}.py`、`api/{app,dependencies}.py`。
 
-- [ ] 先写游标编码回归以及 Mock 模型后台队列测试。SSE 编码函数必须使用事件结构化 JSON，不能把用户文本拼为事件控制行。
+- [x] 先写游标编码回归以及 Mock 模型后台队列测试。SSE 编码函数必须使用事件结构化 JSON，不能把用户文本拼为事件控制行。
 
 ```python
 import json
@@ -161,8 +161,8 @@ def test_sse_content_cannot_inject_event():
     assert json.loads(frame.split("data: ", 1)[1]) == {"text": "你好\n\nid: 99"}
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/unit/workbench/test_turn_service.py tests/integration/api/test_workbench.py -v -p no:cacheprovider`，预期新模块/路由失败。
-- [ ] 实现持久化事件到 SSE 的编码和游标读取；先落盘再推送。`Last-Event-ID` 和 `after` 同时提供时采用两者较大合法值，负值/非法游标 422。单连接分批读 100 条，15 秒注释心跳，断连释放订阅但不取消 turn。
+- [x] 运行 `uv run --offline pytest tests/unit/workbench/test_turn_service.py tests/integration/api/test_workbench.py -v -p no:cacheprovider`，预期新模块/路由失败。
+- [x] 实现持久化事件到 SSE 的编码和游标读取；先落盘再推送。`Last-Event-ID` 和 `after` 同时提供时采用两者较大合法值，负值/非法游标 422。单连接分批读 100 条，15 秒注释心跳，断连释放订阅但不取消 turn。
 
 ```python
 import json
@@ -173,9 +173,9 @@ def encode_sse(seq: int, kind: str, payload: dict[str, object]) -> str:
     return f"id: {seq}\nevent: {kind}\ndata: {body}\n\n"
 ```
 
-- [ ] TurnService 单独拥有有界聊天队列（最多 32 个排队 turn，满时 429，不使用 R worker）；异步请求立即 202。每轮固定 model snapshot，关联消息与 dataset ID；显式停止设置取消标记，迟到的模型片段不得复活终态。启动时将旧未终止 turn 标为 TURN_INTERRUPTED，保留部分内容，不重放付费请求。实现项目/对话 API、分页、取消和按 request/revision 的澄清响应；模型缺失返回可操作状态。
-- [ ] 扩展 Mock 测试：慢模型不阻塞 GET/另一个对话；同请求重试不再次调用；切换配置不改变在途快照；重连去重；断连不中止；取消与输出竞争；两次启动不重复失败事件；WAITING_USER 阻止新 turn，旧响应 409。测试 SSE 使用有界消费及可注入时钟，避免依赖无限连接退出。
-- [ ] 上述测试及 `uv run --offline pytest tests/unit/workbench tests/integration/api -q -p no:cacheprovider` 全通过；公共门禁后进行 **16–18 整体复盘**，确认无模型 Key 持久化、无 R 队列回归。
+- [x] TurnService 单独拥有有界聊天队列（最多 32 个排队 turn，满时 429，不使用 R worker）；异步请求立即 202。每轮固定 model snapshot，关联消息与 dataset ID；显式停止设置取消标记，迟到的模型片段不得复活终态。启动时将旧未终止 turn 标为 TURN_INTERRUPTED，保留部分内容，不重放付费请求。实现项目/对话 API、分页、取消和按 request/revision 的澄清响应；模型缺失返回可操作状态。
+- [x] 扩展 Mock 测试：慢模型不阻塞 GET/另一个对话；同请求重试不再次调用；切换配置不改变在途快照；重连去重；断连不中止；取消与输出竞争；两次启动不重复失败事件；WAITING_USER 阻止新 turn，旧响应 409。测试 SSE 使用有界消费及可注入时钟，避免依赖无限连接退出。
+- [x] 上述测试及 `uv run --offline pytest tests/unit/workbench tests/integration/api -q -p no:cacheprovider` 全通过；公共门禁后进行 **16–18 整体复盘**，确认无模型 Key 持久化、无 R 队列回归。
 
 ```powershell
 git add src/bioagent/workbench src/bioagent/api/workbench_routes.py src/bioagent/api/app.py src/bioagent/api/dependencies.py tests/unit/workbench/test_turn_service.py tests/integration/api/test_workbench.py docs/superpowers/plans/2026-09-08-workbench.md docs/progress/current-state.md

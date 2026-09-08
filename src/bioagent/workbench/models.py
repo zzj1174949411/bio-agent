@@ -70,6 +70,18 @@ class TurnModelSnapshot(Record):
     thinking: str = Field(min_length=1)
 
 
+class WorkbenchError(ValueError):
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+class PendingInput(Record):
+    request_id: UUID
+    revision: int = Field(ge=1)
+    question: str = Field(min_length=1, max_length=4096)
+
+
 class Turn(TimedRecord):
     id: UUID
     conversation_id: UUID
@@ -78,6 +90,11 @@ class Turn(TimedRecord):
     model_snapshot: TurnModelSnapshot | None = None
     run_id: UUID | None = None
     error_code: str | None = None
+    profile_id: UUID | None = None
+    requested_profile_id: UUID | None = None
+    cancel_requested: bool = False
+    input_revision: int = 0
+    pending_input: PendingInput | None = None
 
 
 class Message(TimedRecord):

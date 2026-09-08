@@ -18,11 +18,13 @@ from bioagent.workbench.models import (
     EventKind,
     Message,
     Page,
+    PendingInput,
     Project,
     Record,
     Turn,
     TurnModelSnapshot,
     TurnStatus,
+    WorkbenchError,
 )
 
 # Migrations run one statement at a time: executescript would implicitly commit.
@@ -65,6 +67,7 @@ _TRANSITIONS = {
         TurnStatus.CANCELLED,
     },
     TurnStatus.WAITING_USER: {
+        TurnStatus.QUEUED,
         TurnStatus.RUNNING,
         TurnStatus.COMPLETED,
         TurnStatus.FAILED,
@@ -214,6 +217,8 @@ class WorkbenchStore:
         code: str,
         title: str | None,
         archived: bool | None,
+        selected_profile_id: UUID | None = None,
+        select_profile: bool = False,
     ) -> T:
         with self._transaction() as db:
             original = self._get(db, table, identity, model, code)
@@ -223,6 +228,8 @@ class WorkbenchStore:
                 data["title"] = title
             if archived is not None:
                 data["archived"] = archived
+            if select_profile:
+                data["selected_profile_id"] = selected_profile_id
             changed = model.model_validate(data)
             db.execute(
                 f"UPDATE {table} SET updated_at = ?, record = ? WHERE id = ?",
@@ -245,6 +252,8 @@ class WorkbenchStore:
         *,
         title: str | None = None,
         archived: bool | None = None,
+        selected_profile_id: UUID | None = None,
+        select_profile: bool = False,
     ) -> Conversation:
         return self._update(
             "conversations",
@@ -253,6 +262,8 @@ class WorkbenchStore:
             "CONVERSATION_NOT_FOUND",
             title,
             archived,
+            selected_profile_id,
+            select_profile,
         )
 
     def begin_turn(
@@ -263,6 +274,8 @@ class WorkbenchStore:
         model_snapshot: TurnModelSnapshot | Mapping[str, object] | None,
         *,
         dataset_ids: tuple[UUID, ...] = (),
+        profile_id: UUID | None = None,
+        requested_profile_id: UUID | None = None,
     ) -> Turn:
         now = datetime.now(UTC)
         snapshot = (
@@ -273,6 +286,8 @@ class WorkbenchStore:
             conversation_id=UUID(_id(conversation_id)),
             client_request_id=UUID(_id(client_request_id)),
             model_snapshot=snapshot,
+            profile_id=profile_id,
+            requested_profile_id=requested_profile_id,
             created_at=now,
             updated_at=now,
         )
@@ -349,28 +364,251 @@ class WorkbenchStore:
         status = TurnStatus(status)
         with self._transaction() as db:
             original = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
-            if original.status == status:
-                return original
-            if status not in _TRANSITIONS.get(original.status, set()):
-                raise ValueError("INVALID_TURN_TRANSITION")
-            data = original.model_dump()
-            data.update(status=status, updated_at=datetime.now(UTC))
-            turn = Turn.model_validate(data)
-            db.execute(
-                "UPDATE turns SET status=?, record=? WHERE id=?",
-                (status.value, turn.model_dump_json(), str(turn.id)),
+            return self._change_turn(db, original, status)
+
+    def _change_turn(
+        self, db: sqlite3.Connection, original: Turn, status: TurnStatus, **updates: object
+    ) -> Turn:
+        if original.status == status:
+            return original
+        if status not in _TRANSITIONS.get(original.status, set()):
+            raise WorkbenchError("INVALID_TURN_TRANSITION")
+        data = original.model_dump()
+        data.update(updates)
+        data.update(status=status, updated_at=datetime.now(UTC))
+        turn = Turn.model_validate(data)
+        db.execute(
+            "UPDATE turns SET status=?, record=? WHERE id=?",
+            (status.value, turn.model_dump_json(), str(turn.id)),
+        )
+        kinds: dict[TurnStatus, EventKind] = {
+            TurnStatus.RUNNING: "turn.started",
+            TurnStatus.COMPLETED: "turn.completed",
+            TurnStatus.FAILED: "turn.failed",
+            TurnStatus.CANCELLED: "turn.cancelled",
+        }
+        if status in kinds:
+            self._insert_event(
+                db,
+                turn.conversation_id,
+                turn.id,
+                kinds[status],
+                {"status": status.value, "error_code": turn.error_code},
             )
-            kinds: dict[TurnStatus, EventKind] = {
-                TurnStatus.RUNNING: "turn.started",
-                TurnStatus.COMPLETED: "turn.completed",
-                TurnStatus.FAILED: "turn.failed",
-                TurnStatus.CANCELLED: "turn.cancelled",
-            }
-            if status in kinds:
-                self._insert_event(
-                    db, turn.conversation_id, turn.id, kinds[status], {"status": status.value}
-                )
         return turn
+
+    def get_conversation(self, conversation_id: UUID | str) -> Conversation:
+        with self._lock:
+            return self._get(
+                self._db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND"
+            )
+
+    def find_request(self, conversation_id: UUID | str, request_id: UUID) -> Turn | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT record FROM turns WHERE conversation_id=? AND client_request_id=?",
+                (_id(conversation_id), str(request_id)),
+            ).fetchone()
+        return Turn.model_validate_json(row[0]) if row is not None else None
+
+    def verify_request(
+        self, turn: Turn, text: str, profile_id: UUID | None, dataset_ids: tuple[UUID, ...]
+    ) -> None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT record FROM messages WHERE turn_id=? ORDER BY rowid LIMIT 1",
+                (str(turn.id),),
+            ).fetchone()
+        message = Message.model_validate_json(row[0]) if row is not None else None
+        if (
+            message is None
+            or message.content != text
+            or message.dataset_ids != dataset_ids
+            or turn.requested_profile_id != profile_id
+        ):
+            raise WorkbenchError("REQUEST_ID_CONFLICT")
+
+    def active_turn(self, conversation_id: UUID) -> Turn | None:
+        with self._lock:
+            row = self._db.execute(
+                """SELECT record FROM turns WHERE conversation_id=?
+                                   AND status IN ('QUEUED','RUNNING','WAITING_USER')""",
+                (str(conversation_id),),
+            ).fetchone()
+        return Turn.model_validate_json(row[0]) if row else None
+
+    def _partial_message(self, db: sqlite3.Connection, turn: Turn) -> Message | None:
+        row = db.execute(
+            """SELECT record FROM messages WHERE turn_id=?
+                         AND json_extract(record, '$.role')='assistant'
+                         AND json_extract(record, '$.partial')=1 ORDER BY rowid DESC LIMIT 1""",
+            (str(turn.id),),
+        ).fetchone()
+        return Message.model_validate_json(row[0]) if row else None
+
+    def append_delta(self, turn_id: UUID, text: str) -> bool:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if turn.status != TurnStatus.RUNNING or turn.cancel_requested:
+                return False
+            original = self._partial_message(db, turn)
+            now = datetime.now(UTC)
+            if original is None:
+                message = Message(
+                    id=uuid4(),
+                    conversation_id=turn.conversation_id,
+                    turn_id=turn.id,
+                    role="assistant",
+                    content=text,
+                    partial=True,
+                    created_at=now,
+                    updated_at=now,
+                )
+                self._insert_message(db, message)
+            else:
+                message = Message.model_validate(
+                    {**original.model_dump(), "content": original.content + text, "updated_at": now}
+                )
+                db.execute(
+                    "UPDATE messages SET record=?, updated_at=? WHERE id=?",
+                    (message.model_dump_json(), now.isoformat(), str(message.id)),
+                )
+                self._insert_event(
+                    db,
+                    turn.conversation_id,
+                    turn.id,
+                    "message.delta",
+                    {
+                        "message_id": str(message.id),
+                        "text": text,
+                        "role": "assistant",
+                        "partial": True,
+                    },
+                )
+            return True
+
+    def _finish_message(self, db: sqlite3.Connection, turn: Turn) -> None:
+        original = self._partial_message(db, turn)
+        if original is None:
+            return
+        message = Message.model_validate(
+            {**original.model_dump(), "partial": False, "updated_at": datetime.now(UTC)}
+        )
+        db.execute(
+            "UPDATE messages SET record=?, updated_at=? WHERE id=?",
+            (message.model_dump_json(), message.updated_at.isoformat(), str(message.id)),
+        )
+        self._insert_event(
+            db,
+            turn.conversation_id,
+            turn.id,
+            "message.completed",
+            {
+                "message_id": str(message.id),
+                "text": message.content,
+                "role": "assistant",
+                "partial": False,
+            },
+        )
+
+    def complete_output(self, turn_id: UUID) -> Turn:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if turn.status != TurnStatus.RUNNING:
+                return turn
+            self._finish_message(db, turn)
+            return self._change_turn(db, turn, TurnStatus.COMPLETED)
+
+    def fail_turn(self, turn_id: UUID, code: str) -> Turn:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if turn.status not in _TRANSITIONS:
+                return turn
+            return self._change_turn(
+                db, turn, TurnStatus.FAILED, error_code=code, pending_input=None
+            )
+
+    def cancel_turn(self, turn_id: UUID) -> Turn:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if turn.status not in _TRANSITIONS:
+                return turn
+            return self._change_turn(
+                db, turn, TurnStatus.CANCELLED, cancel_requested=True, pending_input=None
+            )
+
+    def interrupt_unfinished(self) -> None:
+        with self._transaction() as db:
+            rows = db.execute(
+                "SELECT record FROM turns WHERE status IN ('QUEUED','RUNNING','WAITING_USER')"
+            ).fetchall()
+            for row in rows:
+                turn = Turn.model_validate_json(row[0])
+                self._change_turn(
+                    db, turn, TurnStatus.FAILED, error_code="TURN_INTERRUPTED", pending_input=None
+                )
+
+    def require_input(self, turn_id: UUID, question: str) -> Turn:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if turn.status != TurnStatus.RUNNING:
+                return turn
+            pending = PendingInput(
+                request_id=uuid4(), revision=turn.input_revision + 1, question=question
+            )
+            self._finish_message(db, turn)
+            now = datetime.now(UTC)
+            self._insert_message(
+                db,
+                Message(
+                    id=uuid4(),
+                    conversation_id=turn.conversation_id,
+                    turn_id=turn.id,
+                    role="assistant",
+                    content=question,
+                    created_at=now,
+                    updated_at=now,
+                ),
+            )
+            changed = self._change_turn(
+                db,
+                turn,
+                TurnStatus.WAITING_USER,
+                input_revision=pending.revision,
+                pending_input=pending,
+            )
+            self._insert_event(
+                db, turn.conversation_id, turn.id, "input.required", pending.model_dump(mode="json")
+            )
+            return changed
+
+    def accept_response(self, turn_id: UUID, request_id: UUID, revision: int, value: str) -> Turn:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            pending = turn.pending_input
+            if (
+                turn.status != TurnStatus.WAITING_USER
+                or pending is None
+                or pending.request_id != request_id
+                or pending.revision != revision
+            ):
+                raise WorkbenchError("INPUT_RESPONSE_CONFLICT")
+            now = datetime.now(UTC)
+            if not value.strip():
+                raise WorkbenchError("MESSAGE_REQUIRED")
+            self._insert_message(
+                db,
+                Message(
+                    id=uuid4(),
+                    conversation_id=turn.conversation_id,
+                    turn_id=turn.id,
+                    role="user",
+                    content=value,
+                    created_at=now,
+                    updated_at=now,
+                ),
+            )
+            return self._change_turn(db, turn, TurnStatus.QUEUED, pending_input=None)
 
     def append_message(
         self,

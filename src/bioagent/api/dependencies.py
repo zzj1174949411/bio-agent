@@ -32,6 +32,8 @@ from bioagent.reporting.workflow import ArtifactReporter
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
+from bioagent.workbench.store import WorkbenchStore
+from bioagent.workbench.turns import ChatFactory, ConfiguredChatFactory, TurnService
 from bioagent.workflow.graph import build_graph
 
 ReadinessCheck = Callable[[], bool]
@@ -93,6 +95,8 @@ class DependencyContainer:
     parse_timeout_seconds: float
     model_profiles: ModelProfileStore
     model_adapter: ModelAdapter
+    workbench: WorkbenchStore
+    turn_service: TurnService
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
     run_locks: dict[str, RLock] = field(default_factory=dict)
@@ -139,6 +143,11 @@ def build_dependencies(
         ModelProfileStore(settings.workbench_db, settings, secrets)
     )
     model_adapter = ModelAdapter(model_profiles)
+    workbench = stack.enter_context(WorkbenchStore(settings.workbench_db))
+    factory = cast(
+        ChatFactory, supplied.get("chat_model_factory") or ConfiguredChatFactory(model_profiles)
+    )
+    turn_service = TurnService(workbench, factory)
     project_root = Path(__file__).resolve().parents[3]
     errors: list[str] = []
 
@@ -247,6 +256,8 @@ def build_dependencies(
         parse_timeout_seconds=float(timeout_value),
         model_profiles=model_profiles,
         model_adapter=model_adapter,
+        workbench=workbench,
+        turn_service=turn_service,
     )
     stack.callback(container.shutdown)
     return container
