@@ -264,7 +264,9 @@ Task 14 验证记录：
 
 已提交 `e81d007` 并推送 `agent/bio-agent-mvp`；[Draft PR #1](https://github.com/zzj1174949411/bio-agent/pull/1) 面向 main，保持 Draft，不合并。origin 已只读核验为当前登录用户自有私有仓库，权限 ADMIN；首次推送自动审查因未核验归属拒绝，补充该证据后获准。
 
-真实首轮 CI：[push run 34184498159](https://github.com/zzj1174949411/bio-agent/actions/runs/34184498159) 的 Ubuntu Python 通过，Windows Python 失败；日志定位 `test_renv_bootstrap_is_recorded_in_lockfile` 默认 cp1252 读取 UTF-8 renv.lock 导致 UnicodeDecodeError（1 failed/352 passed）。显式指定 UTF-8 后本地14项相关测试与Ruff通过。R job仍在恢复环境，后续提交须继续核验真实 CI，不能宣称全部通过。
+真实首轮 CI：[push run 34184498159](https://github.com/zzj1174949411/bio-agent/actions/runs/34184498159) 的 Ubuntu Python 通过，Windows Python 失败；日志定位 `test_renv_bootstrap_is_recorded_in_lockfile` 默认 cp1252 读取 UTF-8 renv.lock 导致 UnicodeDecodeError（1 failed/352 passed）。显式指定 UTF-8 后本地14项相关测试与Ruff通过。提交 `9c27b72` 的 push run `34184798111` 和 PR run `34184801048` 已分别通过 Windows/Ubuntu Python 检查，确认编码修复有效。
+
+首轮 R job 的真实日志随后确认环境恢复失败：DESeq2 1.50.2、apeglm 1.32.0 编译成功，但 fs 2.1.0 缺少系统 libuv，导致 fs/pkgload/testthat 安装失败。新增CI依赖断言先1 failed，再在 Ubuntu apt依赖与Linux启动文档补 `libuv1-dev`；14项门禁测试与Ruff通过。未改变renv.lock包版本，后续新提交须继续核验远端R完整结果，不能宣称全部CI通过。
 
 最终实现的真实 API 高频HTTP轮询（0.1秒）测试再次通过，确认RUNNING索引并发修复有效。手工验收未完成，即使 CI 通过也不标记 Ready。
 

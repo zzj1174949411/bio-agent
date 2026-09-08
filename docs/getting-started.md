@@ -58,7 +58,7 @@ sudo apt-get update
 sudo apt-get install -y build-essential gfortran pkg-config curl git \
   libreadline-dev libpcre2-dev libcurl4-openssl-dev libssl-dev libxml2-dev \
   zlib1g-dev libbz2-dev liblzma-dev libicu-dev libpng-dev libjpeg-dev \
-  libtiff-dev libcairo2-dev libxt-dev libdeflate-dev libzstd-dev
+  libtiff-dev libcairo2-dev libxt-dev libdeflate-dev libzstd-dev libuv1-dev
 mkdir -p "$HOME/.local/src"
 cd "$HOME/.local/src"
 curl -fLO https://cran.r-project.org/src/base/R-4/R-4.5.2.tar.gz

@@ -56,7 +56,7 @@ jobs:
       - name: R compilation dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gfortran libcurl4-openssl-dev libssl-dev libxml2-dev libpng-dev zlib1g-dev libbz2-dev liblzma-dev libicu-dev
+          sudo apt-get install -y gfortran libcurl4-openssl-dev libssl-dev libxml2-dev libpng-dev zlib1g-dev libbz2-dev liblzma-dev libicu-dev libuv1-dev
       - uses: r-lib/actions/setup-renv@v2
         with:
           cache-version: ${{ hashFiles('renv.lock') }}

@@ -122,6 +122,11 @@ def test_ci_uses_both_platforms_locked_caches_and_no_secrets() -> None:
         assert any(f"./scripts/check.ps1 -Suite {suite}" == step.get("run") for step in steps)
     assert "hashFiles('renv.lock')" in text
     assert any("setup-renv@" in step.get("uses", "") for step in jobs["r-e2e"]["steps"])
+    # Locked fs 2.1.0 requires the system libuv headers on Ubuntu.
+    assert any(
+        "apt-get install" in step.get("run", "") and "libuv1-dev" in step["run"]
+        for step in jobs["r-e2e"]["steps"]
+    )
     # RRunner starts in an attempt directory, outside the project's .Rprofile.
     assert any(
         "R_LIBS=" in step.get("run", "") and "GITHUB_ENV" in step["run"]

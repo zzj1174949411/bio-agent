@@ -1590,7 +1590,7 @@ git commit -m "ci(任务14): 添加跨语言测试与安全门禁"
 - 创建：`docs/assets/demo.gif`
 - 创建：`SECURITY.md`
 - 创建：`LICENSE`
-- 修改：`.gitignore`
+- 修改：`.gitignore`、`.github/workflows/ci.yml`（远端 R fs 系统依赖修复）
 - 发布验收必要修复：`src/bioagent/reporting/workflow.py`、`src/bioagent/workflow/graph.py`、`src/bioagent/api/dependencies.py`、`src/bioagent/api/routes.py`、`src/bioagent/execution/controller.py`、`src/bioagent/storage/runs.py`
 - 对应回归：`tests/e2e/test_api_release.py`、`tests/unit/reporting/test_workflow.py`、`tests/integration/api/test_artifacts.py`、`tests/integration/api/test_runs.py`、`tests/unit/execution/test_controller.py`、`tests/unit/storage/test_runs.py`、`tests/unit/test_check_script.py`（远端 Windows UTF-8 读取修复）
 
@@ -1637,7 +1637,7 @@ git status -sb
 - [x] **步骤 5：Commit**
 
 ```powershell
-git add README.md docs/getting-started.md docs/architecture.md docs/demo.md docs/assets/demo.gif SECURITY.md LICENSE .gitignore src/bioagent/reporting/workflow.py src/bioagent/workflow/graph.py src/bioagent/api/dependencies.py src/bioagent/api/routes.py src/bioagent/execution/controller.py src/bioagent/storage/runs.py tests/e2e/test_api_release.py tests/unit/reporting/test_workflow.py tests/integration/api/test_artifacts.py tests/integration/api/test_runs.py tests/unit/execution/test_controller.py tests/unit/storage/test_runs.py tests/unit/test_check_script.py docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
+git add .github/workflows/ci.yml README.md docs/getting-started.md docs/architecture.md docs/demo.md docs/assets/demo.gif SECURITY.md LICENSE .gitignore src/bioagent/reporting/workflow.py src/bioagent/workflow/graph.py src/bioagent/api/dependencies.py src/bioagent/api/routes.py src/bioagent/execution/controller.py src/bioagent/storage/runs.py tests/e2e/test_api_release.py tests/unit/reporting/test_workflow.py tests/integration/api/test_artifacts.py tests/integration/api/test_runs.py tests/unit/execution/test_controller.py tests/unit/storage/test_runs.py tests/unit/test_check_script.py docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
 git diff --cached --check
 git commit -m "fix(任务15): 接通报告发布并补齐发布文档"
 ```
@@ -1653,7 +1653,7 @@ gh pr create --draft --base main --head agent/bio-agent-mvp --title "feat: 完�
 
 预期：GitHub 创建 Draft PR；CI 全部通过且手工验收完成后再考虑 Ready for review，不直接合并失败的检查。
 
-已创建 [Draft PR #1](https://github.com/zzj1174949411/bio-agent/pull/1)。首次远端 Windows CI 暴露测试默认编码问题，已修复并等待新一轮核验；步骤6在全部CI通过前保持未勾选。
+已创建 [Draft PR #1](https://github.com/zzj1174949411/bio-agent/pull/1)。首次远端 Windows CI 暴露测试默认编码问题，修复后Windows/Ubuntu Python均通过；R恢复进一步暴露fs缺少libuv系统依赖，已补齐，等待新一轮远端核验；步骤6在全部CI通过前保持未勾选。
 
 ## 3. 规格覆盖矩阵
 
