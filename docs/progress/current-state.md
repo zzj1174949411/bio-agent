@@ -274,6 +274,10 @@ Task 14 验证记录：
 
 同轮 R 恢复已通过，但严格状态检查暴露锁文件来源字段不一致：16 个 `Source=Bioconductor` 的记录残留 `Repository=https://bioc-release.r-universe.dev`，Linux 官方源安装后报告 repo 不匹配。新增来源一致性断言先 1 failed/14 passed；将这 16 个 Repository 字段规范为锁定的 `Bioconductor 3.22` 后 15 passed，未修改任何包版本或放宽 synchronized 断言。本地 Windows `renv::restore()` 与严格 `renv::status()` 均再次通过；最终远端 CI 待该修复推送后核验。
 
+本地修复提交为 `5ffc51d`（CI 等待预算）和 `caeb339`（Bioconductor 来源）。全部 8 项 hooks 与暂存 diff 检查通过；独立复核支持只改 Repository，保留现有 Remote 回退字段。远端仍为 `c4f0960`，对应 push CI `34185874339` 已失败于上述严格 R 状态检查，不能宣称 CI 全绿。
+
+新增阻塞：本轮推送被自动审批审查拒绝。重新只读核验当前登录为 `zzj1174949411`、origin 为同名自有私有仓库且 ADMIN 后，同一 push 仍被拒绝，理由为当前可信用户内容未明确授权目的地和 payload。未改用其他接口外发。需用户明确授权把任务 15 待推送提交发送至 `https://github.com/zzj1174949411/bio-agent.git` 的 `agent/bio-agent-mvp` 分支，再核验最新 CI；Draft PR #1 尚未包含这两项修复。R 自动生成的 activate.R 仅有空白差异，核验后获准清除。
+
 ## 任务 13–15 整体复盘（进行中）
 
 Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线；Task 15 的真实 API 接线验收揭示“独立模块通过”不能证明最终产品流程完整，尤其报告发布和下载、崩溃恢复窗口及 Windows 文件共享。新增用例覆盖这些边界，没有改变 bulk 双组 DESeq2、人工审批、固定工具和单 Agent 架构。
@@ -282,7 +286,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 ## 下一任务
 
-仍为 Task 15。取得该固定 fixture 计划的具体审批授权后继续 UI 运行，补录结果/GIF与新目录下载哈希；从安全配置读取真实 DeepSeek Key，验证结构化计划。确认最新提交的远端 CI 后更新计划与本文件，保留 Draft PR，不直接合并。
+仍为 Task 15。先取得上述远端推送的明确授权，推送本地待发送提交并核验最新 CI。取得该固定 fixture 计划的具体审批授权后继续 UI 运行，补录结果/GIF与新目录下载哈希；从安全配置读取真实 DeepSeek Key，验证结构化计划。更新计划与本文件，保留 Draft PR，不直接合并。
 
 ## 新会话启动提示词
 

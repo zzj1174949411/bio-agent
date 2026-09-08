@@ -1658,6 +1658,8 @@ gh pr create --draft --base main --head agent/bio-agent-mvp --title "feat: 完�
 
 R 安装修复后的严格状态检查发现 16 个 Bioconductor 包残留镜像 Repository 字段；已规范为 Bioconductor 3.22，保持版本不变。本地 15 项门禁测试、restore 和严格 status 通过，继续核验最终远端结果。
 
+当前远端仍为 `c4f0960`；本地 `5ffc51d`、`caeb339` 的推送在重新核验自有私有仓库与 ADMIN 权限后仍被自动审批审查拒绝，等待用户明确授权该目的地和待推送提交。未绕过，步骤 6 继续未勾选。
+
 ## 3. 规格覆盖矩阵
 
 | 设计规格 | 实现任务 |
