@@ -56,8 +56,9 @@ class FixedChatModel:
         self.structured_model = FixedStructuredModel(outputs)
 
     def with_structured_output(
-        self, schema: type[BaseModel]
+        self, schema: type[BaseModel], *, method: str
     ) -> FixedStructuredModel:
+        assert method == "function_calling"
         return self.structured_model
 
 

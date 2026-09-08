@@ -47,6 +47,7 @@ def test_deepseek_uses_configured_chat_openai_without_unwrapping_secret() -> Non
         model="deepseek-test",
         timeout=60,
         max_retries=2,
+        extra_body={"thinking": {"type": "disabled"}},
     )
 
 

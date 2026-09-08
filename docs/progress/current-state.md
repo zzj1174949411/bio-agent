@@ -245,6 +245,12 @@ Task 14 验证记录：
 
 ## Task 15 发布验证与阻塞
 
+用户启动正式后端后报告 `/plan` 返回 409。只读核验 run `d93e5f71-6ace-4e68-b179-fd5cdb26d15b` 为 `VALIDATION_FAILED/PLANNER_FAILED`；409 是尚无计划的结果。针对该故障，使用固定合成摘要手工诊断，未传用户上传内容：真实 DeepSeek 先返回 400 `This response_format type is unavailable now`，显式 function calling 后返回 400 `Thinking mode does not support this tool_choice`。规划器选择 function calling、DeepSeek 工厂关闭 thinking 后，同一合成摘要通过生产规划器得到合法 AD/Control 计划。没有打印/保存 Key，没有审批或执行该用户 run；这次定向故障诊断不等于关闭完整真实模型 UI 验收。
+
+对应 MockTransport 回归先复现相同 400，再转绿；工厂 thinking 参数断言先失败再通过。测试仅使用虚拟凭据与 Mock HTTP，规划/策略定向回归 25 passed，Ruff 与 mypy 38 文件通过。既有 schema、数据语义、修正次数和人工审批约束保留。启动未带 reload 的旧后端需 Ctrl+C 后重新启动；原失败 run 保留历史，新建 run 生成计划。
+
+兼容性修复后 `scripts/check.ps1` 完整退出 0：Python suite 354 passed/1 skipped/1 deselected，R 集成/e2e 4 passed，合计 358 passed/1 skipped；R testthat 31 passed，renv restore/严格 status、Ruff、mypy、8 项 hooks 均通过。独立复核无 Important，确认现有 Ollama 客户端支持 function_calling；远端发布状态仍沿用此前记录，未推送本轮修复。
+
 2026-09-08 用户调整范围：先跳过真实模型 API 实验，把本地流程搭完整，模型接入由用户后续完成。调整后重新运行 `scripts/check.ps1` 全部门禁，退出 0：Python suite 353 passed/1 skipped/1 deselected，真实 R 集成与端到端 4 passed，合计 357 passed/1 skipped；R testthat 31 passed，renv restore/严格 status、Ruff、mypy 38 文件均通过。唯一跳过仍为 Windows symlink 权限。端到端包括审批前零执行、真实 DESeq2、HTML/manifest/全部下载哈希及崩溃恢复；未调用外部模型 API。
 
 - 已补齐 README、Windows/Linux 启动、架构、SECURITY、MIT LICENSE、固定 Mock 演示工厂、下载核验脚本及真实浏览器 GIF。GIF 当前仅含上传、计划、待审批、历史和断连错误，明确不是完整获批运行录屏。

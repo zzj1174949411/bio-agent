@@ -69,8 +69,9 @@ class ScriptedChatModel:
         self.schemas: list[type[BaseModel]] = []
 
     def with_structured_output(
-        self, schema: type[BaseModel]
+        self, schema: type[BaseModel], *, method: str
     ) -> ScriptedStructuredModel:
+        assert method == "function_calling"
         self.schemas.append(schema)
         return self.structured_model
 

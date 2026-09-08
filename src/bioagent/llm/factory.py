@@ -19,6 +19,9 @@ def create_chat_model(settings: Settings) -> BaseChatModel:
             model=settings.deepseek_model,
             timeout=60,
             max_retries=2,
+            # The planner forces one schema tool; DeepSeek thinking mode does
+            # not support forced tool_choice. Keep schema validation local.
+            extra_body={"thinking": {"type": "disabled"}},
         )
 
     return ChatOllama(

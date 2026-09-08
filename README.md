@@ -86,7 +86,7 @@ uv run streamlit run ui/streamlit_app.py --server.address 127.0.0.1
 | `BIOAGENT_OLLAMA_MODEL` | `qwen3:8b` |
 | `BIOAGENT_API_BASE_URL` | UI 请求的 API 地址，默认 `http://localhost:8000` |
 
-DeepSeek 通过 OpenAI 兼容客户端接入，当前工厂固定 60 秒超时、最多 2 次客户端重试；计划 schema 校验失败最多修正 1 次。模型名称和服务能力以 [DeepSeek 官方文档](https://api-docs.deepseek.com/) 为准。Ollama 需自行安装服务和下载对应模型，见 [官方快速开始](https://docs.ollama.com/quickstart)；接入边界已有 Mock 测试，本地模型行为需单独验收。
+DeepSeek 通过 OpenAI 兼容客户端接入，当前工厂固定 60 秒超时、最多 2 次客户端重试；规划器显式使用 function calling 返回计划，DeepSeek 请求关闭思考模式以支持强制选择计划工具，返回参数仍由本地 schema 和数据语义校验。计划 schema 校验失败最多修正 1 次。模型名称和服务能力以 [DeepSeek 官方文档](https://api-docs.deepseek.com/) 为准。Ollama 需自行安装服务和下载对应模型，见 [官方快速开始](https://docs.ollama.com/quickstart)；接入边界已有 Mock 测试，本地模型行为需单独验收。
 
 默认 API 使用确定性报告；报告模块的可选 LLM 叙述器未默认启用。外部模型只接收目标和受约束数据摘要，不接收完整 counts，但目标和组名仍可能包含敏感信息。
 

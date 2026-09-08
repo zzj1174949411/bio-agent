@@ -1,8 +1,11 @@
+import json
 from collections.abc import Sequence
 from typing import Any
 
+import httpx
 import pytest
 from langchain_core.messages import BaseMessage
+from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
 from bioagent.domain.plans import AnalysisPlan
@@ -30,7 +33,10 @@ class FakeChatModel:
         self.structured_model = FakeStructuredModel(outputs)
         self.schemas: list[type[BaseModel]] = []
 
-    def with_structured_output(self, schema: type[BaseModel]) -> FakeStructuredModel:
+    def with_structured_output(
+        self, schema: type[BaseModel], *, method: str
+    ) -> FakeStructuredModel:
+        assert method == "function_calling"
         self.schemas.append(schema)
         return self.structured_model
 
@@ -65,6 +71,68 @@ def _schema_error(raw_dataset_id: object) -> ValidationError:
             _valid_plan_payload(dataset_id=raw_dataset_id),
         )
     return caught.value
+
+
+def test_planner_uses_tool_calls_on_openai_compatible_providers() -> None:
+    requests: list[dict[str, Any]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        requests.append(payload)
+        if payload.get("response_format", {}).get("type") == "json_schema":
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "This response_format type is unavailable now",
+                        "type": "invalid_request_error",
+                    }
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "id": "mock-completion",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "mock-model",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "mock-call",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "AnalysisPlan",
+                                        "arguments": json.dumps(_valid_plan_payload()),
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        model = ChatOpenAI(
+            api_key="unit-test-key",
+            base_url="https://provider.invalid",
+            model="mock-model",
+            http_client=client,
+            max_retries=0,
+        )
+        plan = AnalysisPlanner(model).plan(user_goal="AD vs Control", summary=_summary())
+
+    assert plan.comparison.numerator == "AD"
+    assert plan.comparison.denominator == "Control"
+    assert requests[0]["tools"][0]["function"]["name"] == "AnalysisPlan"
+    assert requests[0]["tool_choice"]["function"]["name"] == "AnalysisPlan"
 
 
 def test_planning_summary_forbids_raw_upload_content() -> None:

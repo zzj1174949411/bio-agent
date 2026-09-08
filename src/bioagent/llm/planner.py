@@ -86,7 +86,11 @@ class AnalysisPlanner:
             summary.model_dump(mode="python", round_trip=True)
         )
         messages = self._build_messages(user_goal=user_goal, summary=trusted_summary)
-        structured_model = self._model.with_structured_output(AnalysisPlan)
+        # DeepSeek Chat Completions supports tool calls, but not the client's
+        # default response_format=json_schema. Validate tool arguments locally.
+        structured_model = self._model.with_structured_output(
+            AnalysisPlan, method="function_calling"
+        )
 
         try:
             plan = self._invoke_and_validate(structured_model, messages)
