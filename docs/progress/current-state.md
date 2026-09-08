@@ -262,7 +262,11 @@ Task 14 验证记录：
 | 关闭 API 后 UI 可操作错误 | 已通过：实际停止 API，Results 页面显示 Cannot reach the Bio-Agent API. Check that the backend is running.；重启后 Run Monitor 恢复 AWAITING_APPROVAL，运行仍未执行。 |
 | 新临时目录下载与全部 SHA-256 | 手工未完成：文档下载脚本已语法核验；真实 API 自动测试已逐个核对，但不能代替手工场景。待具体演示审批后用该 run 下载并核验。 |
 
-GitHub 分支、Draft PR 与 CI 的实际信息待发布后补录。保持 Draft，不合并；即使 CI 通过，手工验收未完成也不标记 Ready。
+已提交 `e81d007` 并推送 `agent/bio-agent-mvp`；[Draft PR #1](https://github.com/zzj1174949411/bio-agent/pull/1) 面向 main，保持 Draft，不合并。origin 已只读核验为当前登录用户自有私有仓库，权限 ADMIN；首次推送自动审查因未核验归属拒绝，补充该证据后获准。
+
+真实首轮 CI：[push run 34184498159](https://github.com/zzj1174949411/bio-agent/actions/runs/34184498159) 的 Ubuntu Python 通过，Windows Python 失败；日志定位 `test_renv_bootstrap_is_recorded_in_lockfile` 默认 cp1252 读取 UTF-8 renv.lock 导致 UnicodeDecodeError（1 failed/352 passed）。显式指定 UTF-8 后本地14项相关测试与Ruff通过。R job仍在恢复环境，后续提交须继续核验真实 CI，不能宣称全部通过。
+
+最终实现的真实 API 高频HTTP轮询（0.1秒）测试再次通过，确认RUNNING索引并发修复有效。手工验收未完成，即使 CI 通过也不标记 Ready。
 
 ## 任务 13–15 整体复盘（进行中）
 

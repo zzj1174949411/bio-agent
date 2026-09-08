@@ -146,6 +146,6 @@ def test_renv_bootstrap_is_recorded_in_lockfile() -> None:
     bootstrap = (ROOT / "renv" / "activate.R").read_text(encoding="utf-8")
     version = re.search(r'version <- "([^"]+)"', bootstrap)
     assert version is not None
-    packages = json.loads((ROOT / "renv.lock").read_text())["Packages"]
+    packages = json.loads((ROOT / "renv.lock").read_text(encoding="utf-8"))["Packages"]
     assert "renv" in packages, "The environment manager itself must be reproducible"
     assert packages["renv"]["Version"] == version.group(1)

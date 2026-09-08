@@ -1592,7 +1592,7 @@ git commit -m "ci(任务14): 添加跨语言测试与安全门禁"
 - 创建：`LICENSE`
 - 修改：`.gitignore`
 - 发布验收必要修复：`src/bioagent/reporting/workflow.py`、`src/bioagent/workflow/graph.py`、`src/bioagent/api/dependencies.py`、`src/bioagent/api/routes.py`、`src/bioagent/execution/controller.py`、`src/bioagent/storage/runs.py`
-- 对应回归：`tests/e2e/test_api_release.py`、`tests/unit/reporting/test_workflow.py`、`tests/integration/api/test_artifacts.py`、`tests/integration/api/test_runs.py`、`tests/unit/execution/test_controller.py`、`tests/unit/storage/test_runs.py`
+- 对应回归：`tests/e2e/test_api_release.py`、`tests/unit/reporting/test_workflow.py`、`tests/integration/api/test_artifacts.py`、`tests/integration/api/test_runs.py`、`tests/unit/execution/test_controller.py`、`tests/unit/storage/test_runs.py`、`tests/unit/test_check_script.py`（远端 Windows UTF-8 读取修复）
 
 验收发现原报告节点尚未接入生成器、manifest 不可下载，以及报告发布前恢复假成功和 Windows 索引读写竞争；上述修复仍属任务 15 已批准的发布验收范围，不增加分析类型。README/GIF 如实标记当前手工审批尚未完成。
 
@@ -1637,7 +1637,7 @@ git status -sb
 - [x] **步骤 5：Commit**
 
 ```powershell
-git add README.md docs/getting-started.md docs/architecture.md docs/demo.md docs/assets/demo.gif SECURITY.md LICENSE .gitignore src/bioagent/reporting/workflow.py src/bioagent/workflow/graph.py src/bioagent/api/dependencies.py src/bioagent/api/routes.py src/bioagent/execution/controller.py src/bioagent/storage/runs.py tests/e2e/test_api_release.py tests/unit/reporting/test_workflow.py tests/integration/api/test_artifacts.py tests/integration/api/test_runs.py tests/unit/execution/test_controller.py tests/unit/storage/test_runs.py docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
+git add README.md docs/getting-started.md docs/architecture.md docs/demo.md docs/assets/demo.gif SECURITY.md LICENSE .gitignore src/bioagent/reporting/workflow.py src/bioagent/workflow/graph.py src/bioagent/api/dependencies.py src/bioagent/api/routes.py src/bioagent/execution/controller.py src/bioagent/storage/runs.py tests/e2e/test_api_release.py tests/unit/reporting/test_workflow.py tests/integration/api/test_artifacts.py tests/integration/api/test_runs.py tests/unit/execution/test_controller.py tests/unit/storage/test_runs.py tests/unit/test_check_script.py docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
 git diff --cached --check
 git commit -m "fix(任务15): 接通报告发布并补齐发布文档"
 ```
@@ -1651,7 +1651,9 @@ git push -u origin agent/bio-agent-mvp
 gh pr create --draft --base main --head agent/bio-agent-mvp --title "feat: 完成 Bio-Agent bulk RNA-seq MVP" --fill
 ```
 
-预期：GitHub 创建 Draft PR；CI 全部通过后再标记 Ready for review，不直接合并失败的检查。
+预期：GitHub 创建 Draft PR；CI 全部通过且手工验收完成后再考虑 Ready for review，不直接合并失败的检查。
+
+已创建 [Draft PR #1](https://github.com/zzj1174949411/bio-agent/pull/1)。首次远端 Windows CI 暴露测试默认编码问题，已修复并等待新一轮核验；步骤6在全部CI通过前保持未勾选。
 
 ## 3. 规格覆盖矩阵
 
