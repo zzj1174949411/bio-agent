@@ -359,6 +359,46 @@ class WorkbenchStore:
         with self._lock:
             return self._get(self._db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
 
+    def set_run_id(self, turn_id: UUID | str, run_id: UUID) -> Turn:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            data = {**turn.model_dump(), "run_id": run_id, "updated_at": datetime.now(UTC)}
+            changed = Turn.model_validate(data)
+            db.execute(
+                "UPDATE turns SET record=? WHERE id=?",
+                (changed.model_dump_json(), str(changed.id)),
+            )
+            return changed
+
+    def find_run_turn(self, run_id: UUID | str) -> Turn | None:
+        with self._lock:
+            rows = self._db.execute("SELECT record FROM turns").fetchall()
+        for row in rows:
+            turn = Turn.model_validate_json(row[0])
+            if turn.run_id == UUID(_id(run_id)):
+                return turn
+        return None
+
+    def finish_run_turn(
+        self, run_id: UUID | str, *, success: bool, error_code: str | None = None
+    ) -> Turn | None:
+        with self._transaction() as db:
+            rows = db.execute("SELECT record FROM turns").fetchall()
+            for row in rows:
+                turn = Turn.model_validate_json(row[0])
+                if turn.run_id != UUID(_id(run_id)):
+                    continue
+                if turn.status not in {TurnStatus.WAITING_USER, TurnStatus.RUNNING}:
+                    return turn
+                return self._change_turn(
+                    db,
+                    turn,
+                    TurnStatus.COMPLETED if success else TurnStatus.FAILED,
+                    error_code=None if success else error_code,
+                    pending_input=None,
+                )
+        return None
+
     def update_turn(self, turn_id: UUID | str, status: TurnStatus) -> Turn:
         """Persist a lifecycle change and its terminal event atomically; never revive terminals."""
         status = TurnStatus(status)

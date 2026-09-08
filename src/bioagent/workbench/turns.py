@@ -5,7 +5,7 @@ from collections import deque
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import Any, TypedDict
 from uuid import UUID
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -16,6 +16,7 @@ from langchain_openai import ChatOpenAI
 from bioagent.models.adapters import deepseek_body, error_code
 from bioagent.models.profiles import ModelError
 from bioagent.models.store import ModelProfileStore
+from bioagent.workbench.actions import AnswerAction, ClarifyAction, PlanAnalysisAction, parse_action
 from bioagent.workbench.models import Message, Turn, TurnModelSnapshot, TurnStatus, WorkbenchError
 from bioagent.workbench.store import WorkbenchStore
 
@@ -30,9 +31,9 @@ class Clarification:
 @dataclass(frozen=True)
 class PreparedChat:
     snapshot: TurnModelSnapshot
-    stream: Callable[[tuple[Message, ...]], AsyncGenerator[str | Clarification, None]] = field(
-        repr=False
-    )
+    stream: Callable[
+        [tuple[Message, ...]], AsyncGenerator[str | Clarification | dict[str, object], None]
+    ] = field(repr=False)
 
 
 ChatFactory = Callable[[UUID, TurnModelSnapshot | None], PreparedChat]
@@ -72,7 +73,7 @@ class ConfiguredChatFactory:
 
         async def stream(
             messages: tuple[Message, ...],
-        ) -> AsyncGenerator[str | Clarification, None]:
+        ) -> AsyncGenerator[str | Clarification | dict[str, object], None]:
             # Keep role boundaries; this stage has no analysis/action or approval handler.
             from langchain_core.messages import AIMessage, BaseMessage
 
@@ -113,7 +114,14 @@ class _Job:
 
 
 class TurnService:
-    def __init__(self, store: WorkbenchStore, prepare: ChatFactory, *, workers: int = 2) -> None:
+    def __init__(
+        self,
+        store: WorkbenchStore,
+        prepare: ChatFactory,
+        *,
+        workers: int = 2,
+        analysis: object | None = None,
+    ) -> None:
         if not 1 <= workers <= 8:
             raise ValueError("invalid chat worker count")
         self.store = store
@@ -125,6 +133,10 @@ class TurnService:
         self._workers: list[asyncio.Task[None]] = []
         self._running: dict[UUID, asyncio.Task[None]] = {}
         self._closed = False
+        self._analysis = analysis
+
+    def bind_analysis(self, analysis: object) -> None:
+        self._analysis = analysis
 
     async def start(self) -> None:
         if self._workers:
@@ -252,9 +264,24 @@ class TurnService:
                 asyncio.timeout(120),
                 aclosing(job.model.stream(tuple(reversed(messages)))) as outputs,
             ):
+                action_count = 0
                 async for output in outputs:
                     if self._closed:
                         return
+                    if isinstance(output, dict):
+                        action_count += 1
+                        if action_count > 8:
+                            raise WorkbenchError("TURN_BUDGET_EXCEEDED")
+                        action = parse_action(output)
+                        if isinstance(action, AnswerAction):
+                            output = action.text
+                        elif isinstance(action, ClarifyAction):
+                            output = Clarification(action.question)
+                        elif isinstance(action, PlanAnalysisAction):
+                            if self._analysis is None:
+                                raise WorkbenchError("ANALYSIS_UNAVAILABLE")
+                            await self._run_plan_action(turn, action)
+                            return
                     if isinstance(output, Clarification):
                         self.store.require_input(turn.id, output.question)
                         return
@@ -268,9 +295,36 @@ class TurnService:
             raise
         except Exception as error:
             if not self._closed:
-                code = (
-                    "MODEL_OUTPUT_INVALID"
-                    if isinstance(error, WorkbenchError)
-                    else error_code(error)
-                )
+                code = error.code if isinstance(error, WorkbenchError) else error_code(error)
                 self.store.fail_turn(job.turn_id, code)
+
+    async def _run_plan_action(self, turn: Turn, action: PlanAnalysisAction) -> None:
+        dataset_ids = {
+            dataset_id
+            for message in self.store.list_messages(turn.conversation_id, limit=20).items
+            for dataset_id in message.dataset_ids
+        }
+        if action.dataset_id not in dataset_ids:
+            raise WorkbenchError("DATASET_NOT_SELECTED")
+        run_id = await asyncio.to_thread(
+            self._analysis_service().create_run,
+            dataset_id=str(action.dataset_id),
+            goal=action.goal,
+            agent_context={
+                "conversation_id": str(turn.conversation_id),
+                "turn_id": str(turn.id),
+                "model_snapshot": turn.model_snapshot.model_dump(mode="json")
+                if turn.model_snapshot
+                else None,
+                "skill_names": [],
+                "skill_hashes": [],
+                "source_id": None,
+            },
+        )
+        self.store.set_run_id(turn.id, UUID(run_id))
+        self.store.require_input(turn.id, "请在原分析审批卡中批准、修改或拒绝该计划。")
+
+    def _analysis_service(self) -> Any:
+        if self._analysis is None:
+            raise WorkbenchError("ANALYSIS_UNAVAILABLE")
+        return self._analysis

@@ -189,7 +189,7 @@ git commit -m "feat(任务18): 接通后台对话事件与重连恢复"
 **创建：** `src/bioagent/services/__init__.py`、`analysis.py`、`src/bioagent/workbench/actions.py`；`tests/unit/workbench/test_actions.py`、`tests/integration/api/test_workbench_analysis.py`。
 **修改：** `api/{routes,dependencies}.py`、`workbench/{turns,models,store}.py`、`artifacts/manifest.py`、`execution/controller.py`、`storage/runs.py`（以上路径均位于 `src/bioagent/`）。
 
-- [ ] 先写动作白名单失败测试；同文件再覆盖合法 answer、clarify 和 plan_analysis 的 schema、未知字段与伪造审批拒绝。
+- [x] 先写动作白名单失败测试；同文件再覆盖合法 answer、clarify 和 plan_analysis 的 schema、未知字段与伪造审批拒绝。
 
 ```python
 import pytest
@@ -202,10 +202,10 @@ def test_model_cannot_approve_analysis():
         parse_action({"kind": "approve", "run_id": "any", "approved": True})
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/unit/workbench/test_actions.py tests/integration/api/test_workbench_analysis.py -v -p no:cacheprovider`，预期新动作/工作台分析绑定失败。
-- [ ] 定义 `AnswerAction(kind="answer",text)`、`ClarifyAction(kind="clarify",question)`、`PlanAnalysisAction(kind="plan_analysis",dataset_id:UUID,goal)`，均 extra forbid，通过 Pydantic discriminator 验证，不解析模型代码。路由表固定三个 handler，最多 8 次动作/120 秒主动时间；上下文限最近 20 条/64 KiB，按完整消息边界截断并发通知。
-- [ ] 从现有 routes 原样提取 AnalysisService 的 create/read/approve/cancel 业务，保持 per-run 锁、JobRunner 与异常语义；HTTP 路由和动作均直接调用该服务。工作台输入的 dataset 必须已归属于本会话的用户选择，不接受模型猜出的其他 dataset。生成计划后 WAITING_USER；审批仍由旧端点处理，成功/拒绝/取消通过服务通知 turn。未审批不得创建统计 attempt。
-- [ ] 新增可选 AgentContext 并在 run 初始保存阶段绑定，后续 Controller 复制到 manifest；旧 manifest 缺字段合法。避免先发布 run 再补 context 的崩溃窗口。按既有 manifest 模式重验复制/写入，验证 skill_names 与 skill_hashes 等长、hash 为 64 位十六进制；此阶段二者均为空。快照字段只含非密钥值：
+- [x] 运行 `uv run --offline pytest tests/unit/workbench/test_actions.py tests/integration/api/test_workbench_analysis.py -v -p no:cacheprovider`，预期新动作/工作台分析绑定失败。
+- [x] 定义 `AnswerAction(kind="answer",text)`、`ClarifyAction(kind="clarify",question)`、`PlanAnalysisAction(kind="plan_analysis",dataset_id:UUID,goal)`，均 extra forbid，通过 Pydantic discriminator 验证，不解析模型代码。路由表固定三个 handler，最多 8 次动作/120 秒主动时间；上下文限最近 20 条/64 KiB，按完整消息边界截断并发通知。
+- [x] 从现有 routes 原样提取 AnalysisService 的 create/read/approve/cancel 业务，保持 per-run 锁、JobRunner 与异常语义；HTTP 路由和动作均直接调用该服务。工作台输入的 dataset 必须已归属于本会话的用户选择，不接受模型猜出的其他 dataset。生成计划后 WAITING_USER；审批仍由旧端点处理，成功/拒绝/取消通过服务通知 turn。未审批不得创建统计 attempt。
+- [x] 新增可选 AgentContext 并在 run 初始保存阶段绑定，后续 Controller 复制到 manifest；旧 manifest 缺字段合法。避免先发布 run 再补 context 的崩溃窗口。按既有 manifest 模式重验复制/写入，验证 skill_names 与 skill_hashes 等长、hash 为 64 位十六进制；此阶段二者均为空。快照字段只含非密钥值：
 
 ```python
 from uuid import UUID
@@ -223,7 +223,7 @@ class AgentContext(BaseModel):
     source_id: UUID | None = None
 ```
 
-- [ ] 集成测试注入确定性动作模型，覆盖上传→对话计划→零 attempt→明确批准→原 worker→QC/报告；修订后旧审批失败、切换模型不改旧计划、R 失败不显示完成、取消、重启及无 context 旧 run。新测试与 `uv run --offline pytest tests/integration/api tests/unit/workflow tests/unit/execution tests/unit/artifacts -q -p no:cacheprovider` 全通过，执行公共门禁。
+- [x] 集成测试注入确定性动作模型，覆盖上传→对话计划→零 attempt→明确批准→原 worker→QC/报告；修订后旧审批失败、切换模型不改旧计划、R 失败不显示完成、取消、重启及无 context 旧 run。新测试与 `uv run --offline pytest tests/integration/api tests/unit/workflow tests/unit/execution tests/unit/artifacts -q -p no:cacheprovider` 全通过，执行公共门禁。
 
 ```powershell
 git add src/bioagent/services src/bioagent/workbench src/bioagent/api/routes.py src/bioagent/api/dependencies.py src/bioagent/artifacts/manifest.py src/bioagent/execution/controller.py src/bioagent/storage/runs.py tests/unit/workbench/test_actions.py tests/integration/api/test_workbench_analysis.py docs/superpowers/plans/2026-09-08-workbench.md docs/progress/current-state.md

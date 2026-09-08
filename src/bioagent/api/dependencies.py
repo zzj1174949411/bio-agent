@@ -29,6 +29,7 @@ from bioagent.models.adapters import ModelAdapter
 from bioagent.models.secrets import SecretStore, SystemSecretStore
 from bioagent.models.store import ModelProfileStore
 from bioagent.reporting.workflow import ArtifactReporter
+from bioagent.services.analysis import AnalysisService
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
@@ -97,6 +98,7 @@ class DependencyContainer:
     model_adapter: ModelAdapter
     workbench: WorkbenchStore
     turn_service: TurnService
+    analysis_service: AnalysisService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
     run_locks: dict[str, RLock] = field(default_factory=dict)
@@ -259,6 +261,9 @@ def build_dependencies(
         workbench=workbench,
         turn_service=turn_service,
     )
+    analysis_service = AnalysisService(container)
+    container.analysis_service = analysis_service
+    turn_service.bind_analysis(analysis_service)
     stack.callback(container.shutdown)
     return container
 
