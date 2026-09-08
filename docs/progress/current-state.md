@@ -6,7 +6,7 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 15 本地流程及 DESeq2 收缩列契约修复已验证；用户于 2026-09-08 确认下一阶段采用本地 Web 工作台、多模型配置、GEO GSE counts/样本信息、Skills/MCP。已编写三份规格与任务 16–33 计划，尚未实现新功能；下一编号任务为 16。旧远端发布与剩余手工演示状态独立保留。
+**当前阶段：** Task 16 已完成独立工作台项目、对话、消息、turn 与事件事务存储，定向测试、既有 Python 回归与提交门禁通过。下一编号任务为 17（多模型配置、凭据和探针），本次停在任务 16 检查点。Task 15 的旧远端发布与剩余手工演示状态独立保留。
 
 ## 恢复工作时先做什么
 
@@ -14,7 +14,7 @@
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
 4. 阅读下文“下一阶段设计与计划”，再读取 2026-09-08 工作台设计/计划；保留 Task 15 的历史发布记录。
-5. 只领取任务 16，不把 GEO 或 MCP 提前混入。自动模型测试使用 Mock；真实调用仅在用户联调任务范围内进行。旧 PR 保持 Draft，文档确认不代表远端 CI 已通过。
+5. 只领取任务 17，不把 GEO 或 MCP 提前混入。自动模型测试使用 Mock，不调用真实模型 API。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。
 
 ## 已完成
 
@@ -298,9 +298,24 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 手工审批仍是实际边界：代理执行手工演示需要明确授权，Mock 自动测试不是对真实用户审批的替代。真实模型能力与 Mock 策略 eval 也必须分开陈述。用户已将真实模型联调移至后续；当前本地流程包含上传校验、结构化计划、审批门、DESeq2、QC/图表/HTML、manifest 下载及恢复。远端 CI 和剩余手工演示状态独立保留，不影响这一范围决定。
 
+## Task 16 项目、对话和事务存储
+
+- 工作目录为 `.worktrees/bio-agent-mvp`，分支 `agent/bio-agent-mvp`，起点 `b4724e1`；开始时工作区干净，分支领先 origin 7 个提交。
+- 新增冻结且拒绝未知字段的 Project、Conversation、Message、Turn、Event；记录带 `updated_at`，消息保留 `turn_id`、dataset UUID 与 `partial`。`TurnModelSnapshot` 仅是任务 16 持久化所需的非凭据字段契约；任务 17 应复用或整合该契约，尚无 profile 管理、凭据或模型客户端实现。
+- `Settings.workbench_db` 默认为 `data/workbench.sqlite`（位于现有忽略目录），与 checkpoint、run 索引和 manifest 独立。版本 0 向前迁移到 1；拒绝较新版本、未标版本的非空库、缺失关键表/索引及损坏外键，迁移失败整笔回滚，不重建旧数据库。
+- `BEGIN IMMEDIATE` 同事务先检查 request 重复及 payload hash，再检查 active turn，最后写 turn、用户消息及事件；唯一索引同时保证请求幂等、单 conversation 非终态 turn 和事件序号。不同 payload 返回 `REQUEST_ID_CONFLICT`，不同请求竞争返回 `TURN_BUSY`，`WAITING_USER` 继续占用对话。
+- 项目/对话支持创建、重命名和归档，不提供删除证据；消息与事件同事务保存。列表按更新时间/UUID 降序，默认 50、上限 100，游标绑定资源范围；事件按 conversation 内 seq 升序重放。新事件更新项目/对话活动时间。
+- 初始红灯：定向 pytest 因 `ModuleNotFoundError: No module named 'bioagent.workbench'` 收集失败。实现后首轮发现泛型 Page 的运行时类型绑定问题，修正后 11 passed。补充回归先复现活动排序未更新和缺失唯一索引未拒绝（2 failed/13 passed），修复后 15 passed。
+- 定向验收：`uv run --offline pytest tests/unit/workbench/test_workbench_store.py -v -p no:cacheprovider --basetemp=runs/task16-final` 为 **15 passed**。包含 6 连接同请求/异请求竞争、单实例跨线程、写事件故障注入回滚、20 次并发事件写入、分页同时间戳、外键所属、旧库重开、迁移原子性及 UTF-8 消息 16 KiB 边界。
+- `uv run --offline ruff check .` 通过；`uv run --offline mypy src` 通过（41 个源文件）。开始时既有 storage/domain 基线为 18 passed/1 skipped，唯一跳过为本机 Windows symlink 权限。
+- 既有 Python 回归：`uv run --offline pytest tests/unit tests/integration tests/evals -k 'not test_real_deseq2_runner_preserves_ad_vs_control_direction' -q -p no:cacheprovider --basetemp=runs/task16-regression` 为 **369 passed、1 skipped、1 deselected**（74.22 秒）。跳过项为原有 Windows symlink 权限；排除项是本次未改动的真实 R 集成，未重跑真实 R/testthat/e2e，不把本轮回归表述为完整统计验收。
+- 公共门禁：全仓 Ruff、mypy 41 源文件、`uv run --offline pre-commit run --all-files` 的 8 项 hooks、`git diff --check` 与 `git diff --cached --check` 均通过。缓存使用 `$env:TEMP/bio-agent-uv-cache` 和 `bio-agent-pre-commit-task15`；pytest 临时文件位于被忽略的 `runs/task16-*`。Git 索引写入与旧 hook 缓存读取遇到沙盒权限后，使用获准提权完成，未关闭 hooks。
+- 提交范围仅 7 个任务文件（3 个新包文件、1 个测试文件、config、计划与进度）；本地提交信息为 `feat(任务16): 建立工作台项目对话与事务事件存储`。提交后检查工作区状态；下一会话以 Git 实际状态为准。
+- 范围：仅任务 16；未接 API/SSE、队列、模型配置、真实模型、GEO、Skills 或 MCP。未更改 R/统计实现，未推送、合并或修改 Draft PR；任务 18 的整体复盘尚未到达。
+
 ## 下一任务
 
-任务 16：项目、对话和事务存储，按 [工作台计划](../superpowers/plans/2026-09-08-workbench.md) 先写失败测试，再实现独立 workbench.sqlite 和幂等/并发约束。本次规格与计划的准备不标记任何新实现任务完成。每次一个编号任务；任务 18 后整体复盘。
+任务 17：多模型配置、凭据和探针，按 [工作台计划](../superpowers/plans/2026-09-08-workbench.md) 先写失败测试；依赖任务 16 的独立事务库。只在下一次领取时实施，真实模型测试仍使用 Mock。每次一个编号任务；任务 18 后整体复盘。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -310,24 +325,24 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 | 子项目 | 规格 | 计划 | 状态 |
 | --- | --- | --- | --- |
-| A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 文档已编写，未实现 |
+| A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16 已实现，17–21 待实施 |
 | B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 文档已编写，依赖 21 |
 | C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 文档已编写，依赖 27 |
 
 设计采用 React/TypeScript + FastAPI 同源工作台、REST/SSE 事件、独立对话存储和 turn 队列；API Key 使用系统凭据存储/环境引用，切换模型只影响新轮次。GEO 下载与样本确认保持科学校验及来源 hash；Skill/MCP 不具有替代分析审批的权限。
 
-本次仅新增规格/计划并更新进度；基线统计修复为 `0b14036`，其 Python 359 passed/1 skipped、R 37 passed 是此前实际验证结果，不是本次新功能验收。文档检查结果在本节记录，产品测试待对应编号任务实现后执行。
+规格准备会话仅新增规格/计划并更新进度；基线统计修复为 `0b14036`，其 Python 359 passed/1 skipped、R 37 passed 是此前实际验证结果，不是新功能验收。该会话的文档检查结果在本节记录；任务 16 的实现与测试结果见上文独立记录。
 
 文档验收：六份文档的 15 个相对链接全部存在，编号任务恰为 16–33；24 段 Python 示例通过 AST 语法解析，24 段 PowerShell 示例通过原生 Parser 检查，无占位符扫描命中。规格覆盖与字段自检修正了 ArtifactRecord.relative_path、Skill 引用组合 hash 和 GEO 下载/映射顺序。八项 pre-commit hooks 通过，暂存 diff 检查通过。仅做文档语法/一致性检查，未执行计划中的未来代码示例，也未重跑未改动的统计实现。
 
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 16。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 17。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-workbench-design.md 和 2026-09-08-workbench.md。
 用户已确认本地 Web、多模型、GEO GSE、Skills/MCP 的分阶段方向，
-本次只实现任务 16 的项目/对话/事件事务存储，先失败测试，再实现和验收。
-自动模型测试用 Mock，不要求 Key；暂不实现任务 17、GEO 或 MCP。
+本次只实现任务 17 的多模型配置、凭据和探针，先失败测试，再实现和验收。
+自动模型测试用 Mock，不要求 Key；暂不实现任务 18、GEO 或 MCP。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

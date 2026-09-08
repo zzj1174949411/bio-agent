@@ -44,7 +44,7 @@ git diff --cached --check
 **创建：** `src/bioagent/workbench/__init__.py`、`models.py`、`store.py`；`tests/unit/workbench/test_workbench_store.py`。
 **修改：** `src/bioagent/config.py`（独立 workbench DB 路径）。
 
-- [ ] 写存储失败测试，使用临时 SQLite，不接模型。公共接口 `WorkbenchStore(path)`、`create_project(title)`、`create_conversation(project_id,title)`、`begin_turn(conversation_id,client_request_id,text,model_snapshot)`、`append_event(conversation_id,turn_id,kind,payload)`、`list_events(conversation_id,after,limit)`、`close()`。
+- [x] 写存储失败测试，使用临时 SQLite，不接模型。公共接口 `WorkbenchStore(path)`、`create_project(title)`、`create_conversation(project_id,title)`、`begin_turn(conversation_id,client_request_id,text,model_snapshot)`、`append_event(conversation_id,turn_id,kind,payload)`、`list_events(conversation_id,after,limit)`、`close()`。
 
 ```python
 from uuid import uuid4
@@ -66,9 +66,9 @@ def test_request_is_idempotent_after_reopen(tmp_path):
     reopened.close()
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/unit/workbench/test_workbench_store.py -v -p no:cacheprovider`，预期因新模块缺失而失败；保存红灯原因。
-- [ ] 创建冻结 Pydantic 记录，字段按规格 §4；增加 `updated_at` 支持列表游标，Message 增加 `turn_id` 和 `partial`，支持重启后的部分消息。用独立数据库版本表做向前迁移，未知较新版本拒绝启动。项目/对话创建、重命名和归档，UUID 所属关系与外键检查都在存储边界完成。
-- [ ] 在一次 `BEGIN IMMEDIATE` 事务内按以下顺序处理幂等和在途约束；相同 request ID 但 payload 不同返回 `REQUEST_ID_CONFLICT`。消息与对应事件同事务保存；事件序号采用每个 conversation 的事务计数器。
+- [x] 运行 `uv run --offline pytest tests/unit/workbench/test_workbench_store.py -v -p no:cacheprovider`，预期因新模块缺失而失败；保存红灯原因。
+- [x] 创建冻结 Pydantic 记录，字段按规格 §4；增加 `updated_at` 支持列表游标，Message 增加 `turn_id` 和 `partial`，支持重启后的部分消息。用独立数据库版本表做向前迁移，未知较新版本拒绝启动。项目/对话创建、重命名和归档，UUID 所属关系与外键检查都在存储边界完成。
+- [x] 在一次 `BEGIN IMMEDIATE` 事务内按以下顺序处理幂等和在途约束；相同 request ID 但 payload 不同返回 `REQUEST_ID_CONFLICT`。消息与对应事件同事务保存；事件序号采用每个 conversation 的事务计数器。
 
 ```sql
 CREATE UNIQUE INDEX turn_request_once
@@ -82,8 +82,8 @@ ON events(conversation_id, seq);
 
 先查重复 request，再检查 active turn，再写新 turn/用户消息；不能用先查后写的两个事务。终态只包含 COMPLETED、FAILED、CANCELLED；WAITING_USER 仍占用该 conversation。
 
-- [ ] 扩展测试覆盖并发重复请求只有一个 turn、不同 request 竞争返回 TURN_BUSY、不同对话互不阻塞、回滚无孤立消息、事件游标不重漏、归档不删证据、分页默认 50/最大 100、损坏外键拒绝、旧数据库重新打开。再次运行上述命令，预期全通过。
-- [ ] 执行公共门禁、更新进度并提交：
+- [x] 扩展测试覆盖并发重复请求只有一个 turn、不同 request 竞争返回 TURN_BUSY、不同对话互不阻塞、回滚无孤立消息、事件游标不重漏、归档不删证据、分页默认 50/最大 100、损坏外键拒绝、旧数据库重新打开。再次运行上述命令，预期全通过。
+- [x] 执行公共门禁、更新进度并提交：
 
 ```powershell
 git add src/bioagent/workbench src/bioagent/config.py tests/unit/workbench/test_workbench_store.py docs/superpowers/plans/2026-09-08-workbench.md docs/progress/current-state.md

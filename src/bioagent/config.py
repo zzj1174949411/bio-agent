@@ -20,4 +20,5 @@ class Settings(BaseSettings):
     runs_dir: Path = Path("runs")
     data_dir: Path = Path("data")
     checkpoint_db: Path = Path("checkpoints.sqlite")
+    workbench_db: Path = Path("data/workbench.sqlite")
     rscript: str = "Rscript"
