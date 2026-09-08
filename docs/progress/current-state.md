@@ -383,12 +383,29 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 任务 16–20 整体复盘
 
 - 工作台后端、原分析审批、React 客户端和模型凭据边界保持分层；前端只通过 REST/SSE 访问后端，不导入 Python、R Runner 或模型客户端。
-- 事件 reducer 按 seq 去重，断线通过 after 游标恢复；Composer 的 IME/Shift 行为、数据集/模型选择、澄清 revision、模型凭据清空、安全 Markdown、报告 sandbox、结果下载和响应式断点均有自动测试证据。真实浏览器刷新、窄屏实际渲染和完整 R 演示留给任务 21。
-- 当前完成本地单后端进程、Mock 模型、前端构建和 Python 回归验收；任务 21 未开始，GEO/MCP 未接入。
+- 事件 reducer 按 seq 去重，断线通过 after 游标恢复；Composer 的 IME/Shift 行为、数据集/模型选择、澄清 revision、模型凭据清空、安全 Markdown、报告 sandbox、结果下载和响应式断点均有自动测试证据。任务 21 又以 Playwright 验证了刷新、SSE 连接、模型切换、窄屏和键盘交互。
+- 当前完成本地单后端进程、Mock 模型、前端构建、真实 R 合成工作流和 Python 回归验收；GEO/MCP 未接入。
+
+## Task 21 启动、浏览器验收和门禁
+
+- 会话开始基线为任务 20 提交 `3f6a77f`，worktree 干净，分支为 `agent/bio-agent-mvp`。遵循 TDD：静态/API 与启动脚本定向测试先因缺少静态挂载、dist 检查和启动入口而 **3 failed**；真实 R 工作台验收先以占位失败 **2 failed**，再替换为实际流程。
+- FastAPI 先注册 API，再挂载 `frontend/dist`。SPA 前端路由回退到 `index.html`，未知 `/api/...` 保留结构化 JSON 404；HTML 与普通静态文件 `no-store`，带哈希的静态资源使用 immutable 缓存；缺少 dist 返回含 `npm run build` 的 503 提示。
+- `scripts/start-workbench.ps1` 检查 Node 22.12+、uv、Rscript、dist 和监听端口，支持可选构建，使用前台 uvicorn，不终止其他进程。`scripts/check.ps1` 增加 npm ci、Vitest、typecheck、build 和 Playwright，并为 Python/R pytest 使用独立 basetemp 防止 Windows 临时目录冲突。
+- Playwright 使用固定 API Mock 和独立 Vite global setup，不加载真实 provider；浏览器测试覆盖项目/对话入口、Composer Enter/Shift+Enter、模型切换、刷新、SSE 连接、窄屏。真实 Python e2e 使用合成 counts/metadata 和真实 DESeq2，验证批准前零 attempt、批准后完成、QC/报告及每个 artifact 的 SHA-256 下载，`lfc_shrink` 开/关均通过。
+- 文档补充首次安装、生产构建、单命令启动、开发双终端、模型/Key 边界、日志定位和 R 前置条件；CI 新增 Node 22 前端 job，原 Python/R job 保持。Playwright 生成目录已加入 `.gitignore` 并清理。
+- 定向验证：`npm ci` 完成；`npm run test -- --run` 为 **10 files / 14 passed**；typecheck、build 通过；`npm run e2e` 为 **1 passed**；静态/启动定向测试 **23 passed**；check 脚本单元测试 **20 passed**；真实工作台 e2e 参数化 shrink **2 passed**。完整真实 R 组合为 **7 passed**（含既有真实 runner、发布、bulk、recovery 与本工作台）。
+- 统一 `powershell -ExecutionPolicy Bypass -File scripts/check.ps1` 全部通过：前端安装/测试/类型检查/构建/浏览器、R testthat **37 passed**、Python 公共回归 **457 passed、1 skipped、1 deselected**、真实 R/e2e **7 passed**，仅保留 pytest 缓存目录的 Windows 权限 warning。未执行远端 CI、未调用真实模型或读取真实 Key。
+- 用户要求保留 `renv/activate.R` 的自动空白变更；该文件未暂存、未提交，其他任务 21 文件已明确暂存。任务 21 不接 GEO、Skills 或 MCP，不 push、不合并。
+
+## Task 19–21 整体复盘
+
+- A 工作台范围已闭环：任务 19 将结构化动作接入原分析服务和人工审批，任务 20 提供 React/模型配置界面，任务 21 提供同源静态托管、前台启动、浏览器验收和 CI/check 门禁。聊天仍通过 REST/SSE 访问后端，统计执行仍由原审批与 R worker 负责。
+- 科研证据边界保持不变：模型不能伪造批准，审批前 attempt 为零；真实合成 R 运行证明批准后 QC、报告和 artifact hash 可复核。凭据仍在系统存储/环境引用边界，测试没有真实模型或 Key。
+- 真实浏览器与真实 R 合成证据现已具备；远端 CI、provider 联调、GEO GSE、Skills/MCP 和多 Agent 编排仍属于后续阶段。
 
 ## 下一任务
 
-任务 21：启动、浏览器验收和门禁，依赖已完成的任务 20。按 [工作台计划](../superpowers/plans/2026-09-08-workbench.md) 先写静态/API 路由分离测试和真实 R 合成验收，再实现启动脚本、静态资源挂载和 Playwright 门禁。仅在下一次领取时实施，自动模型测试仍使用 Mock。16–20 整体复盘已完成。
+任务 22：GEO GSE 数据接入，依赖任务 21 已完成的 A 工作台检查点。按 [GEO 计划](../superpowers/plans/2026-09-08-geo.md) 领取单个编号任务；本次不提前实现 Skills/MCP。19–21 整体复盘已完成。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -398,7 +415,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 | 子项目 | 规格 | 计划 | 状态 |
 | --- | --- | --- | --- |
-| A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16–20 已实现，21 待实施 |
+| A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16–21 已实现 |
 | B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 文档已编写，依赖 21 |
 | C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 文档已编写，依赖 27 |
 
@@ -411,12 +428,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 21。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 22。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
-随后读取 2026-09-08-workbench-design.md 和 2026-09-08-workbench.md。
-用户已确认本地 Web、多模型、GEO GSE、Skills/MCP 的分阶段方向，
-本次只实现任务 21 的启动、浏览器验收和门禁，先失败测试，再实现和验收。
-自动模型测试用 Mock，不读取真实 Key；暂不实现 GEO 或 MCP。
-16–20 整体复盘已完成；保持明确人工审批和原统计执行边界。
+随后读取 2026-09-08-geo-design.md 和 2026-09-08-geo.md。
+任务 21 已完成本地 Web、模型配置、启动、浏览器和 A 模块门禁；
+本次只实现任务 22 的 GEO 前置任务，先失败测试，再实现和验收。
+自动模型测试用 Mock，不读取真实 Key；暂不实现 Skills 或 MCP。
+19–21 整体复盘已完成；保持明确人工审批和原统计执行边界。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

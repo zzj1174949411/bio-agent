@@ -18,3 +18,5 @@ renv/library/
 docs/assets/raw/
 frontend/node_modules/
 frontend/dist/
+frontend/test-results/
+frontend/playwright-report/

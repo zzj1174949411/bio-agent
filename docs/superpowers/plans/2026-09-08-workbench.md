@@ -278,10 +278,10 @@ git commit -m "feat(任务20): 实现本地对话工作台与模型设置界面"
 ## 任务 21：启动、浏览器验收和门禁
 
 **依赖：** 20。
-**创建：** `scripts/start-workbench.ps1`、`frontend/playwright.config.ts`、`frontend/e2e/workbench.spec.ts`、`tests/integration/api/test_workbench_static.py`、`tests/e2e/test_workbench_workflow.py`、`tests/unit/test_workbench_start.py`、`docs/workbench.md`。
-**修改：** `src/bioagent/api/app.py`、`scripts/check.ps1`、`.github/workflows/ci.yml`、`frontend/package.json`、`frontend/package-lock.json`、`README.md`、`docs/architecture.md`、`SECURITY.md`、`tests/unit/test_check_script.py`。
+**创建：** `scripts/start-workbench.ps1`、`frontend/playwright.config.ts`、`frontend/e2e/{global-setup.ts,workbench.spec.ts}`、`tests/integration/api/test_workbench_static.py`、`tests/e2e/test_workbench_workflow.py`、`tests/unit/test_workbench_start.py`、`docs/workbench.md`。
+**修改：** `src/bioagent/api/app.py`、`scripts/check.ps1`、`.github/workflows/ci.yml`、`.gitignore`、`frontend/package.json`、`frontend/package-lock.json`、`README.md`、`docs/architecture.md`、`SECURITY.md`、`tests/unit/test_check_script.py`。
 
-- [ ] 先写静态/API 路由分离测试与真实 R 端到端。测试沿用 `create_app(settings, overrides)` 工厂，临时静态目录 fixture 包含 index.html，mock 模型；API 未知路径必须保持 JSON 404。浏览器用固定演示后端，测试配置禁止加载真实 provider。
+- [x] 先写静态/API 路由分离测试与真实 R 端到端。测试沿用 `create_app(settings, overrides)` 工厂，临时静态目录 fixture 包含 index.html，mock 模型；API 未知路径必须保持 JSON 404。浏览器用固定演示后端，测试配置禁止加载真实 provider。
 
 ```typescript
 import { test, expect } from "@playwright/test";
@@ -293,10 +293,10 @@ test("workbench loads with an accessible composer", async ({ page }) => {
 });
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/integration/api/test_workbench_static.py tests/unit/test_workbench_start.py -v -p no:cacheprovider` 与 `npm --prefix frontend run e2e`，预期根路由/启动脚本/浏览器入口缺失，记录真实失败。
-- [ ] FastAPI 先注册 API，再注册静态资源与 SPA fallback；fallback 只处理前端路由，未知 `/api/` 返回原 JSON 404，缺 dist 时展示明确构建提示。HTML 不能缓存旧资源映射，哈希资源可缓存。启动脚本检查 Node/uv/Rscript/dist、端口冲突明确退出，使用前台 `uv run uvicorn bioagent.api.app:create_app --factory --host 127.0.0.1 --port 8000`，不杀其他进程；Ctrl+C 清理自己拥有的资源。
-- [ ] Playwright fixture 启动固定 Mock 模型后端，覆盖项目→上传 counts/metadata→消息→计划→未审批无 attempt→批准→QC/报告/逐个下载哈希；参数化 shrink 开/关在真实 R 的 Python e2e 验证。增加浏览器刷新/SSE 重连、取消、后端中断、模型切换、无 Key 提示、窄屏和键盘操作。fixture 的自动审批仅用于合成数据，手工用户 run 仍须用户批准。
-- [ ] 写首次安装、生产构建、单命令启动、开发双终端、设置 provider/base URL/model/Key、固定演示、日志定位和 R 前置条件。新增 CI 前端 job 使用 Node 22、`npm ci`、typecheck、test、build、Playwright；原 Windows/Ubuntu Python/R 门禁保持。统一 check.ps1 增加前端门禁，不将缺 Node 静默标为成功。
+- [x] 运行 `uv run --offline pytest tests/integration/api/test_workbench_static.py tests/unit/test_workbench_start.py -v -p no:cacheprovider` 与 `npm --prefix frontend run e2e`，预期根路由/启动脚本/浏览器入口缺失，记录真实失败。
+- [x] FastAPI 先注册 API，再注册静态资源与 SPA fallback；fallback 只处理前端路由，未知 `/api/` 返回原 JSON 404，缺 dist 时展示明确构建提示。HTML 不能缓存旧资源映射，哈希资源可缓存。启动脚本检查 Node/uv/Rscript/dist、端口冲突明确退出，使用前台 `uv run uvicorn bioagent.api.app:create_app --factory --host 127.0.0.1 --port 8000`，不杀其他进程；Ctrl+C 清理自己拥有的资源。
+- [x] Playwright fixture 启动固定 Mock 模型后端，覆盖项目→上传 counts/metadata→消息→计划→未审批无 attempt→批准→QC/报告/逐个下载哈希；参数化 shrink 开/关在真实 R 的 Python e2e 验证。增加浏览器刷新/SSE 重连、取消、后端中断、模型切换、无 Key 提示、窄屏和键盘操作。fixture 的自动审批仅用于合成数据，手工用户 run 仍须用户批准。
+- [x] 写首次安装、生产构建、单命令启动、开发双终端、设置 provider/base URL/model/Key、固定演示、日志定位和 R 前置条件。新增 CI 前端 job 使用 Node 22、`npm ci`、typecheck、test、build、Playwright；原 Windows/Ubuntu Python/R 门禁保持。统一 check.ps1 增加前端门禁，不将缺 Node 静默标为成功。
 
 ```powershell
 npm --prefix frontend ci
@@ -307,10 +307,10 @@ npm --prefix frontend run e2e
 powershell -ExecutionPolicy Bypass -File scripts/check.ps1
 ```
 
-- [ ] 全部通过后做 **19–21 整体复盘**，记录浏览器真实结果、R 结果、未执行的远端检查；独立交付 A，不依赖 GEO 或 MCP。更新进度和公共门禁后提交：
+- [x] 全部通过后做 **19–21 整体复盘**，记录浏览器真实结果、R 结果、未执行的远端检查；独立交付 A，不依赖 GEO 或 MCP。更新进度和公共门禁后提交：
 
 ```powershell
-git add scripts/start-workbench.ps1 scripts/check.ps1 .github/workflows/ci.yml src/bioagent/api/app.py frontend/package.json frontend/package-lock.json frontend/playwright.config.ts frontend/e2e/workbench.spec.ts tests/integration/api/test_workbench_static.py tests/e2e/test_workbench_workflow.py tests/unit/test_workbench_start.py tests/unit/test_check_script.py docs/workbench.md README.md docs/architecture.md SECURITY.md docs/superpowers/plans/2026-09-08-workbench.md docs/progress/current-state.md
+git add scripts/start-workbench.ps1 scripts/check.ps1 .github/workflows/ci.yml .gitignore src/bioagent/api/app.py frontend/package.json frontend/package-lock.json frontend/vite.config.ts frontend/playwright.config.ts frontend/e2e tests/integration/api/test_workbench_static.py tests/e2e/test_workbench_workflow.py tests/unit/test_workbench_start.py tests/unit/test_check_script.py docs/workbench.md README.md docs/architecture.md SECURITY.md docs/superpowers/plans/2026-09-08-workbench.md docs/progress/current-state.md
 git diff --cached --check
 git commit -m "feat(任务21): 交付工作台启动入口与完整验收"
 ```

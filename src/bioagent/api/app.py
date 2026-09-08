@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import AsyncIterator, Mapping
 from contextlib import ExitStack, asynccontextmanager
+from pathlib import Path
 from secrets import token_urlsafe
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
-from starlette.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from bioagent.api.dependencies import build_dependencies
@@ -69,6 +73,27 @@ class RequestSizeLimitMiddleware:
             }
         )
         await send({"type": "http.response.body", "body": body})
+
+
+class FrontendStaticFiles(StaticFiles):
+    """Serve the built SPA with cache policy that cannot retain an old index."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            response = await super().get_response(path, scope)
+        except StarletteHTTPException as error:
+            if error.status_code != 404 or "." in Path(path).name:
+                raise
+            response = await super().get_response("index.html", scope)
+        if response.status_code == 200:
+            content_type = response.headers.get("content-type", "")
+            if content_type.startswith("text/html"):
+                response.headers["Cache-Control"] = "no-store"
+            elif re.search(r"-[0-9a-f]{6,}\.", path, flags=re.IGNORECASE):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                response.headers["Cache-Control"] = "no-store"
+        return response
 
 
 def create_app(
@@ -164,6 +189,39 @@ def create_app(
     app.include_router(router)
     app.include_router(model_router)
     app.include_router(workbench_router)
+
+    @app.api_route(
+        "/api",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+        include_in_schema=False,
+    )
+    @app.api_route(
+        "/api/{path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+        include_in_schema=False,
+    )
+    async def unknown_api_path() -> JSONResponse:
+        return JSONResponse({"detail": {"code": "NOT_FOUND"}}, status_code=404)
+
+    static_value = dict(overrides or {}).get("static_dir")
+    project_root = Path(__file__).resolve().parents[3]
+    static_dir = (
+        Path(static_value)
+        if isinstance(static_value, (str, Path))
+        else project_root / "frontend" / "dist"
+    )
+    if static_dir.is_dir():
+        app.mount("/", FrontendStaticFiles(directory=static_dir, html=True), name="frontend")
+    else:
+
+        @app.get("/{path:path}", include_in_schema=False)
+        async def missing_frontend(path: str) -> HTMLResponse:
+            return HTMLResponse(
+                "<h1>Frontend build is missing</h1>"
+                "<p>Run <code>npm run build</code> in frontend.</p>",
+                status_code=503,
+            )
+
     return app
 
 
