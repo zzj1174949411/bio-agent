@@ -374,16 +374,16 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - Node 24.15.0 / npm 11.12.1 已确认满足 Node 22.12+ 要求。建立 Vite、React、TypeScript、Vitest、Testing Library 和 jsdom 项目，锁定 `package-lock.json`；`frontend/node_modules` 与 `frontend/dist` 已加入忽略规则。
 - 前端 API 客户端先获取 no-store CSRF bootstrap，再发送 JSON/模型 profile 请求；SSE 使用 `AbortController`、`after` 游标、按 seq 去重和最多 30 秒指数退避。浏览器不保存 API Key，设置表单提交后清空输入。
 - 客户端同时覆盖数据集上传、对话 turn/澄清响应、停止、原分析计划读取与 revision 审批，以及 profile 修改/删除、凭据清除和连接探针；204 响应不会被误解析为 JSON。
-- 实现三栏响应式工作台：项目/对话侧栏、消息时间线与 Composer、资源/QC/报告面板和模型设置。Composer 只在非 Shift、非 IME 组合输入的 Enter 发送；报告 iframe 使用空 sandbox，不执行原始 HTML。
+- 实现三栏响应式工作台：项目/对话侧栏支持创建、重命名和归档；消息时间线与 Composer 支持数据集选择、counts/metadata 上传、每轮模型选择、澄清卡和重复发送禁用；资源面板读取 run/artifact 客户端数据展示状态、QC、图表、sandbox 报告和逐个下载；报告 iframe 使用空 sandbox，不执行原始 HTML。
 - 模型设置保留 provider/model/base URL/profile 保存与凭据写入边界，凭据只通过后端 API 发送；turn 进入等待用户状态后读取可信计划 revision，显示原分析审批卡，并提供停止入口和空状态。
-- TDD 红灯：前端四个测试套件在缺少 events/Composer/ApprovalCard/ModelSettings 实现时按预期收集失败；实现后最终 `npm run test -- --run` 为 **4 files / 5 passed**，`npm run typecheck` 和 `npm run build` 均通过。
+- TDD 红灯：补充缺口测试首次得到 **6 个失败套件、4 个失败断言**，准确捕获项目/对话操作、数据集/模型选择、澄清卡、资源结果、模型 profile 操作和安全 Markdown 缺失；实现后最终 `npm run test -- --run` 为 **10 files / 14 passed**，`npm run typecheck` 和 `npm run build` 均通过。测试覆盖 IME/Shift Enter、重复发送禁用、旧 revision 请求映射、模型切换提示、Key 不进 localStorage/DOM、raw HTML/危险链接过滤、iframe sandbox 和 900/1200 响应式断点常量。
 - 后端公共回归 `uv run --offline pytest tests/unit tests/integration tests/evals -k 'not test_real_deseq2_runner_preserves_ad_vs_control_direction' -q -p task17_isolation -p no:cacheprovider --basetemp=runs/task20-backend --tb=short`：**449 passed、1 skipped、1 deselected**（84.46 秒）。跳过项为原有 Windows symlink 权限，排除项为真实 R 集成。
-- 任务 21 的启动脚本、静态资源挂载、Playwright 和 CI 前端 job 尚未实现；未调用真实模型、读取真实 Key、执行用户数据 R 或 push/合并。
+- 客户端新增 run/artifact/QC 只读方法和项目/对话/profile 全部工作台操作；任务 21 的启动脚本、静态资源挂载、Playwright 和 CI 前端 job 尚未实现。未调用真实模型、读取真实 Key、执行用户数据 R 或 push/合并。
 
 ## 任务 16–20 整体复盘
 
 - 工作台后端、原分析审批、React 客户端和模型凭据边界保持分层；前端只通过 REST/SSE 访问后端，不导入 Python、R Runner 或模型客户端。
-- 事件 reducer 按 seq 去重，断线通过 after 游标恢复；Composer 的 IME/Shift 行为、模型凭据清空和报告 sandbox 有自动测试证据。真实浏览器刷新、窄屏可达性和完整 R 演示留给任务 21。
+- 事件 reducer 按 seq 去重，断线通过 after 游标恢复；Composer 的 IME/Shift 行为、数据集/模型选择、澄清 revision、模型凭据清空、安全 Markdown、报告 sandbox、结果下载和响应式断点均有自动测试证据。真实浏览器刷新、窄屏实际渲染和完整 R 演示留给任务 21。
 - 当前完成本地单后端进程、Mock 模型、前端构建和 Python 回归验收；任务 21 未开始，GEO/MCP 未接入。
 
 ## 下一任务

@@ -234,7 +234,7 @@ git commit -m "feat(任务19): 连接对话动作与可审计分析审批"
 ## 任务 20：React 工作台与模型设置
 
 **依赖：** 19。
-**创建：** `frontend/package.json`、`package-lock.json`、`index.html`、`tsconfig.json`、`vite.config.ts`；`frontend/src/main.tsx`、`App.tsx`、`styles.css`、`api/{client,events,types}.ts`、`features/{chat,projects,analysis,models}/*.tsx`、`components/*.tsx`、`test/setup.ts`；`frontend/src/features/chat/Composer.test.tsx`、`frontend/src/api/events.test.ts`、`frontend/src/features/analysis/ApprovalCard.test.tsx`、`frontend/src/features/models/ModelSettings.test.tsx`。
+**创建：** `frontend/package.json`、`package-lock.json`、`index.html`、`tsconfig.json`、`vite.config.ts`；`frontend/src/main.tsx`、`App.tsx`、`styles.css`、`layout.ts`、`api/{client,events,types}.ts`、`features/{chat,projects,analysis,models}/*.tsx`、`components/*.tsx`、`test/setup.ts`；前端单元测试覆盖 Composer、事件 reducer、审批卡、模型设置、项目侧栏、澄清卡、资源面板、安全 Markdown、客户端 revision 映射和响应式断点。
 **修改：** `.gitignore`。
 
 消息时间线固定为 `frontend/src/features/chat/ChatTimeline.tsx`，输入组件为同目录 `Composer.tsx`；审批组件为 `frontend/src/features/analysis/ApprovalCard.tsx`，模型设置为 `frontend/src/features/models/ModelSettings.tsx`。后续 GEO/扩展只在 ChatTimeline 注册对应卡片，不另建平行聊天页。
@@ -266,7 +266,7 @@ export function appendEvent(items: WorkbenchEvent[], event: WorkbenchEvent) {
 ```
 
 - [x] 实现规格 §2 三栏布局与三个断点、项目/对话归档、输入/附件/模型选择、澄清和原计划审批卡、进度停止、QC/图表/沙箱报告/下载、空状态和断连重试。Composer 的 `onKeyDown` 仅在 Enter、非 Shift、`!event.nativeEvent.isComposing` 时提交；禁止在渲染时自动发送。设置页完成 profile CRUD、凭据写入后清空输入、连接探针和错误解释。
-- [x] 组件测试覆盖 IME 不发送、Shift 换行、重复发送禁用、旧 revision 不能批准、模型切换提示下一轮生效、虚拟 Key 不进 localStorage/DOM 回显、原始 HTML 不执行、报告 iframe 无脚本权限、900/1200 断点下按钮可达。
+- [x] 组件测试覆盖 IME 不发送、Shift 换行、重复发送禁用、数据集/每轮模型选择、旧 revision 响应映射、模型切换提示下一轮生效、虚拟 Key 不进 localStorage/DOM 回显、原始 HTML 与危险链接不执行、报告 iframe 无脚本权限、QC/图表/逐个下载和 900/1200 响应式断点。
 - [x] 执行 `npm --prefix frontend run test -- --run`、`npm --prefix frontend run typecheck`、`npm --prefix frontend run build`，全部退出 0；公共门禁后提交，构建产物与 node_modules 不暂存：
 
 ```powershell

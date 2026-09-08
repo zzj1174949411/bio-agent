@@ -27,7 +27,10 @@ export class ApiClient {
   async bootstrap(): Promise<void> { this.csrf = (await this.request<{ csrf_token: string }>("/workbench/bootstrap")).csrf_token; }
   projects(): Promise<{ items: Project[] }> { return this.request("/workbench/projects"); }
   createProject(title: string): Promise<Project> { return this.request("/workbench/projects", { method: "POST", body: JSON.stringify({ title }) }); }
+  updateProject(id: string, payload: { title?: string; archived?: boolean }): Promise<Project> { return this.request(`/workbench/projects/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
   conversations(projectId: string): Promise<{ items: Conversation[] }> { return this.request(`/workbench/conversations?project_id=${encodeURIComponent(projectId)}`); }
+  createConversation(projectId: string, title: string): Promise<Conversation> { return this.request("/workbench/conversations", { method: "POST", body: JSON.stringify({ project_id: projectId, title }) }); }
+  updateConversation(id: string, payload: { title?: string; archived?: boolean }): Promise<Conversation> { return this.request(`/workbench/conversations/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
   messages(conversationId: string): Promise<{ items: Message[] }> { return this.request(`/workbench/conversations/${conversationId}/messages`); }
   submitTurn(conversationId: string, text: string, datasetIds: string[] = [], profileId?: string): Promise<Turn> {
     return this.request(`/workbench/conversations/${conversationId}/turns`, { method: "POST", body: JSON.stringify({ client_request_id: crypto.randomUUID(), text, dataset_ids: datasetIds, profile_id: profileId }) });
@@ -46,6 +49,10 @@ export class ApiClient {
   runPlan(runId: string): Promise<{ run_id: string; plan_revision: number; plan: Record<string, unknown> }> {
     return this.request(`/runs/${runId}/plan`);
   }
+  run(runId: string): Promise<Record<string, unknown>> { return this.request(`/runs/${runId}`); }
+  artifacts(runId: string): Promise<{ run_id: string; artifacts: Array<{ artifact_id: string; sha256: string }> }> { return this.request(`/runs/${runId}/artifacts`); }
+  artifactUrl(runId: string, artifactId: string): string { return `${this.base}/runs/${runId}/artifacts/${encodeURIComponent(artifactId)}`; }
+  datasetValidation(datasetId: string): Promise<Record<string, unknown>> { return this.request(`/datasets/${encodeURIComponent(datasetId)}/validation`); }
   async uploadDataset(counts: File, metadata: File): Promise<{ dataset_id: string }> {
     const form = new FormData(); form.append("counts", counts); form.append("metadata", metadata);
     const response = await fetch(`${this.base}/datasets`, { method: "POST", body: form, headers: this.csrf ? { "X-CSRF-Token": this.csrf } : {} });
