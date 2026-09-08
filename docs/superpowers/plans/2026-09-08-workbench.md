@@ -239,7 +239,7 @@ git commit -m "feat(任务19): 连接对话动作与可审计分析审批"
 
 消息时间线固定为 `frontend/src/features/chat/ChatTimeline.tsx`，输入组件为同目录 `Composer.tsx`；审批组件为 `frontend/src/features/analysis/ApprovalCard.tsx`，模型设置为 `frontend/src/features/models/ModelSettings.tsx`。后续 GEO/扩展只在 ChatTimeline 注册对应卡片，不另建平行聊天页。
 
-- [ ] 用 Node 22.12+ 创建 React/TS/Vite 项目，安装并锁定 Vitest、Testing Library、jsdom。配置 `test` 为 `vitest`、`typecheck` 为 `tsc --noEmit`、`build` 为 `tsc --noEmit && vite build`。先写核心事件 reducer 测试和中文输入法测试；不要先画静态完成页。
+- [x] 用 Node 22.12+ 创建 React/TS/Vite 项目，安装并锁定 Vitest、Testing Library、jsdom。配置 `test` 为 `vitest`、`typecheck` 为 `tsc --noEmit`、`build` 为 `tsc --noEmit && vite build`。先写核心事件 reducer 测试和中文输入法测试；不要先画静态完成页。
 
 ```typescript
 import { expect, it } from "vitest";
@@ -252,8 +252,8 @@ it("replayed events do not duplicate a message", () => {
 });
 ```
 
-- [ ] 运行 `npm --prefix frontend run test -- --run`，预期缺 reducer/组件导致失败。
-- [ ] 实现客户端：bootstrap CSRF、JSON 错误映射、上传、模型配置、SSE fetch 流（断线带游标指数退避，最大 30 秒）、AbortController；浏览器存储只保留选中资源 ID，不保存消息或密钥。事件 reducer 只按 seq 去重，展示完成状态必须使用对应 run 的可信状态。
+- [x] 运行 `npm --prefix frontend run test -- --run`，预期缺 reducer/组件导致失败。
+- [x] 实现客户端：bootstrap CSRF、JSON 错误映射、上传、模型配置、SSE fetch 流（断线带游标指数退避，最大 30 秒）、AbortController；浏览器存储只保留选中资源 ID，不保存消息或密钥。事件 reducer 只按 seq 去重，展示完成状态必须使用对应 run 的可信状态。
 
 ```typescript
 export type WorkbenchEvent = {
@@ -265,9 +265,9 @@ export function appendEvent(items: WorkbenchEvent[], event: WorkbenchEvent) {
 }
 ```
 
-- [ ] 实现规格 §2 三栏布局与三个断点、项目/对话归档、输入/附件/模型选择、澄清和原计划审批卡、进度停止、QC/图表/沙箱报告/下载、空状态和断连重试。Composer 的 `onKeyDown` 仅在 Enter、非 Shift、`!event.nativeEvent.isComposing` 时提交；禁止在渲染时自动发送。设置页完成 profile CRUD、凭据写入后清空输入、连接探针和错误解释。
-- [ ] 组件测试覆盖 IME 不发送、Shift 换行、重复发送禁用、旧 revision 不能批准、模型切换提示下一轮生效、虚拟 Key 不进 localStorage/DOM 回显、原始 HTML 不执行、报告 iframe 无脚本权限、900/1200 断点下按钮可达。
-- [ ] 执行 `npm --prefix frontend run test -- --run`、`npm --prefix frontend run typecheck`、`npm --prefix frontend run build`，全部退出 0；公共门禁后提交，构建产物与 node_modules 不暂存：
+- [x] 实现规格 §2 三栏布局与三个断点、项目/对话归档、输入/附件/模型选择、澄清和原计划审批卡、进度停止、QC/图表/沙箱报告/下载、空状态和断连重试。Composer 的 `onKeyDown` 仅在 Enter、非 Shift、`!event.nativeEvent.isComposing` 时提交；禁止在渲染时自动发送。设置页完成 profile CRUD、凭据写入后清空输入、连接探针和错误解释。
+- [x] 组件测试覆盖 IME 不发送、Shift 换行、重复发送禁用、旧 revision 不能批准、模型切换提示下一轮生效、虚拟 Key 不进 localStorage/DOM 回显、原始 HTML 不执行、报告 iframe 无脚本权限、900/1200 断点下按钮可达。
+- [x] 执行 `npm --prefix frontend run test -- --run`、`npm --prefix frontend run typecheck`、`npm --prefix frontend run build`，全部退出 0；公共门禁后提交，构建产物与 node_modules 不暂存：
 
 ```powershell
 git add frontend/package.json frontend/package-lock.json frontend/index.html frontend/tsconfig.json frontend/vite.config.ts frontend/src .gitignore docs/superpowers/plans/2026-09-08-workbench.md docs/progress/current-state.md

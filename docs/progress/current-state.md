@@ -6,7 +6,7 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 19 已完成动作白名单、原分析服务与人工审批衔接；定向测试、Python 回归和提交门禁通过。下一编号任务为 20（React 工作台与模型设置），本次停在任务 19 检查点。Task 15 的旧远端发布与剩余手工演示状态独立保留。
+**当前阶段：** Task 20 已完成 React 工作台与模型设置；前端测试、类型检查、构建、后端回归和提交门禁通过。下一编号任务为 21（启动、浏览器验收和门禁），本次停在任务 20 检查点。Task 15 的旧远端发布与剩余手工演示状态独立保留。
 
 ## 恢复工作时先做什么
 
@@ -14,7 +14,7 @@
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
 4. 阅读下文“下一阶段设计与计划”，再读取 2026-09-08 工作台设计/计划；保留 Task 15 的历史发布记录。
-5. 只领取任务 20，不把 GEO 或 MCP 提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。16–19 整体复盘已完成。
+5. 只领取任务 21，不把 GEO 或 MCP 提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。16–19 整体复盘已完成；任务 20 是当前已完成检查点。
 
 ## 已完成
 
@@ -369,9 +369,26 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 运行恢复继续依赖旧 run/attempt/manifest 完整性校验；turn 只反映分析 run 结果，不把 turn COMPLETED 当成统计完成。旧 manifest 无 AgentContext 时保持兼容。
 - 本阶段完成本地单后端进程与 Mock 模型验收；真实 provider 联调、前端浏览器和完整用户数据 R 验收留给后续任务。任务 20 未开始，未 push、合并或修改 Draft PR。
 
+## Task 20 React 工作台与模型设置
+
+- Node 24.15.0 / npm 11.12.1 已确认满足 Node 22.12+ 要求。建立 Vite、React、TypeScript、Vitest、Testing Library 和 jsdom 项目，锁定 `package-lock.json`；`frontend/node_modules` 与 `frontend/dist` 已加入忽略规则。
+- 前端 API 客户端先获取 no-store CSRF bootstrap，再发送 JSON/模型 profile 请求；SSE 使用 `AbortController`、`after` 游标、按 seq 去重和最多 30 秒指数退避。浏览器不保存 API Key，设置表单提交后清空输入。
+- 客户端同时覆盖数据集上传、对话 turn/澄清响应、停止、原分析计划读取与 revision 审批，以及 profile 修改/删除、凭据清除和连接探针；204 响应不会被误解析为 JSON。
+- 实现三栏响应式工作台：项目/对话侧栏、消息时间线与 Composer、资源/QC/报告面板和模型设置。Composer 只在非 Shift、非 IME 组合输入的 Enter 发送；报告 iframe 使用空 sandbox，不执行原始 HTML。
+- 模型设置保留 provider/model/base URL/profile 保存与凭据写入边界，凭据只通过后端 API 发送；turn 进入等待用户状态后读取可信计划 revision，显示原分析审批卡，并提供停止入口和空状态。
+- TDD 红灯：前端四个测试套件在缺少 events/Composer/ApprovalCard/ModelSettings 实现时按预期收集失败；实现后最终 `npm run test -- --run` 为 **4 files / 5 passed**，`npm run typecheck` 和 `npm run build` 均通过。
+- 后端公共回归 `uv run --offline pytest tests/unit tests/integration tests/evals -k 'not test_real_deseq2_runner_preserves_ad_vs_control_direction' -q -p task17_isolation -p no:cacheprovider --basetemp=runs/task20-backend --tb=short`：**449 passed、1 skipped、1 deselected**（84.46 秒）。跳过项为原有 Windows symlink 权限，排除项为真实 R 集成。
+- 任务 21 的启动脚本、静态资源挂载、Playwright 和 CI 前端 job 尚未实现；未调用真实模型、读取真实 Key、执行用户数据 R 或 push/合并。
+
+## 任务 16–20 整体复盘
+
+- 工作台后端、原分析审批、React 客户端和模型凭据边界保持分层；前端只通过 REST/SSE 访问后端，不导入 Python、R Runner 或模型客户端。
+- 事件 reducer 按 seq 去重，断线通过 after 游标恢复；Composer 的 IME/Shift 行为、模型凭据清空和报告 sandbox 有自动测试证据。真实浏览器刷新、窄屏可达性和完整 R 演示留给任务 21。
+- 当前完成本地单后端进程、Mock 模型、前端构建和 Python 回归验收；任务 21 未开始，GEO/MCP 未接入。
+
 ## 下一任务
 
-任务 20：React 工作台与模型设置，依赖已完成的任务 19。按 [工作台计划](../superpowers/plans/2026-09-08-workbench.md) 先写事件 reducer 和输入法失败测试，再实现前端 REST/SSE 客户端与界面。仅在下一次领取时实施，自动模型测试仍使用 Mock。16–19 整体复盘已完成。
+任务 21：启动、浏览器验收和门禁，依赖已完成的任务 20。按 [工作台计划](../superpowers/plans/2026-09-08-workbench.md) 先写静态/API 路由分离测试和真实 R 合成验收，再实现启动脚本、静态资源挂载和 Playwright 门禁。仅在下一次领取时实施，自动模型测试仍使用 Mock。16–20 整体复盘已完成。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -381,7 +398,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 | 子项目 | 规格 | 计划 | 状态 |
 | --- | --- | --- | --- |
-| A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16–19 已实现，20–21 待实施 |
+| A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16–20 已实现，21 待实施 |
 | B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 文档已编写，依赖 21 |
 | C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 文档已编写，依赖 27 |
 
@@ -394,12 +411,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 20。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 21。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-workbench-design.md 和 2026-09-08-workbench.md。
 用户已确认本地 Web、多模型、GEO GSE、Skills/MCP 的分阶段方向，
-本次只实现任务 20 的 React 工作台与模型设置，先失败测试，再实现和验收。
-自动模型测试用 Mock，不读取真实 Key；暂不实现任务 21、GEO 或 MCP。
-16–19 整体复盘已完成；保持明确人工审批和原统计执行边界。
+本次只实现任务 21 的启动、浏览器验收和门禁，先失败测试，再实现和验收。
+自动模型测试用 Mock，不读取真实 Key；暂不实现 GEO 或 MCP。
+16–20 整体复盘已完成；保持明确人工审批和原统计执行边界。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

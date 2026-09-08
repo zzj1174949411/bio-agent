@@ -1,0 +1,26 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ApiClient } from "./api/client";
+import type { Conversation, Message, Project, Turn } from "./api/types";
+import { Composer } from "./features/chat/Composer";
+import { ChatTimeline } from "./features/chat/ChatTimeline";
+import { ProjectSidebar } from "./features/projects/ProjectSidebar";
+import { ModelSettings } from "./features/models/ModelSettings";
+import { ResourcePanel } from "./components/ResourcePanel";
+import { ApprovalCard } from "./features/analysis/ApprovalCard";
+
+export function App({ api: suppliedApi }: { api?: ApiClient }) {
+  const defaultApi = useMemo(() => new ApiClient(), []);
+  const api = suppliedApi ?? defaultApi;
+  const [projects, setProjects] = useState<Project[]>([]); const [conversations, setConversations] = useState<Conversation[]>([]); const [messages, setMessages] = useState<Message[]>([]); const [selected, setSelected] = useState<Conversation | null>(null); const [activeTurn, setActiveTurn] = useState<Turn | null>(null); const activeTurnRef = useRef<Turn | null>(null); const [approvalRevision, setApprovalRevision] = useState<number | null>(null); const [error, setError] = useState("");
+  useEffect(() => { void (async () => { try { await api.bootstrap(); setProjects((await api.projects()).items); } catch { setError("后端尚未连接，请检查本地 API。 "); } })(); }, [api]);
+  useEffect(() => { if (!selected) return; void api.messages(selected.id).then((result) => setMessages(result.items)).catch(() => setError("无法读取对话消息。")); }, [api, selected]);
+  useEffect(() => { if (!activeTurn?.run_id) { setApprovalRevision(null); return; } void api.runPlan(activeTurn.run_id).then((plan) => setApprovalRevision(plan.plan_revision)).catch(() => setError("无法读取分析计划。")); }, [api, activeTurn?.run_id]);
+  useEffect(() => { if (!selected) return; const controller = new AbortController(); void (async () => { try { for await (const event of api.events(selected.id, controller.signal)) { if (event.kind === "message.completed" || event.kind === "message.delta") { const text = typeof event.payload.text === "string" ? event.payload.text : ""; const id = typeof event.payload.message_id === "string" ? event.payload.message_id : `event-${event.seq}`; setMessages((current) => { const existing = current.find((item) => item.id === id); if (existing) return current.map((item) => item.id === id ? { ...item, content: event.kind === "message.delta" ? item.content + text : text, partial: event.kind === "message.delta" } : item); return [...current, { id, role: "assistant", content: text, partial: event.kind === "message.delta", dataset_ids: [] }]; }); } const currentTurn = activeTurnRef.current; if (currentTurn && ["input.required", "turn.completed", "turn.failed", "turn.cancelled"].includes(event.kind)) void api.turn(currentTurn.id).then((turn) => { activeTurnRef.current = turn; setActiveTurn(turn); }).catch(() => undefined); } } catch { if (!controller.signal.aborted) setError("事件连接已断开，请稍后重试。"); } })(); return () => controller.abort(); }, [api, selected]);
+  const activeProject = useMemo(() => projects[0], [projects]);
+  const chooseProject = (project: Project) => { void api.conversations(project.id).then((result) => setConversations(result.items)).catch(() => setError("无法读取项目对话。")); };
+  const send = (text: string) => { if (!selected) { setError("请先选择一个对话。"); return; } void api.submitTurn(selected.id, text).then((turn) => { activeTurnRef.current = turn; setActiveTurn(turn); }).catch(() => setError("消息提交失败。")); };
+  const stop = () => { if (!activeTurn) return; void api.cancelTurn(activeTurn.id).then((turn) => { activeTurnRef.current = turn; setActiveTurn(turn); }).catch(() => setError("停止请求失败。")); };
+  const approve = (revision: number) => { if (!activeTurn?.run_id) return; void api.approveRun(activeTurn.run_id, revision).then(() => { activeTurnRef.current = null; setActiveTurn(null); }).catch(() => setError("批准分析失败。")); };
+  const saveModel = async (payload: { label: string; provider: string; model: string; baseUrl: string; apiKey: string }) => { try { const profile = await api.saveProfile({ label: payload.label, provider: payload.provider, model: payload.model, base_url: payload.baseUrl, structured_method: "function_calling", thinking: "default" }); if (payload.apiKey) await api.saveCredential(profile.id, payload.apiKey); setError("模型配置已提交，凭据不会保存在浏览器。"); } catch { setError("模型配置保存失败。"); } };
+  return <div className="app-shell"><ProjectSidebar projects={projects} conversations={conversations} onProject={chooseProject} onConversation={setSelected} /><main className="conversation"><header><span>{selected?.title ?? activeProject?.title ?? "本地工作台"}</span><div>{activeTurn && <button type="button" onClick={stop}>停止</button>}<button type="button" onClick={() => setError("")}>清除提示</button></div></header>{error && <p className="error" role="alert">{error}</p>}<ChatTimeline messages={messages} />{activeTurn?.run_id && activeTurn.status === "WAITING_USER" && approvalRevision !== null && <ApprovalCard revision={approvalRevision} onApprove={approve} onReject={stop} />}<Composer onSend={send} /></main><div className="right-column"><ResourcePanel /><ModelSettings onSave={saveModel} /></div></div>;
+}

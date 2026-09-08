@@ -1,0 +1,1 @@
+export function ResourcePanel() { return <aside className="resources"><h2>资源与结果</h2><p>选择一个对话查看数据集、QC 和报告。</p><div className="report-frame" aria-label="沙箱报告"><iframe title="报告预览" sandbox="" /></div></aside>; }

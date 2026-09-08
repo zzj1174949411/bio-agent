@@ -1,0 +1,5 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { Composer } from "./Composer";
+
+describe("Composer", () => { it("does not send during IME composition and sends Enter only", () => { const onSend=vi.fn(); render(<Composer onSend={onSend}/>); const textbox=screen.getByRole("textbox",{name:"消息"}); fireEvent.keyDown(textbox,{key:"Enter",nativeEvent:{isComposing:true}}); expect(onSend).not.toHaveBeenCalled(); fireEvent.change(textbox,{target:{value:"你好"}}); fireEvent.keyDown(textbox,{key:"Enter",nativeEvent:{isComposing:false}}); expect(onSend).toHaveBeenCalledWith("你好"); }); it("keeps Shift+Enter as a newline", () => { const onSend=vi.fn(); render(<Composer onSend={onSend}/>); const textbox=screen.getByRole("textbox",{name:"消息"}); fireEvent.change(textbox,{target:{value:"line"}}); fireEvent.keyDown(textbox,{key:"Enter",shiftKey:true,nativeEvent:{isComposing:false}}); expect(onSend).not.toHaveBeenCalled(); }); });

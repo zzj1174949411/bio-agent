@@ -16,3 +16,5 @@ workbench.sqlite*
 .Rproj.user/
 renv/library/
 docs/assets/raw/
+frontend/node_modules/
+frontend/dist/

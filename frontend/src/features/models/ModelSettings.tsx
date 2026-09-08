@@ -1,0 +1,6 @@
+import { useState } from "react";
+
+export function ModelSettings({ onSave }: { onSave: (payload: { label: string; provider: string; model: string; baseUrl: string; apiKey: string }) => void }) {
+  const [label, setLabel] = useState("本地模型"); const [provider, setProvider] = useState("deepseek"); const [model, setModel] = useState(""); const [baseUrl, setBaseUrl] = useState(""); const [apiKey, setApiKey] = useState("");
+  return <section className="card settings"><h2>模型设置</h2><label>名称<input value={label} onChange={(event) => setLabel(event.target.value)} /></label><label>Provider<select value={provider} onChange={(event) => setProvider(event.target.value)}><option>deepseek</option><option>openai_compatible</option><option>ollama</option></select></label><label>模型<input value={model} onChange={(event) => setModel(event.target.value)} /></label><label>Base URL<input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} /></label><label>API Key<input aria-label="API Key" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" /></label><button type="button" onClick={() => { onSave({ label, provider, model, baseUrl, apiKey }); setApiKey(""); }}>保存模型</button><p className="hint">密钥只发送给后端，保存后立即清空。</p></section>;
+}
