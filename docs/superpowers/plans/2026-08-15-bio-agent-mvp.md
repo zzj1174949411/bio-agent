@@ -1538,12 +1538,17 @@ git commit -m "test(评测): 添加 Agent 策略与端到端验收"
 - 创建：`.github/workflows/ci.yml`
 - 创建：`.pre-commit-config.yaml`
 - 创建：`scripts/check.ps1`
+- 创建：`tests/unit/test_check_script.py`（脚本失败退出与 CI 配置回归）
+- 创建：`r/dependencies.R`（声明静态扫描无法识别的动态 apeglm 依赖）
+- 修改：`renv.lock`（补记既有 renv 1.2.4 及其已验证哈希，不升级统计包）
 
-- [ ] **步骤 1：创建本地统一检查脚本**
+- [x] **步骤 1：创建本地统一检查脚本**
 
 `scripts/check.ps1` 使用 `$ErrorActionPreference = "Stop"`，依次运行 `uv sync --frozen --dev`、ruff、mypy、Python 单元/集成测试、`renv::restore()` 状态检查和 testthat。任一命令失败时脚本立即退出非 0。
 
-- [ ] **步骤 2：配置 pre-commit**
+实现补充：默认 `-Suite All`，CI 可选 `Python` 或 `R`。Python suite 包含 Mock 集成和 Agent eval；R suite 先恢复并严格核验 renv，再运行 testthat、真实 DESeq2 集成和端到端测试。14 项回归测试覆盖八个外部命令阶段的失败停止、工作目录、分组、CI 缓存/权限、hook 固定版本和 renv 引导版本。
+
+- [x] **步骤 2：配置 pre-commit**
 
 `.pre-commit-config.yaml` 固定 ruff 与基础文件检查版本；不自动提交修复。运行：
 
@@ -1554,22 +1559,24 @@ uv run pre-commit run --all-files
 
 预期：全部 hook 通过。
 
-- [ ] **步骤 3：创建 GitHub Actions**
+- [x] **步骤 3：创建 GitHub Actions**
 
 CI 使用 Windows 和 Ubuntu Python 3.12 矩阵执行 Python 静态检查和 Mock 测试；独立 Ubuntu job 安装 R、恢复 `renv.lock`、运行 testthat 和 DESeq2 集成测试；端到端 job 不读取 Secrets。缓存键分别使用 `uv.lock` 和 `renv.lock` 哈希。
 
-- [ ] **步骤 4：运行本地完整检查**
+实现补充：独立 `r-e2e` job 合并真实 R 与端到端验证，设置 `R_LIBS` 以供独立 attempt 目录下的 RRunner 使用。工作流仅有 `contents: read` 权限，checkout 不保留凭据。远端运行在任务 15 推送后验收，本任务不推送。
+
+- [x] **步骤 4：运行本地完整检查**
 
 运行：`powershell -ExecutionPolicy Bypass -File scripts/check.ps1`
 
 预期：ruff、mypy、pytest、testthat 均退出 0。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```powershell
-git add .github/workflows/ci.yml .pre-commit-config.yaml scripts/check.ps1
+git add .github/workflows/ci.yml .pre-commit-config.yaml scripts/check.ps1 tests/unit/test_check_script.py r/dependencies.R renv.lock docs/superpowers/plans/2026-08-15-bio-agent-mvp.md docs/progress/current-state.md
 git diff --cached --check
-git commit -m "ci: 添加跨语言测试与安全门禁"
+git commit -m "ci(任务14): 添加跨语言测试与安全门禁"
 ```
 
 ### 任务 15：完成 README、演示和发布验收

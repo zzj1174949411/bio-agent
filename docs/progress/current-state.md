@@ -1,20 +1,20 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-09-04
+**最后更新：** 2026-09-08
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 13 已实现并通过完整验证，下一任务为 Task 14
+**当前阶段：** Task 14 已实现并通过本地完整验证，下一任务为 Task 15（尚未开始）
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 确认 Task 13 已单独提交，当前任务为「任务 14：配置 CI、开发命令与安全检查」。
-5. 只执行任务 14，不提前实现任务 15。
+4. 确认 Task 14 已单独提交，下一任务为「任务 15：完成 README、演示和发布验收」。
+5. 只在用户启动下一任务后执行 Task 15；完成后进行任务 13–15 整体复盘。
 
 ## 已完成
 
@@ -103,10 +103,15 @@
 - Task 13 端到端测试使用固定 200 基因数据、FakeChatModel、真实 LangGraph、真实 SQLite、真实 `ExecutionController`/`RRunner` 和临时 artifact 目录；审批前暂停，批准后实际运行 DESeq2，并核对 AD 相对 Control 方向、15 个必需产物、全部 manifest artifact/input 哈希和相同计划幂等复用。
 - Task 13 恢复测试在 attempt 与日志创建后注入进程级崩溃，再以同一 SQLite/thread ID 和新 graph/controller 实例恢复；旧 RUNNING attempt 被封存为 FAILED，新 attempt 使用不同 UUID 并成为成功 manifest 当前 attempt，旧 stdout/stderr 保持原字节不变。
 
+- Task 14 已提供 `scripts/check.ps1`：从脚本位置解析项目根目录，frozen 同步 Python 环境，显式检查全部原生命令退出码；默认跑全部，`-Suite Python` / `-Suite R` 与 CI 共用。
+- Task 14 已固定 Ruff 0.16.3 与 pre-commit-hooks 6.0.0，启用 YAML/TOML/JSON、冲突、大小、文件名大小写和私钥检查；Ruff 不自动修复。pre-commit 已安装到仓库共享 `.git/hooks/pre-commit`。
+- Task 14 CI 配置 Windows/Ubuntu Python 3.12 矩阵及独立 Ubuntu R 4.5.2/DESeq2/e2e job，使用 lockfile 缓存、只读仓库权限和 Mock LLM；R job 将恢复的库通过 `R_LIBS` 暴露给独立 attempt 中的 RRunner。
+- Task 14 修复严格 renv 状态检查暴露的依赖记录问题：为动态 apeglm 增加静态依赖声明，锁定已有 renv 1.2.4，Hash 与实际安装包及既有 bootstrap 一致；统计包版本均保持原值。
+
 ## 当前环境
 
 - 系统 Python：`3.10.11`。
-- `uv`：`0.12.5`，通过 Astral 官方 Windows 独立安装器安装；当前 shell 使用绝对路径调用。
+- `uv`：`0.12.5`，通过 Astral 官方 Windows 独立安装器安装；Task 14 shell 已能通过 PATH 调用。
 - uv 管理的 Python：`3.12.14`。
 - 项目虚拟环境：`.venv`，已按 `uv.lock` 同步开发依赖。
 - Rscript：`R 4.5.2`。
@@ -225,19 +230,31 @@
 
 ## 阻塞项
 
-无。沙盒的 renv cache ACL、testthat 构建版本警告和 Windows symlink 权限限制已记录，不影响当前验证结果。
+无本地阻塞。GitHub Actions 工作流已完成配置及本地检查，但尚未推送或在远端运行；该验证属于 Task 15。
+
+Task 14 验证记录：
+
+- 初始 TDD 为 13 failed，均准确指向脚本、CI 或 pre-commit 文件缺失；修正测试包装器的退出码传递后 13 passed。新增 renv 锁定测试先因缺少 renv 记录失败，再通过；CI 的 R 库导出断言也先失败再通过。最终定向测试为 14 passed。
+- `powershell -ExecutionPolicy Bypass -File scripts/check.ps1` 退出 0：frozen sync 成功，Ruff 全部通过，mypy 37 个源文件通过；Python suite 为 335 passed、1 skipped、1 deselected；renv restore/status 通过；testthat 为 31 passed；真实 DESeq2 集成及 e2e 为 3 passed。两组 Python 检查合计 338 passed、1 skipped，唯一 deselected 项在 R suite 实际运行通过。
+- 最终 CI 库路径配置修改后，14 项定向测试和全仓库 Ruff 再次通过；renv Hash 补齐后 restore/status 再次退出 0。
+- `uv run pre-commit install` 成功；`uv run pre-commit run --all-files` 八个 hook 全部通过。首次下载 hooks 和写入共享 Git hooks 使用已授权工具提权；本地缓存放在任务临时目录。
+- 新增文件暂存后再次执行全文件 pre-commit，八个 hook 全部通过；`git diff --cached --check` 和 `git diff --check` 均退出 0。暂存仅包含任务 14 的八个明确文件，未夹带分析数据或产物。
+- 沙盒检查使用 `$env:TEMP/bio-agent-uv-cache`、`bio-agent-renv-task14`、`bio-agent-renv-sandbox-task14` 和 `bio-agent-pre-commit-task14` 分别设置 `UV_CACHE_DIR`、`RENV_PATHS_ROOT`、`RENV_PATHS_SANDBOX`、`PRE_COMMIT_HOME`；`PYTEST_ADDOPTS='-p no:cacheprovider --basetemp=runs/task14-full'` 绕开既有缓存/临时目录 ACL，不关闭任何测试断言。
+- Windows symlink 权限导致原有一项测试跳过；R 保留本机 BiocManager 预加载、locale 和 testthat 构建于 R 4.5.3 的提示。严格 renv 状态和全部统计测试通过。
+- renv 激活会重新生成 `renv/activate.R` 的上游空白格式；该自动改动已在验收后清除，不纳入提交。未修改 Task 15 文档、推送分支或创建 PR。
 
 ## 下一任务
 
-任务 14：配置 CI、开发命令与安全检查。
+任务 15：完成 README、演示和发布验收。
 
-下一会话应先确认 Task 13 的独立提交和 Git 状态，再按 TDD 创建统一检查脚本、pre-commit 与 GitHub Actions；不要提前实现任务 15 内容。
+下一会话先确认 Task 14 的独立提交及干净 Git 状态，按任务 15 完成文档与发布验收。需要实际核验四项手工场景，并在推送后确认 GitHub Actions 结果，不把本地通过表述为远端 CI 已通过。
 
 ## 新会话启动提示词
 
 ```text
 继续 Bio-Agent 项目。请先遵循 AGENTS.md，在 .worktrees/bio-agent-mvp 的
 agent/bio-agent-mvp 分支读取设计、实施计划和 docs/progress/current-state.md，
-检查 Git 状态后只执行任务 14。先按 TDD 创建统一检查脚本与失败测试，
-完成 CI、pre-commit、验证、进度更新和提交，不要提前进入任务 15。
+检查 Git 状态后只执行任务 15。完成 README、启动/架构/安全/演示文档、
+发布级自动与手工验收、进度更新和提交；按计划推送并创建 Draft PR，
+确认真实 CI 结果，完成任务 13–15 整体复盘，不直接合并。
 ```
