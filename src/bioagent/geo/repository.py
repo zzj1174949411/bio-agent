@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
+from threading import RLock
 from uuid import UUID, uuid4
 
 import pandas as pd
@@ -53,6 +54,45 @@ class GeoRepository:
     def __init__(self, root: Path) -> None:
         self._root = root.resolve()
         self._root.mkdir(parents=True, exist_ok=True)
+        self._state_root = self._root / ".geo-state"
+        self._state_root.mkdir(exist_ok=True)
+        # os.replace is atomic for readers on POSIX, but Windows can reject a
+        # simultaneous read while replacing a state file.  API polling and the
+        # I/O worker share this repository, so serialize those short critical
+        # sections instead of exposing a spurious GEO_SOURCE_NOT_FOUND.
+        self._state_lock = RLock()
+
+    def write_state(
+        self, category: str, identity: UUID | str, payload: Mapping[str, object]
+    ) -> None:
+        """Atomically persist service state separately from published evidence."""
+        if category not in {"sources", "imports"}:
+            raise ValueError("invalid GEO state category")
+        parsed = _parse_uuid(identity)
+        with self._state_lock:
+            directory = self._state_root / category
+            directory.mkdir(exist_ok=True)
+            _write_json_atomic(dict(payload), directory / f"{parsed}.json")
+
+    def read_state(self, category: str, identity: UUID | str) -> dict[str, object]:
+        if category not in {"sources", "imports"}:
+            raise ValueError("invalid GEO state category")
+        parsed = _parse_uuid(identity)
+        path = self._state_root / category / f"{parsed}.json"
+        with self._state_lock:
+            try:
+                value = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, json.JSONDecodeError) as error:
+                raise FileNotFoundError("GEO state not found") from error
+        if not isinstance(value, dict):
+            raise GeoRepositoryError("GEO_SOURCE_CACHE_TAMPERED", "invalid service state")
+        return value
+
+    def list_states(self, category: str) -> tuple[dict[str, object], ...]:
+        if category not in {"sources", "imports"}:
+            raise ValueError("invalid GEO state category")
+        directory = self._state_root / category
+        return tuple(self.read_state(category, path.stem) for path in directory.glob("*.json"))
 
     def publish(
         self,

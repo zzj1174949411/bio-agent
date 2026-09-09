@@ -149,6 +149,10 @@ class DatasetImportService:
     import_geo = import_normalized
     import_upload = import_uploaded
 
+    def discard_dataset(self, dataset_id: str) -> None:
+        """Compensate a dataset when GEO provenance publication cannot commit."""
+        self.repository.remove(dataset_id)
+
     def _validate_paths(
         self, counts_path: Path, metadata_path: Path, limits: ImportLimits
     ) -> DatasetValidation:

@@ -202,6 +202,7 @@ class GeoDownloader:
         *,
         expected_sha256: str | None = None,
         cancel_event: Event | None = None,
+        progress: Callable[[int], None] | None = None,
     ) -> DownloadResult:
         target, parent, disk_root = _ensure_destination(Path(destination), self._root)
         if shutil.disk_usage(disk_root).free < self._disk_reserve_bytes:
@@ -224,6 +225,8 @@ class GeoDownloader:
                         total = checked_total(total, block, self._max_file_bytes)
                         digest.update(block)
                         output_stream.write(block)
+                        if progress is not None:
+                            progress(total)
                     output_stream.flush()
                     os.fsync(output_stream.fileno())
             finally:

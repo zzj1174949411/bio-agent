@@ -73,6 +73,20 @@ class DatasetRepository:
             metadata_sha256=record["metadata_sha256"],
         )
 
+    def remove(self, dataset_id: str) -> None:
+        """Remove a dataset created by a failed multi-store import transaction."""
+        try:
+            parsed_id = UUID(dataset_id)
+        except (AttributeError, TypeError, ValueError) as error:
+            raise ValueError("invalid dataset id") from error
+        if parsed_id.version != 4:
+            raise ValueError("invalid dataset id")
+        dataset_dir = self._root / str(parsed_id)
+        self._ensure_within_root(dataset_dir.resolve())
+        if dataset_dir.is_symlink() or not dataset_dir.is_dir():
+            return
+        shutil.rmtree(dataset_dir)
+
     def _verified_paths(
         self,
         dataset_dir: Path,

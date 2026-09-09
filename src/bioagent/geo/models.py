@@ -26,6 +26,19 @@ class Compression(StrEnum):
     GZIP = "GZIP"
 
 
+class GeoImportStatus(StrEnum):
+    """Persistent, non-statistical lifecycle for GEO discovery and import."""
+
+    DISCOVERING = "DISCOVERING"
+    AWAITING_SELECTION = "AWAITING_SELECTION"
+    DOWNLOADING = "DOWNLOADING"
+    AWAITING_MAPPING = "AWAITING_MAPPING"
+    VALIDATING = "VALIDATING"
+    READY = "READY"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
 class GeoField(GeoRecord):
     name: str = Field(min_length=1)
     value: str
