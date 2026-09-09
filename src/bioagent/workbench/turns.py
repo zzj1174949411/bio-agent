@@ -542,11 +542,21 @@ class TurnService:
     async def _run_geo_lookup(self, turn: Turn, action: GeoLookupAction) -> None:
         if self._geo is None:
             raise WorkbenchError("GEO_UNAVAILABLE")
-        accessions = {
-            value.upper()
+        user_messages = [
+            message
             for message in self.store.list_messages(turn.conversation_id, limit=20).items
             if message.role == "user" and message.turn_id == turn.id
-            for value in re.findall(r"\bGSE[1-9][0-9]*\b", message.content, flags=re.IGNORECASE)
+        ]
+        latest_user = max(user_messages, key=lambda message: message.updated_at, default=None)
+        accessions = {
+            value.upper()
+            for value in (
+                re.findall(
+                    r"\bGSE[1-9][0-9]*\b", latest_user.content, flags=re.IGNORECASE
+                )
+                if latest_user is not None
+                else ()
+            )
         }
         if len(accessions) > 1:
             choices = ", ".join(sorted(accessions))

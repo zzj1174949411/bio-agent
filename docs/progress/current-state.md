@@ -442,9 +442,9 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 会话在 `agent/bio-agent-mvp` 的既有 worktree 中继续；保留用户已有的 `renv/activate.R` 空白改动，未恢复、格式化、暂存或提交。Task25 实现只覆盖 GEO 后台/API/对话边界，不提前实现任务 26 的界面。
 - 新增 `GeoImportService` 和 `/api/v1/geo` 全部规格端点。source 与 import 状态持久化分离，独立 I/O worker 限制为最多 2 个并发、16 个排队；固定状态转换、幂等 revision、重启/关闭/取消竞态、下载进度节流和失败码均由确定性代码保证。发布 provenance 失败时回收新建 Dataset，避免孤儿数据集。
 - GEO API 经过本地 Host/Origin/CSRF 与请求体边界；普通 workbench 请求仍保持原 32 KiB 限制，GEO mapping 允许 2 MiB 以容纳 2000 个样本列。直接 API 请求创建明确的工作台事件 owner，事件复用现有 seq/EventStore，不把临时路径暴露给客户端。
-- `geo_lookup`/`geo_import` 结构化动作绑定固定工具 schema，严格拒绝额外字段和模型伪造的 `kind`；流式工具调用按 index/id 重组续片。GSE 必须来自当前用户消息且只有一个，候选必须属于当前会话选择的 source；用户确认后才下载。READY 仅创建等待人工审批的原分析计划，统计 attempts 保持为 0。
-- 定向 GEO/工作台/API 套件（`tests/unit/geo/test_geo_service.py`、`tests/integration/api/test_geo.py`、工作台 turn/actions）为 **57 passed**；`tests/integration/api tests/unit/workbench tests/unit/geo` 回归为 **169 passed**。全量 Python 回归（沿用隔离插件，排除真实 R 方向测试）为 **538 passed、1 skipped、1 deselected**，跳过项为 Windows 目录 symlink 权限。
-- 全仓 Ruff、`mypy src` 和 8 项 pre-commit hooks 全通过；质量复审 PASS。测试全部使用 Mock/本地 fixture，未访问公开 GEO、未调用真实模型或读取真实 Key，未执行真实 R 工作台验收。Task25 按计划提交，未 push、合并或修改 Draft PR。
+- `geo_lookup`/`geo_import` 结构化动作绑定固定工具 schema，严格拒绝额外字段和模型伪造的 `kind`；流式工具调用按 index/id 重组续片。GSE 必须来自当前用户输入且只有一个，首轮多 GSE 会澄清，后续明确选择可继续 discovery；候选必须属于当前会话选择的 source，用户确认后才下载。READY 仅创建等待人工审批的原分析计划，统计 attempts 保持为 0。
+- 定向 GEO service/API（`tests/unit/geo/test_geo_service.py`、`tests/integration/api/test_geo.py`）为 **33 passed**；`tests/integration/api tests/unit/workbench tests/unit/geo` 回归为 **171 passed**。全量 Python 回归为 **547 passed、1 skipped**，跳过项为 Windows 目录 symlink 权限。
+- 全仓 Ruff、`mypy src` 和 8 项 pre-commit hooks 全通过；质量复审覆盖下载/取消线性化、mapping 请求体上限、后台任务关停、发布失败 dataset 补偿、受限 GEO action、事件持久化、恢复策略和错误映射。测试全部使用 Mock/本地 fixture，未访问公开 GEO、未调用真实模型或读取真实 Key，未执行真实 R 工作台验收。Task25 已本地提交，未 push、合并或修改 Draft PR。
 
 ## 下一任务
 

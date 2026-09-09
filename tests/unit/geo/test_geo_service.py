@@ -1,6 +1,6 @@
 import asyncio
 from concurrent.futures import Future
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from inspect import signature
 from threading import Event, Thread
@@ -635,6 +635,72 @@ def test_multi_gse_lookup_requires_user_choice_without_discovery() -> None:
     asyncio.run(service._run_geo_lookup(turn, action))
     assert geo.calls == 0
     assert store.questions and "GSE123" in store.questions[0] and "GSE456" in store.questions[0]
+
+
+def test_multi_gse_lookup_accepts_the_follow_up_choice() -> None:
+    now = datetime.now(UTC)
+    conversation_id, turn_id = uuid4(), uuid4()
+    turn = Turn(
+        id=turn_id,
+        conversation_id=conversation_id,
+        client_request_id=uuid4(),
+        created_at=now,
+        updated_at=now,
+    )
+    messages = (
+        Message(
+            id=uuid4(),
+            conversation_id=conversation_id,
+            turn_id=turn_id,
+            role="user",
+            content="Compare GSE123 and GSE456",
+            created_at=now,
+            updated_at=now,
+        ),
+        Message(
+            id=uuid4(),
+            conversation_id=conversation_id,
+            turn_id=turn_id,
+            role="user",
+            content="I choose GSE123",
+            created_at=now,
+            updated_at=now + timedelta(microseconds=1),
+        ),
+    )
+
+    class Geo:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def create_source(self, accession, **_context):
+            self.calls += 1
+            return {"id": str(uuid4()), "accession": accession}
+
+    class Store:
+        def __init__(self) -> None:
+            self.questions: list[str] = []
+
+        def list_messages(self, *_args, **_kwargs):
+            return type("Page", (), {"items": messages})()
+
+        def set_geo_source(self, _conversation_id, _source_id):
+            return None
+
+        def append_event(self, *_args):
+            return None
+
+        def require_input(self, _turn_id, question):
+            self.questions.append(question)
+
+    geo, store = Geo(), Store()
+    service = TurnService(store, lambda *_: None, geo=geo)  # type: ignore[arg-type]
+    asyncio.run(
+        service._run_geo_lookup(
+            turn, GeoLookupAction(kind="geo_lookup", accession="GSE123")
+        )
+    )
+    assert geo.calls == 1
+    assert store.questions == ["请在 GEO 来源卡中确认可下载的 counts 候选文件。"]
 
 
 def test_geo_lookup_without_user_accession_never_discovers() -> None:
