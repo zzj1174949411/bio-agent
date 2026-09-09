@@ -6,15 +6,15 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 20 已完成 React 工作台与模型设置；前端测试、类型检查、构建、后端回归和提交门禁通过。下一编号任务为 21（启动、浏览器验收和门禁），本次停在任务 20 检查点。Task 15 的旧远端发布与剩余手工演示状态独立保留。
+**当前阶段：** Task 22 已完成 GSE 元数据发现与候选分类；下一编号任务为 23（受限下载与原始文件发布）。Task 15 的旧远端发布与剩余手工演示状态独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 阅读下文“下一阶段设计与计划”，再读取 2026-09-08 工作台设计/计划；保留 Task 15 的历史发布记录。
-5. 只领取任务 21，不把 GEO 或 MCP 提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。16–19 整体复盘已完成；任务 20 是当前已完成检查点。
+4. 阅读下文“下一阶段设计与计划”，再读取 2026-09-08 GEO 设计/计划；保留 Task 15 的历史发布记录。
+5. 只领取任务 23，不把 Skills/MCP 提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。19–21 整体复盘已完成；任务 22 是当前已完成检查点。
 
 ## 已完成
 
@@ -403,9 +403,20 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 科研证据边界保持不变：模型不能伪造批准，审批前 attempt 为零；真实合成 R 运行证明批准后 QC、报告和 artifact hash 可复核。凭据仍在系统存储/环境引用边界，测试没有真实模型或 Key。
 - 真实浏览器与真实 R 合成证据现已具备；远端 CI、provider 联调、GEO GSE、Skills/MCP 和多 Agent 编排仍属于后续阶段。
 
+## Task 22 GSE 检索和候选分类
+
+- 会话开始已确认 worktree 为 `.worktrees/bio-agent-mvp`、分支为 `agent/bio-agent-mvp`，并核对任务 21 实现提交 `6744161` 与文档更正提交 `6e3beb3`。既有的 `renv/activate.R` 自动空白改动保持未暂存、未修改。
+- 新增严格冻结的 GEO source、sample、字段和候选模型；GSE 仅接受单一、去除首尾空白并大写的 `GSE[1-9][0-9]*`，URL、GSM、零号和多个编号均被稳定拒绝。
+- `GeoClient` 仅检索 SOFT 元数据和 NCBI counts catalog 元数据，不下载候选文件。SOFT 保留 GSM、物种、平台、标题以及重复 characteristics 的原始列表并标注字段来源；10 MiB 元数据限制在该读取边界强制检查。候选 URL 只作为受控来源记录，任务 23 前不执行下载。
+- 候选分类完全由确定性规则完成：明确 NCBI raw counts 为 `RAW_COUNTS`，TPM/normalized 为 `NORMALIZED`，FASTQ/SRA/annotation 与不支持后缀为 `UNSUPPORTED`，仅名称含 count 或提交者补充文件为 `UNKNOWN`，不自动放行给 DESeq2。排序固定为 raw、unknown、normalized、unsupported 后按文件名/URL；无可导入候选返回 `GEO_NO_SUPPORTED_COUNTS` 并保留原因。
+- TDD 红灯：新增测试首次因 `ModuleNotFoundError: No module named 'bioagent.geo'` 在收集阶段失败。绿灯：`uv run --offline pytest tests/unit/geo/test_geo_client.py -v -p no:cacheprovider` 为 **9 passed**，全部 HTTP 使用 `httpx.MockTransport` 与明确标记为 synthetic 的本地 SOFT/catalog fixtures；未访问公开 GSE、真实模型或 Key。
+- 相关回归 `uv run --offline pytest tests/unit/geo tests/unit/datasets -q -p no:cacheprovider --basetemp=runs/task22-regression --tb=short` 为 **53 passed**；全仓 Ruff、mypy（57 个源文件）及八项 pre-commit hooks 通过。临时 pre-commit 空缓存因受限网络无法获取 hook 环境，随后使用已有本地 hook 缓存完成门禁；未安装或更新依赖。
+- `git diff --check` 已运行，唯一失败是任务 21 已登记且本次未触碰的 `renv/activate.R` 自动空白改动；任务 22 暂存文件的 `git diff --cached --check` 通过。
+- 未实现任务 23 的下载、重定向、DNS/TLS、gzip、缓存或资源限制，也未接 API、对话动作、工作台、样本映射、Dataset 导入、统计执行、Skills/MCP、push 或 PR 操作。
+
 ## 下一任务
 
-任务 22：GEO GSE 数据接入，依赖任务 21 已完成的 A 工作台检查点。按 [GEO 计划](../superpowers/plans/2026-09-08-geo.md) 领取单个编号任务；本次不提前实现 Skills/MCP。19–21 整体复盘已完成。
+任务 23：GEO 受限下载与原始文件发布，依赖任务 22。按 [GEO 计划](../superpowers/plans/2026-09-08-geo.md) 领取单个编号任务；本次不提前实现 API、工作台、映射或 Skills/MCP。19–21 整体复盘已完成。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -416,7 +427,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 | 子项目 | 规格 | 计划 | 状态 |
 | --- | --- | --- | --- |
 | A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16–21 已实现 |
-| B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 文档已编写，依赖 21 |
+| B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 22 已实现；23–27 待执行 |
 | C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 文档已编写，依赖 27 |
 
 设计采用 React/TypeScript + FastAPI 同源工作台、REST/SSE 事件、独立对话存储和 turn 队列；API Key 使用系统凭据存储/环境引用，切换模型只影响新轮次。GEO 下载与样本确认保持科学校验及来源 hash；Skill/MCP 不具有替代分析审批的权限。
@@ -428,12 +439,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 22。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 23。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-geo-design.md 和 2026-09-08-geo.md。
-任务 21 已完成本地 Web、模型配置、启动、浏览器和 A 模块门禁；
-本次只实现任务 22 的 GEO 前置任务，先失败测试，再实现和验收。
+任务 22 已完成 GSE 元数据发现与候选分类；
+本次只实现任务 23 的受限下载与原始文件发布，先失败测试，再实现和验收。
 自动模型测试用 Mock，不读取真实 Key；暂不实现 Skills 或 MCP。
-19–21 整体复盘已完成；保持明确人工审批和原统计执行边界。
+保持明确人工审批和原统计执行边界。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```
