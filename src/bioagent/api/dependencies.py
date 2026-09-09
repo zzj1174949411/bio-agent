@@ -30,6 +30,7 @@ from bioagent.models.secrets import SecretStore, SystemSecretStore
 from bioagent.models.store import ModelProfileStore
 from bioagent.reporting.workflow import ArtifactReporter
 from bioagent.services.analysis import AnalysisService
+from bioagent.services.datasets import DatasetImportService
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
@@ -84,6 +85,7 @@ class ExecutionAdapter:
 class DependencyContainer:
     settings: Settings
     dataset_repository: DatasetRepository
+    dataset_import_service: DatasetImportService
     run_repository: RunRepository
     artifact_manager: ArtifactManager
     graph: Any
@@ -231,6 +233,18 @@ def build_dependencies(
     if timeout_value <= 0:
         raise ValueError("parse_timeout_seconds must be positive")
 
+    dataset_import_service = cast(
+        DatasetImportService,
+        supplied.get("dataset_import_service")
+        or DatasetImportService(
+            dataset_repository,
+            max_upload_bytes=max_upload_value,
+            max_rows=max_rows,
+            max_columns=max_columns,
+            parse_timeout_seconds=float(timeout_value),
+        ),
+    )
+
     def default_readiness() -> bool:
         return (
             not errors
@@ -246,6 +260,7 @@ def build_dependencies(
     container = DependencyContainer(
         settings=settings,
         dataset_repository=dataset_repository,
+        dataset_import_service=dataset_import_service,
         run_repository=run_repository,
         artifact_manager=artifact_manager,
         graph=graph,
