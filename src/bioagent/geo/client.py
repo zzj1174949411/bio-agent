@@ -20,6 +20,7 @@ from bioagent.geo.models import (
     GeoSample,
     GeoSource,
 )
+from bioagent.geo.transport import GeoTransport
 
 _ACCESSION = re.compile(r"GSE[1-9][0-9]*")
 _MAX_METADATA_BYTES = 10 * 1024 * 1024
@@ -48,8 +49,19 @@ def normalize_accession(value: str) -> str:
 class GeoClient:
     """Fetch only metadata; no candidate URL is downloaded at this boundary."""
 
-    def __init__(self, http_client: httpx.Client) -> None:
+    def __init__(self, http_client: httpx.Client | GeoTransport) -> None:
         self._http_client = http_client
+
+    def _get(
+        self,
+        url: str,
+        *,
+        params: dict[str, str],
+        headers: dict[str, str],
+    ) -> httpx.Response:
+        if isinstance(self._http_client, GeoTransport):
+            return self._http_client.get(url, params=params, headers=headers)
+        return self._http_client.get(url, params=params, headers=headers)
 
     def discover(self, accession: str) -> GeoSource:
         normalized = normalize_accession(accession)
@@ -58,7 +70,7 @@ class GeoClient:
         return _build_source(normalized, soft, catalog)
 
     def _fetch_soft(self, accession: str) -> str:
-        response = self._http_client.get(
+        response = self._get(
             "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi",
             params={"acc": accession, "targ": "self", "form": "text", "view": "quick"},
             headers={"Accept": "text/plain"},
@@ -72,7 +84,7 @@ class GeoClient:
     def _fetch_counts_catalog(self, accession: str) -> tuple[dict[str, Any], ...]:
         """Read NCBI's metadata catalog, never construct a candidate download URL."""
 
-        response = self._http_client.get(
+        response = self._get(
             "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
             params={"db": "gds", "term": f"{accession}[ACCN]", "retmode": "json"},
             headers={"Accept": "application/json"},

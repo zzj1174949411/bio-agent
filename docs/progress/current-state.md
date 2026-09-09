@@ -1,12 +1,12 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-09-08
+**最后更新：** 2026-09-09
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 22 已完成 GSE 元数据发现与候选分类；下一编号任务为 23（受限下载与原始文件发布）。Task 15 的旧远端发布与剩余手工演示状态独立保留。
+**当前阶段：** Task 23 已完成 GEO 受限下载与原始文件发布；下一编号任务为 24（样本映射、标准化和共享 Dataset 入口）。Task 15 的旧远端发布与剩余手工演示状态独立保留。
 
 ## 恢复工作时先做什么
 
@@ -412,11 +412,22 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - TDD 红灯：新增测试首次因 `ModuleNotFoundError: No module named 'bioagent.geo'` 在收集阶段失败。绿灯：`uv run --offline pytest tests/unit/geo/test_geo_client.py -v -p no:cacheprovider` 为 **9 passed**，全部 HTTP 使用 `httpx.MockTransport` 与明确标记为 synthetic 的本地 SOFT/catalog fixtures；未访问公开 GSE、真实模型或 Key。
 - 相关回归 `uv run --offline pytest tests/unit/geo tests/unit/datasets -q -p no:cacheprovider --basetemp=runs/task22-regression --tb=short` 为 **53 passed**；全仓 Ruff、mypy（57 个源文件）及八项 pre-commit hooks 通过。临时 pre-commit 空缓存因受限网络无法获取 hook 环境，随后使用已有本地 hook 缓存完成门禁；未安装或更新依赖。
 - `git diff --check` 已运行，唯一失败是任务 21 已登记且本次未触碰的 `renv/activate.R` 自动空白改动；任务 22 暂存文件的 `git diff --cached --check` 通过。
-- 未实现任务 23 的下载、重定向、DNS/TLS、gzip、缓存或资源限制，也未接 API、对话动作、工作台、样本映射、Dataset 导入、统计执行、Skills/MCP、push 或 PR 操作。
+- 任务 22 提交时尚未实现下载、重定向、DNS/TLS、gzip、缓存或资源限制，也未接 API、对话动作、工作台、样本映射、Dataset 导入、统计执行、Skills/MCP、push 或 PR 操作；这些下载边界已在本次任务 23 完成。
+
+## Task 23 受限下载与原始文件发布
+
+- 会话开始已确认任务 22 提交 `0f5988d`、分支 `agent/bio-agent-mvp` 和既有 `renv/activate.R` 未暂存空白改动；后者全程未恢复、格式化、暂存或提交。
+- TDD 红灯：新增测试首次因 `bioagent.geo.download` 与 `bioagent.geo.transport` 尚不存在而收集失败。首次绿化运行遇到 Windows 默认 pytest 临时目录权限错误，改用 worktree 内 `runs/task23-*` basetemp 后得到有效结果。
+- `GeoTransport` 只接受 `www.ncbi.nlm.nih.gov` / `ftp.ncbi.nlm.nih.gov`，将官方 HTTP/FTP 规范化为 HTTPS 443；拒绝 userinfo、非默认端口、片段、跨允许主机重定向、超过 3 跳、私网/loopback/link-local/reserved IPv4/IPv6、DNS rebinding 和 TLS 证书错误。每跳重新解析并把连接绑定到已验证 IP，默认 socket connector 保持 TLS hostname 校验；测试通过注入 resolver/connector，不访问公网。
+- `GeoDownloader` 使用服务器策略限额：单文件 100 MiB、实例累计 300 MiB、gzip 展开 200 MiB、压缩输入 100 MiB、磁盘预留 400 MiB、连接 10 秒、总计 300 秒、最多重试 2 次与 Retry-After 60 秒上限。流式 SHA-256、Content-Length 与实际字节双重检查、取消/超时/429/502/503/504 错误码、共享 2 请求/秒 limiter 均为确定性代码。
+- 下载和 gzip 展开只写独占 UUID `.part`，检查路径边界、符号链接、特殊源文件和已存在目标；成功后 fsync 并以不覆盖的原子 hard-link 发布，失败只清理本次临时文件。哈希不匹配返回 `SOURCE_CHANGED`，损坏/超限 gzip 不发布目标。
+- `GeoClient` 保留任务 22 的 MockTransport 兼容测试，同时允许生产调用方注入同一 `GeoTransport`；没有接 API/UI、样本映射、Dataset 导入、Skills/MCP 或统计执行。
+- 有效定向测试：`tests/unit/geo/test_geo_download.py` + `tests/integration/test_geo_transport.py` + `tests/unit/geo/test_geo_client.py` 为 **35 passed**；任务 22–23 相关回归（含 Dataset parser/validator/API）为 **88 passed**。Ruff、mypy（59 个源文件）和八项 pre-commit hooks 均通过。
+- 未执行真实公网下载；未读取真实模型 Key；未 push、合并或修改旧 Draft PR。下一任务为 24，需先做 22–24 整体复盘。
 
 ## 下一任务
 
-任务 23：GEO 受限下载与原始文件发布，依赖任务 22。按 [GEO 计划](../superpowers/plans/2026-09-08-geo.md) 领取单个编号任务；本次不提前实现 API、工作台、映射或 Skills/MCP。19–21 整体复盘已完成。
+任务 24：GEO 样本映射、标准化和共享 Dataset 入口，依赖任务 23。按 [GEO 计划](../superpowers/plans/2026-09-08-geo.md) 领取单个编号任务；完成后进行 22–24 整体复盘，不提前实现 API、工作台或 Skills/MCP。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -427,7 +438,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 | 子项目 | 规格 | 计划 | 状态 |
 | --- | --- | --- | --- |
 | A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16–21 已实现 |
-| B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 22 已实现；23–27 待执行 |
+| B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 22–23 已实现；24–27 待执行 |
 | C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 文档已编写，依赖 27 |
 
 设计采用 React/TypeScript + FastAPI 同源工作台、REST/SSE 事件、独立对话存储和 turn 队列；API Key 使用系统凭据存储/环境引用，切换模型只影响新轮次。GEO 下载与样本确认保持科学校验及来源 hash；Skill/MCP 不具有替代分析审批的权限。
@@ -439,12 +450,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 23。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 24。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-geo-design.md 和 2026-09-08-geo.md。
-任务 22 已完成 GSE 元数据发现与候选分类；
-本次只实现任务 23 的受限下载与原始文件发布，先失败测试，再实现和验收。
+任务 23 已完成受限下载与原始文件发布；
+本次只实现任务 24 的样本映射、标准化和共享 Dataset 入口，先失败测试，再实现和验收。
 自动模型测试用 Mock，不读取真实 Key；暂不实现 Skills 或 MCP。
-保持明确人工审批和原统计执行边界。
+保持明确人工审批和原统计执行边界；任务 24 完成后进行 22–24 整体复盘。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```
