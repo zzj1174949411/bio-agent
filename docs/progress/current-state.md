@@ -1,12 +1,12 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-09-09
+**最后更新：** 2026-09-11
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 24 已完成 GEO 样本映射、标准化和共享 Dataset 入口；下一编号任务为 25（GEO 后台任务与对话动作）。Task 15 的旧远端发布与剩余手工演示状态独立保留。
+**当前阶段：** Task 26 已完成 GEO 候选选择、下载进度和样本映射界面；下一编号任务为 27（来源绑定、真实统计端到端与文档）。Task 15 的旧远端发布与剩余手工演示状态独立保留。
 
 ## 恢复工作时先做什么
 
@@ -14,7 +14,7 @@
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
 4. 阅读下文“下一阶段设计与计划”，再读取 2026-09-08 GEO 设计/计划；保留 Task 15 的历史发布记录。
-5. 只领取任务 25，不把 Skills/MCP 提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。22–24 整体复盘已完成；任务 24 是当前已完成检查点。
+5. 只领取任务 27，不把 Skills/MCP 提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。22–24 整体复盘已完成；任务 26 是当前已完成检查点。
 
 ## 已完成
 
@@ -446,9 +446,17 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 定向 GEO service/API（`tests/unit/geo/test_geo_service.py`、`tests/integration/api/test_geo.py`）为 **33 passed**；`tests/integration/api tests/unit/workbench tests/unit/geo` 回归为 **171 passed**。全量 Python 回归为 **547 passed、1 skipped**，跳过项为 Windows 目录 symlink 权限。
 - 全仓 Ruff、`mypy src` 和 8 项 pre-commit hooks 全通过；质量复审覆盖下载/取消线性化、mapping 请求体上限、后台任务关停、发布失败 dataset 补偿、受限 GEO action、事件持久化、恢复策略和错误映射。测试全部使用 Mock/本地 fixture，未访问公开 GEO、未调用真实模型或读取真实 Key，未执行真实 R 工作台验收。Task25 已本地提交，未 push、合并或修改 Draft PR。
 
+## Task 26 候选选择、映射和分组界面
+
+- TDD 红灯先创建 `GeoSourceCard` 与 `SampleMapping` 组件测试；首次 Vitest 因三个 GEO 组件文件尚不存在、Vite 无法 resolve import 而失败，未写生产组件前已记录该预期失败。
+- 新增来源候选卡、下载进度、样本映射和分组组件。候选卡明确显示来源元数据、证据、文件名、已知/未知大小、100 MiB 单文件上限和官方记录；NORMALIZED/UNSUPPORTED 均不可下载，UNKNOWN 必须由用户确认 raw counts。进度只对已知大小计算百分比，取消后显示服务真实终态。
+- 映射区显示矩阵列、GSM、原始 characteristics 与分组，允许改正映射、不自动删除行；要求一对一映射、显式两组、每组至少两个样本，并在提交前展示 numerator 相对 denominator、重复数与排除样本。source revision 或 raw SHA-256 改变时清空确认并要求再次确认；服务错误保留表单编辑并可取消回到候选列表。UNKNOWN 在页面刷新后仍需要在映射提交前再次确认类型。
+- `ChatTimeline` 订阅既有 `geo.source` / `geo.updated` SSE 事件，并通过资源 GET 刷新 source/import 状态；选中含 `geo_source_id` 的对话时也会恢复来源卡，网络重连重放事件不会靠浏览器本地猜测进度。客户端将 revision 与 raw SHA-256 原样提交 selection。
+- 前端验证：`npm --prefix frontend run test -- --run` 为 **12 files / 24 passed**；typecheck、production build 均退出 0。相关 Python 回归、Ruff、mypy 和 pre-commit 门禁结果在本任务提交前记录；所有 UI 测试使用 fixture/mock，未访问 GEO 网络、真实模型或 Key。`renv/activate.R` 的既有空白修改保持未暂存、未格式化。
+
 ## 下一任务
 
-任务 26：候选选择、映射和分组界面，依赖任务 25。按 [GEO 计划](../superpowers/plans/2026-09-08-geo.md) 领取单个编号任务；不提前实现任务 27、Skills 或 MCP。
+任务 27：来源绑定、真实统计端到端与文档，依赖任务 26。按 [GEO 计划](../superpowers/plans/2026-09-08-geo.md) 领取单个编号任务；不提前实现 Skills 或 MCP。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -459,7 +467,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 | 子项目 | 规格 | 计划 | 状态 |
 | --- | --- | --- | --- |
 | A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16–21 已实现 |
-| B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 22–25 已实现；26–27 待执行 |
+| B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 22–26 已实现；27 待执行 |
 | C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 文档已编写，依赖 27 |
 
 设计采用 React/TypeScript + FastAPI 同源工作台、REST/SSE 事件、独立对话存储和 turn 队列；API Key 使用系统凭据存储/环境引用，切换模型只影响新轮次。GEO 下载与样本确认保持科学校验及来源 hash；Skill/MCP 不具有替代分析审批的权限。
