@@ -452,7 +452,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 新增来源候选卡、下载进度、样本映射和分组组件。候选卡明确显示来源元数据、证据、文件名、已知/未知大小、100 MiB 单文件上限和官方记录；NORMALIZED/UNSUPPORTED 均不可下载，UNKNOWN 必须由用户确认 raw counts。进度只对已知大小计算百分比，取消后显示服务真实终态。
 - 映射区显示矩阵列、GSM、原始 characteristics 与分组，允许改正映射、不自动删除行；要求一对一映射、显式两组、每组至少两个样本，并在提交前展示 numerator 相对 denominator、重复数与排除样本。source revision 或 raw SHA-256 改变时清空确认并要求再次确认；服务错误保留表单编辑并可取消回到候选列表。UNKNOWN 在页面刷新后仍需要在映射提交前再次确认类型。
 - `ChatTimeline` 订阅既有 `geo.source` / `geo.updated` SSE 事件，并通过资源 GET 刷新 source/import 状态；选中含 `geo_source_id` 的对话时也会恢复来源卡，网络重连重放事件不会靠浏览器本地猜测进度。客户端将 revision 与 raw SHA-256 原样提交 selection。
-- 前端验证：`npm --prefix frontend run test -- --run` 为 **12 files / 24 passed**；typecheck、production build 均退出 0。相关 Python 回归、Ruff、mypy 和 pre-commit 门禁结果在本任务提交前记录；所有 UI 测试使用 fixture/mock，未访问 GEO 网络、真实模型或 Key。`renv/activate.R` 的既有空白修改保持未暂存、未格式化。
+- 前端验证：`npm --prefix frontend run test -- --run` 为 **12 files / 24 passed**；typecheck、production build 均退出 0。`uv run --offline pytest tests/integration/api tests/unit/workbench tests/unit/geo -q -p no:cacheprovider` 为 **171 passed**；Ruff、mypy 和 8 项 pre-commit hooks 均通过。所有 UI 测试使用 fixture/mock，未访问 GEO 网络、真实模型或 Key。`renv/activate.R` 的既有空白修改保持未暂存、未格式化。
 
 ## 下一任务
 
@@ -479,12 +479,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 26。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 27。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-geo-design.md 和 2026-09-08-geo.md。
-任务 25 已完成 GEO 后台任务、API 与对话动作；
-本次只实现任务 26 的候选选择、映射和分组界面，先失败测试，再实现和验收。
-自动模型测试用 Mock，不读取真实 Key；暂不实现 Skills 或 MCP。
-保持明确人工审批和原统计执行边界；不要提前实现任务 27、Skills 或 MCP。
+任务 26 已完成 GEO 候选选择、映射和分组界面；
+本次只实现任务 27 的来源绑定、真实统计端到端与文档，先失败测试，再实现和验收。
+自动模型测试用 Mock，不读取真实 Key；不得提前实现 Skills 或 MCP。
+保持明确人工审批和原统计执行边界；不要提前实现任务 28、Skills 或 MCP。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```
