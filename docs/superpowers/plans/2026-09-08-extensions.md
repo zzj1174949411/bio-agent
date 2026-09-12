@@ -241,7 +241,7 @@ git commit -m "feat(任务31): 接通Skill选择与受控MCP工具循环"
 **创建：** `frontend/src/features/extensions/{SkillSettings,McpSettings,ToolPolicyEditor,ToolApprovalCard}.tsx`、`SkillSettings.test.tsx`、`McpSettings.test.tsx`、`ToolApprovalCard.test.tsx`。
 **修改：** `frontend/src/api/{types,client}.ts`、`frontend/src/App.tsx`、`frontend/src/features/chat/ChatTimeline.tsx`、`frontend/src/styles.css`。
 
-- [ ] 写批准卡展示目标且需显式点击测试。ToolApprovalCard 的 `request` 包含 id/tool/target/arguments/capabilityRevision/argumentsHash/expiresAt，`onDecide` 只在用户点击触发。
+- [x] 写批准卡展示目标且需显式点击测试。ToolApprovalCard 的 `request` 包含 id/tool/target/arguments/capabilityRevision/argumentsHash/expiresAt，`onDecide` 只在用户点击触发。
 
 ```tsx
 import { render, screen } from "@testing-library/react";
@@ -260,10 +260,10 @@ it("shows the destination without approving on render", () => {
 });
 ```
 
-- [ ] 运行 `npm --prefix frontend run test -- --run`，预期扩展组件缺失。
-- [ ] Skills 页显示配置根、内容/引用预览、组合 hash、启停、扫描错误；修改文件提示重新启用。MCP 页提供两种 transport 分支表单、env/header 凭据引用、精确命令/endpoint 预览、连接/断开、协议与工具目录；点击连接前必须已有用户保存的配置，不根据聊天自动填可执行命令。
-- [ ] ToolPolicyEditor 展示 schema 和数据去向，默认为每次确认；永久 ALLOW_READ 明确显示作用于哪个 capability revision。ToolApprovalCard 展示名称/目标/规范化参数、过期状态和批准/拒绝，禁用旧 revision 与重复点击。工具进度、错误、取消和 unknown outcome 文案准确，原始结果折叠且不执行 HTML。
-- [ ] 组件测试覆盖 secret 不回显/写入后清空、参数改动旧批准失效、模型 Key 不用于 MCP、注入文本只作文本、等待时切换设置不改旧卡、服务断开重连、过期/拒绝、键盘和窄屏。执行 test/typecheck/build 全通过与共同门禁：
+- [x] 运行 `npm --prefix frontend run test -- --run`，预期扩展组件缺失。
+- [x] Skills 页显示配置根、内容/引用预览、组合 hash、启停、扫描错误；修改文件提示重新启用。MCP 页提供两种 transport 分支表单、env/header 凭据引用、精确命令/endpoint 预览、连接/断开、协议与工具目录；点击连接前必须已有用户保存的配置，不根据聊天自动填可执行命令。
+- [x] ToolPolicyEditor 展示 schema 和数据去向，默认为每次确认；永久 ALLOW_READ 明确显示作用于哪个 capability revision。ToolApprovalCard 展示名称/目标/规范化参数、过期状态和批准/拒绝，禁用旧 revision 与重复点击。工具进度、错误、取消和 unknown outcome 文案准确，原始结果折叠且不执行 HTML。
+- [x] 组件测试覆盖 secret 不回显/写入后清空、参数改动旧批准失效、模型 Key 不用于 MCP、注入文本只作文本、等待时切换设置不改旧卡、服务断开重连、过期/拒绝、键盘和窄屏。执行 test/typecheck/build 全通过与共同门禁：
 
 ```powershell
 npm --prefix frontend run test -- --run
