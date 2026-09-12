@@ -278,9 +278,9 @@ git commit -m "feat(任务32): 增加Skills与MCP设置及工具确认界面"
 
 **依赖：** 32。
 **创建：** `tests/e2e/test_extensions_workflow.py`、`frontend/e2e/extensions.spec.ts`、`docs/extensions.md`、`examples/skills/bulk-rnaseq-review/SKILL.md`、`examples/mcp/readonly_server.py`。
-**修改：** `README.md`、`docs/workbench.md`、`docs/architecture.md`、`SECURITY.md`、`.github/workflows/ci.yml`、`scripts/check.ps1`、`tests/unit/test_check_script.py`。
+**修改：** `README.md`、`docs/workbench.md`、`docs/architecture.md`、`SECURITY.md`、`.github/workflows/ci.yml`、`scripts/check.ps1`、`src/bioagent/extensions/gateway.py`、`frontend/src/App.tsx`、`frontend/src/features/extensions/McpSettings.tsx`、`tests/unit/test_check_script.py`。
 
-- [ ] 写跨重启批准不重放的端到端测试。使用任务 29 真实 SDK fixture server、Mock 模型、临时 DB，记录 call count；等待批准时 kill/recreate 应使旧批准失效，调用已发出但结果未保存时状态必须 UNKNOWN，不能自动再发。浏览器测试固定只读 echo 示例：
+- [x] 写跨重启批准不重放的端到端测试。使用任务 29 真实 SDK fixture server、Mock 模型、临时 DB，记录 call count；等待批准时 kill/recreate 应使旧批准失效，调用已发出但结果未保存时状态必须 UNKNOWN，不能自动再发。浏览器测试固定只读 echo 示例：
 
 ```typescript
 import { test, expect } from "@playwright/test";
@@ -293,10 +293,10 @@ test("extension settings explain transport choice", async ({ page }) => {
 });
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/e2e/test_extensions_workflow.py -v -p no:cacheprovider` 和 `npm --prefix frontend run e2e -- extensions.spec.ts`；先记录演示/恢复集成缺口，再补齐，不用删断言获得通过。
-- [ ] 完成可复制的本地示例 Skill 与只读 MCP server（使用任务 29 锁定 SDK），明确 Skills 只是说明、MCP 返回不是统计证据。文档写入绝对程序路径/argv/env refs/HTTP endpoint 配置步骤、连接和权限、禁用/清理、版本兼容、限额及取消不能回滚远端的语义。示例数据全部合成，凭据字段只用环境变量名称。
-- [ ] 端到端覆盖 stdio/HTTP 两种 transport、Skill 显式/模型选择、调用确认与拒绝、只读授权 schema 变化、模型切换、超时/取消/重启、恶意输出、无 Key 工作台可打开。检查示例服务关闭后无遗留自己启动的子进程；旧 Streamlit 与 GEO/R 路径继续通过。自动浏览器审批仅针对本地合成 fixture，不访问真实账户工具。
-- [ ] CI 固定 SDK/Node/lockfile，执行本地 fixture 测试；在完整门禁执行以下命令，记录实际数量和所有 skip，不把 HTTP 成功等同科学成功：
+- [x] 运行 `uv run --offline pytest tests/e2e/test_extensions_workflow.py -v -p no:cacheprovider` 和 `npm --prefix frontend run e2e -- extensions.spec.ts`；先记录演示/恢复集成缺口，再补齐，不用删断言获得通过。
+- [x] 完成可复制的本地示例 Skill 与只读 MCP server（使用任务 29 锁定 SDK），明确 Skills 只是说明、MCP 返回不是统计证据。文档写入绝对程序路径/argv/env refs/HTTP endpoint 配置步骤、连接和权限、禁用/清理、版本兼容、限额及取消不能回滚远端的语义。示例数据全部合成，凭据字段只用环境变量名称。
+- [x] 端到端覆盖 stdio/HTTP 两种 transport、Skill 显式/模型选择、调用确认与拒绝、只读授权 schema 变化、模型切换、超时/取消/重启、恶意输出、无 Key 工作台可打开。检查示例服务关闭后无遗留自己启动的子进程；旧 Streamlit 与 GEO/R 路径继续通过。自动浏览器审批仅针对本地合成 fixture，不访问真实账户工具。
+- [x] CI 固定 SDK/Node/lockfile，执行本地 fixture 测试；在完整门禁执行以下命令，记录实际数量和所有 skip，不把 HTTP 成功等同科学成功：
 
 ```powershell
 uv run --offline pytest tests/e2e/test_extensions_workflow.py -v -p no:cacheprovider
@@ -305,10 +305,10 @@ powershell -ExecutionPolicy Bypass -File scripts/check.ps1
 uv run --offline pre-commit run --all-files
 ```
 
-- [ ] **31–33 整体复盘**检查单 Agent 边界、无任意执行、无自动下载软件、无密钥进入证据、统计审批未被绕过。文档记录已验证客户端版本、已支持 transport 和真实手工演示结果；更新下一步，不自行扩大到新统计方法。
+- [x] **31–33 整体复盘**检查单 Agent 边界、无任意执行、无自动下载软件、无密钥进入证据、统计审批未被绕过。文档记录已验证客户端版本、已支持 transport 和真实手工演示结果；更新下一步，不自行扩大到新统计方法。
 
 ```powershell
-git add tests/e2e/test_extensions_workflow.py frontend/e2e/extensions.spec.ts docs/extensions.md examples/skills/bulk-rnaseq-review/SKILL.md examples/mcp/readonly_server.py README.md docs/workbench.md docs/architecture.md SECURITY.md .github/workflows/ci.yml scripts/check.ps1 tests/unit/test_check_script.py docs/superpowers/plans/2026-09-08-extensions.md docs/progress/current-state.md
+git add tests/e2e/test_extensions_workflow.py frontend/e2e/extensions.spec.ts docs/extensions.md examples/skills/bulk-rnaseq-review/SKILL.md examples/mcp/readonly_server.py README.md docs/workbench.md docs/architecture.md SECURITY.md .github/workflows/ci.yml scripts/check.ps1 src/bioagent/extensions/gateway.py frontend/src/App.tsx frontend/src/features/extensions/McpSettings.tsx tests/unit/test_check_script.py docs/superpowers/plans/2026-09-08-extensions.md docs/progress/current-state.md
 git diff --cached --check
 git commit -m "feat(任务33): 完成扩展工具端到端验收与使用文档"
 ```

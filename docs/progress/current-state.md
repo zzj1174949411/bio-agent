@@ -510,9 +510,22 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - Tool policy 页展示 schema、服务数据去向与 capability revision，默认 `CONFIRM`；调用卡仅由显式批准/拒绝触发，安全展示目标、规范化参数、hash/revision/过期状态，旧 revision、过期或重复点击均不可用。原始工具结果使用折叠文本节点显示，不注入 HTML；等待时仅更新当前 revision 状态，不改写已经展示的目标或参数快照。
 - 验证：前端全量 Vitest **15 files / 27 passed**，`npm --prefix frontend run typecheck`、`npm --prefix frontend run build` 均通过。最小后端/API 静态检查 `uv run --offline --no-sync pytest tests/integration/api/test_extensions.py -q -p no:cacheprovider --basetemp .pytest-task32-api` 为 **3 passed**，`uv run --offline --no-sync ruff check .` 通过。未执行 R、全量 Python 或 Task33 e2e；未读取真实 Key、调用公网 MCP/模型服务、push 或合并。
 
-## 下一任务
+## Task 33 扩展端到端、恢复和使用文档
 
-任务 33：扩展端到端、恢复和使用文档，依赖任务 32。按 [扩展计划](../superpowers/plans/2026-09-08-extensions.md) 领取单个编号任务；先补跨重启批准不重放与浏览器扩展设置的失败测试，再实现端到端、示例和文档范围。
+- 会话开始确认既有 `.worktrees/bio-agent-mvp`、`agent/bio-agent-mvp` 分支与 Task32 提交 `b3a5b53`；保留用户已有 `renv/activate.R` 空白改动，未恢复、格式化、暂存或提交。
+- TDD 红灯先新增计划指定的两个 e2e 文件。Python 首次运行在工作区 uv 缓存替代后收集为 3 项，其中 stdio/HTTP 2 项通过，跨重启未知结果断言因缺少 `action.failed` 审计而失败；Playwright 首次在等待不存在的“设置”入口超时。两项失败均对应真实缺口，未改写断言绕过。
+- 修复 ToolGateway：工具连接断开、取消、未知结果、过大结果、MCP isError 和输出 schema 错误均写入脱敏 `action.failed` 事件；未知结果保持 `TOOL_OUTCOME_UNKNOWN`，不自动重试。新增 e2e 参数化验证任务 29 的真实 MCP SDK fixture stdio/HTTP；重启重新打开扩展数据库后撤销旧批准，call count 保持一次。
+- 设置页演示入口统一为“设置”，提供 Skills/MCP 页签和“添加 MCP 服务”；无模型 Key 时仍可加载工作台。新增合成 [bulk-rnaseq-review Skill](../../examples/skills/bulk-rnaseq-review/SKILL.md) 与 [只读 MCP fixture](../../examples/mcp/readonly_server.py)，以及 [扩展配置指南](../extensions.md)，记录绝对 executable/argv/cwd、env/header refs、HTTP endpoint、连接/权限/禁用/清理、SDK 版本、限额和取消不能回滚远端的语义。
+- CI/统一门禁将本地扩展 Python e2e 纳入 Python suite，Node 22.12、`mcp==2.2.0` 与 lockfile 继续固定；浏览器只走本地 route fixture，不执行自动批准或真实账户工具。README、工作台、架构和安全说明均补充 Skills/MCP 与统计证据边界。
+- 验证：定向 Python `tests/e2e/test_extensions_workflow.py` **3 passed**；扩展 Playwright **1 passed**，完整前端 Playwright **3 passed**；Vitest **15 files / 27 passed**，typecheck/build 通过；统一 `scripts/check.ps1` **600 passed、2 skipped、1 deselected**，R testthat **37 passed**，R/DESeq2 e2e **13 passed**；pre-commit **8 hooks passed**。skip 为 Windows 目录 symlink 权限；pytest 有 Windows 缓存目录 WinError 5 警告。首次 sandbox 运行因 `.venv` 权限拒绝，获准外部环境重跑后门禁通过；未访问公网、真实 GEO/MCP/模型 Key，未 push、合并或改 PR。
+
+## 31–33 整体复盘
+
+- 单 Agent 边界保持：Task31 只允许受约束 action loop，Task32 只做设置/策略/批准 UI，Task33 只补本地 fixture、恢复审计和文档；没有多 Agent 编排或新统计方法。
+- 无任意执行与自动下载：Skill 仅本地文本快照；MCP 只能运行用户已保存的绝对 executable/argv 或完整 endpoint，不接受聊天生成命令，不使用 `npx -y` 或市场安装。
+- 无凭据进入证据：模型 Key 与 MCP 独立 refs 只在连接请求边界使用；secret 不进入 SQLite、事件、checkpoint、manifest、日志或模型上下文；MCP 返回带不可信标签且不是统计证据。
+- 统计审批未绕过：MCP policy/批准不改变 AnalysisPlan 的 revision/hash、R attempt、QC 或报告；DESeq2 仍需原人工分析审批。取消、重启和已发出未知结果均不自动重发远端调用。
+- 已验证客户端/transport：Node `v24.15.0`（CI 固定 `22.12.0`）、npm `11.12.1`、uv `0.12.5`、R `4.5.2`、MCP SDK `2.2.0`；本地真实 SDK fixture 覆盖 stdio 与 Streamable HTTP，浏览器仅使用合成 route fixture。未做真实账户手工联调，真实模型 API 由用户后续明确配置。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -524,7 +537,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 | --- | --- | --- | --- |
 | A 工作台与模型 | [设计](../superpowers/specs/2026-09-08-workbench-design.md) | [16–21](../superpowers/plans/2026-09-08-workbench.md) | 16–21 已实现 |
 | B GEO 数据接入 | [设计](../superpowers/specs/2026-09-08-geo-design.md) | [22–27](../superpowers/plans/2026-09-08-geo.md) | 22–27 已实现 |
-| C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 28–32 已实现，33 待端到端与文档验收 |
+| C Skills/MCP | [设计](../superpowers/specs/2026-09-08-extensions-design.md) | [28–33](../superpowers/plans/2026-09-08-extensions.md) | 28–33 已实现，真实 API/账户联调由用户后接 |
 
 设计采用 React/TypeScript + FastAPI 同源工作台、REST/SSE 事件、独立对话存储和 turn 队列；API Key 使用系统凭据存储/环境引用，切换模型只影响新轮次。GEO 下载、样本确认、source/dataset 绑定和 run provenance 已通过 Task27；Skill/MCP 不具有替代分析审批的权限。
 
@@ -535,12 +548,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 33。进入既有 .worktrees/bio-agent-mvp，确认
+扩展计划任务 28–33 已完成。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-extensions-design.md 和 2026-09-08-extensions.md。
-任务 28–32 已完成本地 Skill、MCP stdio/Streamable HTTP 客户端、工具 policy/schema/一次性批准、
-对话工具循环，以及扩展设置和调用确认卡；本次只实现任务 33 的端到端、恢复、示例和使用文档，先失败测试，再实现和验收。
+任务 28–33 已完成本地 Skill、MCP stdio/Streamable HTTP 客户端、工具 policy/schema/一次性批准、
+对话工具循环、扩展设置与调用确认卡、端到端恢复和使用文档；真实模型 API/账户联调由用户后续明确配置。
 自动模型测试用 Mock，不读取真实 Key；不得提前扩大到计划外的功能范围。
-保持明确人工审批和原统计执行边界；不要回改已完成的任务 28–32。
-完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
+保持明确人工审批和原统计执行边界；不要回改已完成的任务 28–33。
+如需继续，先获得用户明确授权再做真实 API/账户联调；保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

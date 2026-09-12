@@ -33,6 +33,8 @@ npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173
 
 进入工作台后先创建项目和对话，选择或上传 counts/metadata 数据集，再在 Composer 中选择本轮模型并发送目标。Enter 发送，Shift+Enter 换行，中文输入法组合输入不会发送；运行中的 turn 会禁用重复发送并显示停止入口。模型设置里的凭据只发送到后端，保存后清空输入，不写入 localStorage。
 
+“设置”入口还包含 Skills 与 MCP。Skills 只读取本地说明快照；MCP 必须先保存用户填写的绝对 stdio 命令/argv 或完整 Streamable HTTP endpoint，再显式连接。工具目录默认每次确认，旧 capability revision、过期批准和重启后的旧批准都会失效。详见 [Skills 与 MCP 扩展指南](extensions.md)。
+
 模型输出只能产生回答、澄清或分析计划。计划进入原有人工审批卡后，批准当前 revision 才会创建统计 attempt；审批前 R 调用次数保持为零。澄清回答携带 request ID 和 revision，过期响应由后端拒绝。
 
 完成运行后，右侧面板显示运行状态、QC、图表、sandbox 报告 iframe 和逐个 artifact 下载。下载链接来自不透明 artifact ID，服务端重新核对 manifest 与 SHA-256；工作台不提供删除科研证据的按钮。
@@ -58,4 +60,4 @@ uv run pre-commit run --all-files
 
 前端单项检查为 `npm --prefix frontend ci`、`test -- --run`、`typecheck`、`build` 和 `e2e`。后端日志在启动终端中显示；API 错误使用稳定 `detail.code`，不要把请求体或凭据加入日志。`/health` 表示进程在线，`/ready` 只表示依赖可用，不代表模型请求或 DESeq2 已完成。
 
-任务 21 的浏览器 fixture 和 Python e2e 使用合成 counts/metadata 与 Mock 模型；真实 R 只在合成数据验收中运行，真实模型 API、GEO、Skills 和 MCP 不属于本阶段。
+浏览器 fixture 和 Python e2e 使用合成数据、任务 29 的本地 MCP fixture 与 Mock 模型，不访问公网、真实账户或模型 Key。真实 R 只在合成数据验收中运行；MCP 输出始终是不可信文本，不能成为统计证据。

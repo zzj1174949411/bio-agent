@@ -234,23 +234,80 @@ class ToolGateway:
                 turn_remaining_seconds=turn_remaining_seconds,
             )
         except McpClientError as exc:
+            self._audit(
+                conversation_id, turn_id, qualified_tool_name, descriptor, arg_hash, exc.code
+            )
             raise ExtensionError(exc.code) from exc
         except asyncio.CancelledError as exc:
+            self._audit(
+                conversation_id,
+                turn_id,
+                qualified_tool_name,
+                descriptor,
+                arg_hash,
+                "TOOL_CANCELLED",
+            )
             raise ExtensionError("TOOL_CANCELLED") from exc
         except Exception as exc:
+            self._audit(
+                conversation_id,
+                turn_id,
+                qualified_tool_name,
+                descriptor,
+                arg_hash,
+                "TOOL_OUTCOME_UNKNOWN",
+            )
             raise ExtensionError("TOOL_OUTCOME_UNKNOWN") from exc
         if not isinstance(result, McpCallResult):
+            self._audit(
+                conversation_id,
+                turn_id,
+                qualified_tool_name,
+                descriptor,
+                arg_hash,
+                "TOOL_OUTCOME_UNKNOWN",
+            )
             raise ExtensionError("TOOL_OUTCOME_UNKNOWN")
         try:
             serialized_size = len(result.model_dump_json().encode("utf-8"))
         except (TypeError, ValueError) as exc:
+            self._audit(
+                conversation_id,
+                turn_id,
+                qualified_tool_name,
+                descriptor,
+                arg_hash,
+                "TOOL_OUTCOME_UNKNOWN",
+            )
             raise ExtensionError("TOOL_OUTCOME_UNKNOWN") from exc
         if serialized_size > MAX_MESSAGE_BYTES:
+            self._audit(
+                conversation_id,
+                turn_id,
+                qualified_tool_name,
+                descriptor,
+                arg_hash,
+                "MCP_RESULT_TOO_LARGE",
+            )
             raise ExtensionError("MCP_RESULT_TOO_LARGE")
         if result.is_error:
+            self._audit(
+                conversation_id, turn_id, qualified_tool_name, descriptor, arg_hash, "TOOL_IS_ERROR"
+            )
             raise ExtensionError("TOOL_IS_ERROR")
         if descriptor.output_schema is not None and result.structured_content is not None:
-            validate_instance(descriptor.output_schema, result.structured_content, output=True)
+            try:
+                validate_instance(descriptor.output_schema, result.structured_content, output=True)
+            except ExtensionError as exc:
+                self._audit(
+                    conversation_id,
+                    turn_id,
+                    qualified_tool_name,
+                    descriptor,
+                    arg_hash,
+                    exc.code,
+                )
+                raise
         self._audit(conversation_id, turn_id, qualified_tool_name, descriptor, arg_hash, None)
         return result
 
@@ -275,4 +332,9 @@ class ToolGateway:
         if error is not None:
             payload["error_code"] = error
         with suppress(ValueError, TypeError):
-            self.workbench.append_event(conversation_id, turn_id, "action.completed", payload)
+            self.workbench.append_event(
+                conversation_id,
+                turn_id,
+                "action.failed" if error is not None else "action.completed",
+                payload,
+            )
