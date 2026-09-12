@@ -8,7 +8,7 @@ from threading import RLock
 from typing import Self
 from uuid import UUID
 
-from bioagent.extensions.models import SkillRecord, SkillSnapshot
+from bioagent.extensions.models import McpServerConfig, SkillRecord, SkillSnapshot
 from bioagent.extensions.skills import SkillValidationError, validate_turn_snapshots
 from bioagent.workbench.store import WorkbenchStore
 
@@ -38,6 +38,18 @@ class SkillStore:
                 versions = db.execute("SELECT version FROM skill_schema_version").fetchall()
                 if versions != [(1,)]:
                     raise SkillValidationError("SKILL_SCHEMA_UNSUPPORTED")
+                mcp_exists = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='mcp_schema_version'"
+                ).fetchone()
+                if mcp_exists is None:
+                    db.execute("CREATE TABLE mcp_schema_version (version INTEGER NOT NULL)")
+                    db.execute("INSERT INTO mcp_schema_version VALUES (1)")
+                    db.execute(
+                        "CREATE TABLE mcp_servers (id TEXT PRIMARY KEY, record TEXT NOT NULL)"
+                    )
+                mcp_versions = db.execute("SELECT version FROM mcp_schema_version").fetchall()
+                if mcp_versions != [(1,)]:
+                    raise SkillValidationError("MCP_SCHEMA_UNSUPPORTED")
         except BaseException:
             self._db.close()
             raise
@@ -146,6 +158,31 @@ class SkillStore:
         if row is None:
             raise SkillValidationError("SKILL_SNAPSHOT_MISSING")
         return SkillSnapshot.model_validate_json(row[0])
+
+    def save_server(self, config: McpServerConfig) -> McpServerConfig:
+        """Persist configuration only; credentials remain in the caller's secret store."""
+        with self._transaction() as db:
+            db.execute(
+                """INSERT INTO mcp_servers (id, record) VALUES (?, ?)
+                   ON CONFLICT(id) DO UPDATE SET record=excluded.record""",
+                (str(config.id), config.model_dump_json()),
+            )
+        return config
+
+    def get_server(self, identity: UUID) -> McpServerConfig:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT record FROM mcp_servers WHERE id=?", (str(identity),)
+            ).fetchone()
+        if row is None:
+            raise SkillValidationError("MCP_SERVER_NOT_FOUND")
+        return McpServerConfig.model_validate_json(row[0])
+
+    def list_servers(self) -> tuple[McpServerConfig, ...]:
+        with self._lock:
+            rows = self._db.execute("SELECT record FROM mcp_servers").fetchall()
+        servers = [McpServerConfig.model_validate_json(row[0]) for row in rows]
+        return tuple(sorted(servers, key=lambda item: str(item.id)))
 
     @staticmethod
     def _get(db: sqlite3.Connection, identity: UUID) -> SkillRecord:

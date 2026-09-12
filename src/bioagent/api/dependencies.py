@@ -24,6 +24,8 @@ from bioagent.domain.runs import RunStatus
 from bioagent.execution.controller import ExecutionController, calculate_plan_hash
 from bioagent.execution.job_runner import JobStatus, LocalJobRunner
 from bioagent.execution.r_runner import RRunner
+from bioagent.extensions.mcp_client import McpClientAdapter
+from bioagent.extensions.store import SkillStore
 from bioagent.geo.client import GeoClient
 from bioagent.geo.download import GeoDownloader
 from bioagent.geo.repository import GeoRepository
@@ -104,6 +106,8 @@ class DependencyContainer:
     max_columns: int
     parse_timeout_seconds: float
     model_profiles: ModelProfileStore
+    extension_store: SkillStore
+    mcp_client: McpClientAdapter
     model_adapter: ModelAdapter
     workbench: WorkbenchStore
     turn_service: TurnService
@@ -165,6 +169,12 @@ def build_dependencies(
     secrets = cast(SecretStore, supplied.get("secret_store") or SystemSecretStore())
     model_profiles = stack.enter_context(
         ModelProfileStore(settings.workbench_db, settings, secrets)
+    )
+    extension_store = stack.enter_context(SkillStore(settings.workbench_db))
+    mcp_client = cast(
+        McpClientAdapter,
+        supplied.get("mcp_client")
+        or McpClientAdapter(secret_resolver=_mcp_secret_resolver(secrets)),
     )
     model_adapter = ModelAdapter(model_profiles)
     workbench = stack.enter_context(WorkbenchStore(settings.workbench_db))
@@ -307,6 +317,8 @@ def build_dependencies(
         max_columns=max_columns,
         parse_timeout_seconds=float(timeout_value),
         model_profiles=model_profiles,
+        extension_store=extension_store,
+        mcp_client=mcp_client,
         model_adapter=model_adapter,
         workbench=workbench,
         turn_service=turn_service,
@@ -328,6 +340,17 @@ def _positive_int(value: object, label: str) -> int:
     if value <= 0:
         raise ValueError(f"{label} must be positive")
     return value
+
+
+def _mcp_secret_resolver(secrets: SecretStore) -> Callable[[str], str | None]:
+    def resolve(reference: str) -> str | None:
+        try:
+            value = secrets.get(reference)
+        except Exception:
+            return None
+        return None if value is None else value.get_secret_value()
+
+    return resolve
 
 
 def _workbench_geo_event_sink(workbench: WorkbenchStore) -> Callable[[dict[str, object]], None]:

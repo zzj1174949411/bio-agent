@@ -6,7 +6,7 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 28 已完成本地 Skill 发现、校验与内容快照；下一编号任务为 29（MCP transport）。Task 15 的旧远端发布与剩余手工演示状态独立保留。
+**当前阶段：** Task 29 已完成 MCP 配置、stdio/Streamable HTTP transport 与连接生命周期；下一编号任务为 30（工具 policy、schema 与一次性批准）。Task 15 的旧远端发布与剩余手工演示状态独立保留。
 
 ## 恢复工作时先做什么
 
@@ -14,7 +14,7 @@
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
 4. 阅读下文“下一阶段设计与计划”，再读取 2026-09-08 GEO 设计/计划；保留 Task 15 的历史发布记录。
-5. 只领取当前编号任务，不把后续范围提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。25–27 整体复盘已完成；任务 28 是当前已完成检查点。
+5. 只领取当前编号任务，不把后续范围提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。25–27 整体复盘已完成；任务 29 是当前已完成检查点。
 
 ## 已完成
 
@@ -472,9 +472,19 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 新增独立版本化 Skill SQLite 表，不改变既有 workbench/checkpoint 表。启用绑定 `expected_hash` 与快照；文件或引用改变会撤销新加载，禁用拒绝新加载，历史快照仍可按 hash 读取。`allowed_tools` 只收窄本地授权集合，未声明时也不扩大本地授权。
 - 定向测试为 **11 passed、1 skipped**；相关 `extensions/workbench/models` 回归为 **82 passed、1 skipped**；skip 为本 Windows 主机不具目录符号链接创建权限，Linux CI 会执行该回归。全仓 Ruff、mypy 与 8 项 pre-commit hooks 已通过。`git diff --check` 仅因既有未暂存 `renv/activate.R` 空白改动失败，Task 28 暂存差异将单独检查。未实现 MCP transport、连接或工具调用，未读取真实 Key、访问网络、push、合并或修改旧 PR。
 
+## Task 29 MCP 配置与两种 transport
+
+- 会话开始确认既有 `.worktrees/bio-agent-mvp`、`agent/bio-agent-mvp` 分支与 Task28 提交 `59c9f1f`；保留用户已有的 `renv/activate.R` 自动空白改动，未恢复、格式化、暂存或提交。
+- TDD 红灯先新增端点与适配器测试；在实现前运行单元测试于收集阶段得到 `ModuleNotFoundError: No module named 'bioagent.extensions.mcp_client'`，符合新客户端模块尚不存在的预期。
+- 按官方 PyPI/GitHub 客户端文档核对并锁定 MCP Python SDK **2.2.0**（`mcp==2.2.0`，含 Streamable HTTP 与 stdio 公共客户端 API）到 `pyproject.toml`/`uv.lock`；SDK 类型仅封装在 `extensions/mcp_client.py`，对外保持 `connect`、`list_tools`、`call_tool`、`disconnect`、`close`。
+- 新增冻结的 `StdioConfig`、`HttpConfig`、`McpServerConfig`、`McpConnection`、`McpTool`、`McpCallResult`，并在 SkillStore 同一 workbench DB 建立独立版本化 MCP 配置表；配置只保存 secret refs，不保存 secret 值。依赖容器注入 `SkillStore` 与 `McpClientAdapter`，解析模型 SecretStore 仅用于显式 MCP refs。
+- stdio 使用 `shell=False`、绝对 executable/cwd、最小继承环境和显式 refs，父进程组退出清理本应用子进程树；连接/发现 10 秒、调用默认 60 秒/最高 300 秒并受 turn 剩余时间约束，最多 8 连接。HTTP 仅允许本地明文或远端 HTTPS，拒绝 userinfo/fragment/凭据 query，禁用重定向并通过 `trust_env=False` 与流式 2 MiB 响应限额隔离请求。
+- 本地 MCP fixture 覆盖 echo、delay、isError、大结果、退出和派生子进程模式；真实 SDK stdio/Streamable HTTP round-trip、协议协商、超时/取消、2 MiB 消息/响应限额、模型 Key 不继承及子进程清理均有测试。有效结果：定向 MCP **24 passed**；`tests/unit/extensions tests/integration/test_mcp_transports.py` **35 passed、1 skipped**（Windows 目录 symlink 权限）。既有 `tests/unit/extensions tests/unit/workbench tests/unit/models tests/integration/api` 回归 **173 passed、1 skipped**。
+- 静态检查：`mypy src`（69 个源文件）、全仓 Ruff 与 8 项 pre-commit hooks 均通过。全量 Python 回归为 **583 passed、2 skipped、2 failed**；失败仅为既有真实 R e2e 在当前 Windows 主机的 `ValueError/EXECUTION_FAILED`（`Rscript` 不在 PATH，且未修改相关执行代码），MCP 定向与扩展相关回归均通过。测试未访问公网 MCP/模型服务、未读取真实模型 Key、未执行任意用户命令；未实现 Task30 policy/schema/API、未 push、合并或修改旧 Draft PR。`git diff --check` 仅报告既有 `renv/activate.R`，本任务暂存差异单独检查。
+
 ## 下一任务
 
-任务 29：MCP 配置与两种 transport，依赖任务 28。按 [扩展计划](../superpowers/plans/2026-09-08-extensions.md) 领取单个编号任务；不要回改 GEO 验收范围。
+任务 30：工具 policy、schema 与一次性批准，依赖任务 29。按 [扩展计划](../superpowers/plans/2026-09-08-extensions.md) 领取单个编号任务；不要回改 GEO 或 MCP transport 验收范围。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -497,12 +507,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 28。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 30。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-extensions-design.md 和 2026-09-08-extensions.md。
-任务 27 已完成 GEO 来源绑定、真实统计端到端与文档；
-本次只实现任务 28 的本地 Skill 发现、校验与内容快照，先失败测试，再实现和验收。
-自动模型测试用 Mock，不读取真实 Key；不得提前实现 MCP 连接或工具调用。
-保持明确人工审批和原统计执行边界；不要提前实现任务 29。
+任务 29 已完成 MCP 配置、stdio/Streamable HTTP 客户端与本地 fixture；
+本次只实现任务 30 的工具 policy、schema 与一次性批准，先失败测试，再实现和验收。
+自动模型测试用 Mock，不读取真实 Key；不得提前实现任务 31 的对话工具循环。
+保持明确人工审批和原统计执行边界；不要回改已完成的任务 29 transport。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

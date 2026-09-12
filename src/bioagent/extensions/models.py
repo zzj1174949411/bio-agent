@@ -1,9 +1,10 @@
 """Validated, immutable data contracts for local Skills."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from pathlib import Path, PureWindowsPath
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 _HASH_PATTERN = r"^[0-9a-f]{64}$"
 
@@ -83,3 +84,120 @@ class SkillScan(BaseModel):
 
     records: tuple[SkillRecord, ...] = ()
     errors: tuple[SkillScanError, ...] = ()
+
+
+class StdioConfig(BaseModel):
+    """User-supplied stdio launch description; values are never shell-expanded."""
+
+    model_config = ConfigDict(frozen=True)
+
+    executable: str = Field(min_length=1, max_length=4096)
+    argv: tuple[str, ...] = ()
+    cwd: str = Field(min_length=1, max_length=4096)
+    env_refs: Mapping[str, str] = Field(default_factory=dict)
+
+    @field_validator("executable", "cwd")
+    @classmethod
+    def absolute_path(cls, value: str) -> str:
+        if "\x00" in value or not (Path(value).is_absolute() or PureWindowsPath(value).drive):
+            raise ValueError("MCP_STDIO_INVALID")
+        return value
+
+    @field_validator("argv")
+    @classmethod
+    def safe_argv(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if any("\x00" in arg for arg in value):
+            raise ValueError("MCP_STDIO_INVALID")
+        return value
+
+    @field_validator("env_refs")
+    @classmethod
+    def safe_env_refs(cls, value: Mapping[str, str]) -> dict[str, str]:
+        result = dict(value)
+        if any(
+            not key or "=" in key or "\x00" in key or not isinstance(ref, str) or not ref.strip()
+            for key, ref in result.items()
+        ):
+            raise ValueError("MCP_STDIO_INVALID")
+        return result
+
+
+class HttpConfig(BaseModel):
+    """Streamable HTTP endpoint and references to independently stored headers."""
+
+    model_config = ConfigDict(frozen=True)
+
+    endpoint: str = Field(min_length=1, max_length=4096)
+    header_refs: Mapping[str, str] = Field(default_factory=dict)
+
+    @field_validator("header_refs")
+    @classmethod
+    def safe_header_refs(cls, value: Mapping[str, str]) -> dict[str, str]:
+        result = dict(value)
+        if any(
+            not key or "\x00" in key or not isinstance(ref, str) or not ref.strip()
+            for key, ref in result.items()
+        ):
+            raise ValueError("MCP_HTTP_INVALID")
+        return result
+
+
+class McpServerConfig(BaseModel):
+    """Versioned MCP connection configuration, without secret material."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: UUID
+    label: str = Field(min_length=1, max_length=120)
+    transport: str = Field(pattern=r"^(stdio|http)$")
+    enabled: bool = True
+    revision: int = Field(default=1, ge=1)
+    stdio: StdioConfig | None = None
+    http: HttpConfig | None = None
+
+    @field_validator("label")
+    @classmethod
+    def nonblank_label(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("MCP_CONFIG_INVALID")
+        return value
+
+    @model_validator(mode="after")
+    def matching_transport(self) -> "McpServerConfig":
+        if (self.transport == "stdio") != (self.stdio is not None) or (
+            self.transport == "http"
+        ) != (self.http is not None):
+            raise ValueError("MCP_CONFIG_INVALID")
+        return self
+
+
+class McpConnection(BaseModel):
+    """Safe connection facts exposed to callers; no endpoint credentials."""
+
+    model_config = ConfigDict(frozen=True)
+
+    server_id: UUID
+    revision: int
+    configured: bool = True
+    protocol_version: str | None = None
+
+
+class McpTool(BaseModel):
+    """Sanitized tool metadata returned by discovery."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    input_schema: dict[str, object] = Field(default_factory=dict)
+    annotations: dict[str, object] = Field(default_factory=dict)
+
+
+class McpCallResult(BaseModel):
+    """Bounded, structured representation of one MCP call result."""
+
+    model_config = ConfigDict(frozen=True)
+
+    content: tuple[object, ...] = ()
+    structured_content: object | None = None
+    is_error: bool = False

@@ -92,7 +92,7 @@ git commit -m "feat(任务28): 增加本地Skill发现校验与内容快照"
 **创建：** `src/bioagent/extensions/mcp_client.py`；`tests/unit/extensions/test_mcp_client.py`、`tests/integration/test_mcp_transports.py`、`tests/fixtures/mcp/{server,child_process}.py`。
 **修改：** `src/bioagent/extensions/{models,store}.py`、`src/bioagent/api/dependencies.py`、`pyproject.toml`、`uv.lock`。
 
-- [ ] 写端点验证失败测试。`validate_http_endpoint(value)` 允许 localhost/127.0.0.1/[::1] HTTP，其他地址必须 HTTPS；禁止 userinfo、fragment，保留合法 path/query（query 不允许凭据）。
+- [x] 写端点验证失败测试。`validate_http_endpoint(value)` 允许 localhost/127.0.0.1/[::1] HTTP，其他地址必须 HTTPS；禁止 userinfo、fragment，保留合法 path/query（query 不允许凭据）。
 
 ```python
 import pytest
@@ -105,9 +105,9 @@ def test_plain_http_is_local_only():
         validate_http_endpoint("http://remote.example/mcp")
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/unit/extensions/test_mcp_client.py tests/integration/test_mcp_transports.py -v -p no:cacheprovider`，预期客户端与 fixture transport 尚不存在。
-- [ ] 查看 MCP 官方正式 release 与对应版本客户端文档，用 `uv add mcp` 获取发布版并锁入 uv.lock，在文档记录实际版本和支持协议；不得把 main 分支 API 直接当已安装接口。公共 adapter 固定 `connect(config)`、`list_tools(server_id)`、`call_tool(server_id,name,arguments,timeout)`、`disconnect(server_id)`、`close()`，底层 SDK 类型只存在 adapter 文件内。测试通过工厂注入 fake session，另外使用真实 SDK 与本地 fixture server 验证两种 transport。
-- [ ] stdio 配置绝对 executable/argv/cwd，进程 shell=False、最小系统环境加显式 secret refs；用户连接动作才启动，禁止根据模型文本安装或生成命令。连接最多 8 个、连接和发现各 10 秒、调用默认 60 秒/最高 300 秒/不超过 turn 剩余时间。HTTP 禁用重定向，secret header 仅发给确切 origin；日志与配置读取只返回 configured 标志。
+- [x] 运行 `uv run --offline pytest tests/unit/extensions/test_mcp_client.py tests/integration/test_mcp_transports.py -v -p no:cacheprovider`，预期客户端与 fixture transport 尚不存在。
+- [x] 查看 MCP 官方正式 release 与对应版本客户端文档，用 `uv add mcp` 获取发布版并锁入 uv.lock，在文档记录实际版本和支持协议；不得把 main 分支 API 直接当已安装接口。公共 adapter 固定 `connect(config)`、`list_tools(server_id)`、`call_tool(server_id,name,arguments,timeout)`、`disconnect(server_id)`、`close()`，底层 SDK 类型只存在 adapter 文件内。测试通过工厂注入 fake session，另外使用真实 SDK 与本地 fixture server 验证两种 transport。
+- [x] stdio 配置绝对 executable/argv/cwd，进程 shell=False、最小系统环境加显式 secret refs；用户连接动作才启动，禁止根据模型文本安装或生成命令。连接最多 8 个、连接和发现各 10 秒、调用默认 60 秒/最高 300 秒/不超过 turn 剩余时间。HTTP 禁用重定向，secret header 仅发给确切 origin；日志与配置读取只返回 configured 标志。
 
 ```python
 from urllib.parse import urlsplit
@@ -122,8 +122,8 @@ def validate_http_endpoint(value: str) -> str:
     return value
 ```
 
-- [ ] fixture 提供 echo（只回显测试参数）、大结果、延迟、返回 isError、退出及派生子进程模式；使用临时端口。测试工具发现/协议协商、失败清理、超时/取消、2 MiB 限额、配置更改不污染在途连接、禁止继承模型 Key、无任意重定向、stdout 协议/stderr 脱敏、退出仅清理自己进程树。HTTP 请求体流式限额和 stdio 消息帧限额需在完整 JSON 分配前生效；若 SDK 缺少公开限额接口，在 adapter transport 层做有界读取，不只事后截断。
-- [ ] 新测试全通过，执行 `uv run --offline pytest tests/unit/extensions tests/integration/test_mcp_transports.py -q -p no:cacheprovider` 与共同门禁，然后提交：
+- [x] fixture 提供 echo（只回显测试参数）、大结果、延迟、返回 isError、退出及派生子进程模式；使用临时端口。测试工具发现/协议协商、失败清理、超时/取消、2 MiB 限额、配置更改不污染在途连接、禁止继承模型 Key、无任意重定向、stdout 协议/stderr 脱敏、退出仅清理自己进程树。HTTP 请求体流式限额和 stdio 消息帧限额需在完整 JSON 分配前生效；若 SDK 缺少公开限额接口，在 adapter transport 层做有界读取，不只事后截断。
+- [x] 新测试全通过，执行 `uv run --offline pytest tests/unit/extensions tests/integration/test_mcp_transports.py -q -p no:cacheprovider` 与共同门禁，然后提交：
 
 ```powershell
 git add src/bioagent/extensions/mcp_client.py src/bioagent/extensions/models.py src/bioagent/extensions/store.py src/bioagent/api/dependencies.py pyproject.toml uv.lock tests/unit/extensions/test_mcp_client.py tests/integration/test_mcp_transports.py tests/fixtures/mcp/server.py tests/fixtures/mcp/child_process.py docs/superpowers/plans/2026-09-08-extensions.md docs/progress/current-state.md
