@@ -349,7 +349,7 @@ class GeoImportService:
             dataset_id = self._datasets.import_geo(normalized)
             try:
                 record = self._repository.publish(
-                    source, candidate, selection, raw_path, normalized
+                    source, candidate, selection, raw_path, normalized, dataset_id=dataset_id
                 )
             except Exception:
                 self._datasets.discard_dataset(dataset_id)

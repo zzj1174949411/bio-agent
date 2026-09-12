@@ -40,6 +40,7 @@ class GeoSourceRecord:
     metadata_sha256: str
     selection_hash: str
     revision: int
+    dataset_id: str | None = None
 
 
 class GeoRepository:
@@ -106,6 +107,7 @@ class GeoRepository:
         content_type: str | None = None,
         etag: str | None = None,
         last_modified: str | None = None,
+        dataset_id: str | None = None,
     ) -> GeoSourceRecord:
         if isinstance(counts, NormalizedDataset):
             normalized = counts
@@ -149,6 +151,7 @@ class GeoRepository:
             selection_digest = selection_hash(raw_sha256, selection.model_dump(mode="json"))
             payload = {
                 "source_id": str(source_id),
+                "dataset_id": dataset_id,
                 "geo_source_id": str(source.id),
                 "accession": source.accession,
                 "title": source.title,
@@ -186,6 +189,7 @@ class GeoRepository:
             metadata_sha256=metadata_sha256,
             selection_hash=selection_digest,
             revision=selection.revision,
+            dataset_id=dataset_id,
         )
 
     create = publish
@@ -225,6 +229,9 @@ class GeoRepository:
                 selection_payload.get("revision"), int
             ):
                 raise ValueError("selection revision missing")
+            dataset_id = payload.get("dataset_id")
+            if dataset_id is not None and not isinstance(dataset_id, str):
+                raise ValueError("dataset ID is invalid")
         except (OSError, TypeError, ValueError, json.JSONDecodeError) as error:
             raise GeoRepositoryError(
                 "GEO_SOURCE_CACHE_TAMPERED", "cached source failed verification"
@@ -241,6 +248,7 @@ class GeoRepository:
             metadata_sha256=payload["metadata_sha256"],
             selection_hash=selection_digest,
             revision=selection_payload["revision"],
+            dataset_id=dataset_id,
         )
 
     get = read
