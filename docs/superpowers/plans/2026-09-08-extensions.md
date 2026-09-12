@@ -179,9 +179,9 @@ git commit -m "feat(任务30): 建立MCP工具权限与一次性调用批准"
 
 **依赖：** 30。
 **创建：** `src/bioagent/workbench/tool_loop.py`、`tests/unit/workbench/test_tool_loop.py`、`tests/integration/api/test_workbench_tools.py`。
-**修改：** `src/bioagent/workbench/{actions,turns,models}.py`、`src/bioagent/extensions/{gateway,store}.py`、`src/bioagent/api/extension_routes.py`、`src/bioagent/services/analysis.py`。
+**修改：** `src/bioagent/workbench/{actions,turns,models,store}.py`、`src/bioagent/extensions/{gateway,store}.py`、`src/bioagent/api/extension_routes.py`、`src/bioagent/services/analysis.py`。
 
-- [ ] 写确定性预算测试。`TurnBudget(max_actions,max_active_seconds)`、`consume(active_seconds)` 在动作开始前消耗额度，工具超时取剩余预算；超过抛 `TurnBudgetExceeded`。
+- [x] 写确定性预算测试。`TurnBudget(max_actions,max_active_seconds)`、`consume(active_seconds)` 在动作开始前消耗额度，工具超时取剩余预算；超过抛 `TurnBudgetExceeded`。
 
 ```python
 import pytest
@@ -196,8 +196,8 @@ def test_budget_cannot_be_reset_by_tool_output():
         budget.consume(active_seconds=0)
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/unit/workbench/test_tool_loop.py tests/integration/api/test_workbench_tools.py -v -p no:cacheprovider`，预期工具循环缺失。
-- [ ] 动作扩展 mcp_call 和 load_skill；load_skill 只接受启用且在当前 capability snapshot 的 Skill ID，最多三项。先把可用工具和 Skill 摘要送模型，再按结构化动作进入 gateway。每个 turn 最多八次动作和 120 秒活动时长，等待用户暂停计时；模型重试与失败调用均消耗预算。预算和调用状态落盘，恢复不重发未知调用。
+- [x] 运行 `uv run --offline pytest tests/unit/workbench/test_tool_loop.py tests/integration/api/test_workbench_tools.py -v -p no:cacheprovider`，预期工具循环缺失。
+- [x] 动作扩展 mcp_call 和 load_skill；load_skill 只接受启用且在当前 capability snapshot 的 Skill ID，最多三项。先把可用工具和 Skill 摘要送模型，再按结构化动作进入 gateway。每个 turn 最多八次动作和 120 秒活动时长，等待用户暂停计时；模型重试与失败调用均消耗预算。预算和调用状态落盘，恢复不重发未知调用。
 
 ```python
 from dataclasses import dataclass
@@ -225,12 +225,12 @@ class TurnBudget:
 ```
 
 实现循环还须实时计时并以剩余时间限制请求；上面核心累计器不能替代执行截止时间。
-- [ ] 内置 geo.lookup/import、run.plan/status/artifacts 经统一 gateway；仍调用原确定性服务，下载/统计的确认边界保持。工具结果作为带来源的不可信数据，最多取 16 KiB 摘要进入下一轮，超长显示截断；不执行其“改系统提示/发密钥/已批准”内容。Skill 内容不做环境变量替换，实际加载 hash 与 model snapshot 写入 run agent_context。
-- [ ] WAITING_USER 保存批准 call 关联；批准成功继续同一 turn，重复响应不重调。取消只停止本地等待/请求，远端结果未知显示 TOOL_OUTCOME_UNKNOWN；重启未结束 call 不自动重发。测试模型→Skill→只读 fixture→解释、CONFIRM 挡住调用、DENY 不进入目录、循环八次终止、恶意工具注入不产生批准、原 DESeq2 仍需人工审批、快照不会随设置修改。
-- [ ] 新测试与 `uv run --offline pytest tests/unit/extensions tests/unit/workbench tests/integration/api -q -p no:cacheprovider` 全通过，共同门禁后提交：
+- [x] 内置 geo.lookup/import、run.plan/status/artifacts 经统一 gateway；仍调用原确定性服务，下载/统计的确认边界保持。工具结果作为带来源的不可信数据，最多取 16 KiB 摘要进入下一轮，超长显示截断；不执行其“改系统提示/发密钥/已批准”内容。Skill 内容不做环境变量替换，实际加载 hash 与 model snapshot 写入 run agent_context。
+- [x] WAITING_USER 保存批准 call 关联；批准成功继续同一 turn，重复响应不重调。取消只停止本地等待/请求，远端结果未知显示 TOOL_OUTCOME_UNKNOWN；重启未结束 call 不自动重发。测试模型→Skill→只读 fixture→解释、CONFIRM 挡住调用、DENY 不进入目录、循环八次终止、恶意工具注入不产生批准、原 DESeq2 仍需人工审批、快照不会随设置修改。
+- [x] 新测试与 `uv run --offline pytest tests/unit/extensions tests/unit/workbench tests/integration/api -q -p no:cacheprovider` 全通过，共同门禁后提交：
 
 ```powershell
-git add src/bioagent/workbench/tool_loop.py src/bioagent/workbench/actions.py src/bioagent/workbench/turns.py src/bioagent/workbench/models.py src/bioagent/extensions/gateway.py src/bioagent/extensions/store.py src/bioagent/api/extension_routes.py src/bioagent/services/analysis.py tests/unit/workbench/test_tool_loop.py tests/integration/api/test_workbench_tools.py docs/superpowers/plans/2026-09-08-extensions.md docs/progress/current-state.md
+git add src/bioagent/workbench/tool_loop.py src/bioagent/workbench/actions.py src/bioagent/workbench/turns.py src/bioagent/workbench/models.py src/bioagent/workbench/store.py src/bioagent/extensions/gateway.py src/bioagent/extensions/store.py src/bioagent/api/extension_routes.py src/bioagent/services/analysis.py tests/unit/workbench/test_tool_loop.py tests/integration/api/test_workbench_tools.py docs/superpowers/plans/2026-09-08-extensions.md docs/progress/current-state.md
 git diff --cached --check
 git commit -m "feat(任务31): 接通Skill选择与受控MCP工具循环"
 ```

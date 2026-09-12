@@ -492,9 +492,19 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 静态检查：全仓 `ruff check .`、`mypy src`、8 项 pre-commit hooks 均通过；pre-commit 首次因缓存目录权限/网络受限，改用工作区缓存并在获准的外部环境完成。未重跑 Task29 已知的两项真实 R e2e；当前主机仍因 `Rscript` 不在 PATH 而失败，保留该限制。未访问公网 MCP/模型服务、未读取真实 Key、未执行任意用户命令。
 - 28–30 整体复盘：Skill 内容仍是本地只读快照，MCP transport 只负责协议适配；gateway 将用户 policy、schema、批准和预算边界集中执行，统计分析审批仍由原 AnalysisPlan 控制。配置/schema/revision 变化不会复用旧批准；凭据只经独立 SecretStore 引用注入，审计与结果不改变 run 状态。范围未扩展到 Task31 对话工具循环、多 Agent 或自动安装。
 
+## Task 31 对话 Skill 选择与受控 MCP 工具循环
+
+- 会话开始确认既有 `.worktrees/bio-agent-mvp`、`agent/bio-agent-mvp` 分支和 Task30 提交 `436ac6b`；保留用户已有的 `renv/activate.R` 空白改动，未恢复、格式化、暂存或提交。
+- TDD 红灯先新增 `test_tool_loop.py` 与 `test_workbench_tools.py`；实现前运行定向测试在收集阶段得到 `ModuleNotFoundError: No module named 'bioagent.workbench.tool_loop'`，符合循环模块尚不存在的预期红灯。
+- 新增 `ToolLoop` 与单调截止时间 `TurnBudget`：每轮最多 8 个 MCP/Skill 动作、120 秒活动时长，动作在调用前预留额度，失败/未知结果不重试；等待批准暂停预算，继续同一 turn 时沿用已落盘计数。工具结果以来源标签和 16 KiB UTF-8 上限摘要进入下一模型轮次，始终作为不可信数据。
+- 新增 `mcp_call`、`load_skill` 动作。模型只收到当前非 DENY 工具和启用 Skill 的元数据；Skill 只从当前能力快照加载，最多三项，不做环境变量展开，授权/哈希变化会拒绝加载。MCP 调用继续统一经 ToolGateway，批准请求保存脱敏 call/参数 hash/capability revision；批准响应复用同一 turn，重复响应冲突，取消/重启撤销未使用批准。
+- 保留 GEO 内置动作与原 `AnalysisService`/DESeq2 审批边界；计划动作的 `agent_context` 绑定 turn 的 model snapshot 及已加载 Skill 名称/hash。新增可查询的当前可用工具 API，不改变完整工具目录供设置页审阅。
+- 定向验证 `tests/unit/workbench/test_tool_loop.py` + `tests/integration/api/test_workbench_tools.py` 为 **8 passed**；相关 `tests/unit/extensions tests/unit/workbench tests/integration/api` 为 **167 passed、1 skipped**，跳过项为 Windows 目录 symlink 权限。Ruff、`mypy src` 与 pre-commit hooks 全部通过。
+- 未读取真实模型 Key、未调用公网 MCP/模型服务、未执行真实 R 分析；Task29 已知 Rscript PATH 限制未重跑。`git diff --check` 仍只报告既有 `renv/activate.R` 空白变更，本任务暂存差异将单独检查。未 push、合并或修改 Draft PR。
+
 ## 下一任务
 
-任务 31：对话中的 Skill 选择与工具循环，依赖任务 30。按 [扩展计划](../superpowers/plans/2026-09-08-extensions.md) 领取单个编号任务；不要回改已完成的 Skill/MCP policy 与 transport 验收范围。
+任务 32：扩展设置和调用确认卡，依赖任务 31。按 [扩展计划](../superpowers/plans/2026-09-08-extensions.md) 领取单个编号任务；不要提前实现任务 33 的端到端/恢复文档范围。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -517,12 +527,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 31。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 32。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-extensions-design.md 和 2026-09-08-extensions.md。
 任务 28–30 已完成本地 Skill、MCP stdio/Streamable HTTP 客户端，以及工具 policy/schema/一次性批准；
-本次只实现任务 31 的对话 Skill 选择与受控工具循环，先失败测试，再实现和验收。
-自动模型测试用 Mock，不读取真实 Key；不得提前实现任务 32 的前端设置与确认卡。
+本次只实现任务 32 的扩展设置与调用确认卡，先失败测试，再实现和验收。
+自动模型测试用 Mock，不读取真实 Key；不得提前实现任务 33 的端到端/恢复文档。
 保持明确人工审批和原统计执行边界；不要回改已完成的任务 28–30。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

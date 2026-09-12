@@ -289,6 +289,15 @@ def list_tools(deps: Deps) -> dict[str, object]:
     return {"items": [tool.model_dump(mode="json") for tool in deps.gateway.list_tools()]}
 
 
+@router.get("/tools/available")
+def list_available_tools(deps: Deps) -> dict[str, object]:
+    """Expose the current model-visible capability snapshot without DENY tools."""
+
+    return {
+        "items": [tool.model_dump(mode="json") for tool in deps.gateway.available_tools()]
+    }
+
+
 @router.patch("/tools/{qualified_tool_name:path}")
 def update_tool_policy(
     qualified_tool_name: str, payload: ToolPolicyPatch, deps: Deps

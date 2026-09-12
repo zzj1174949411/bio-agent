@@ -45,6 +45,7 @@ from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
 from bioagent.workbench.models import TurnStatus
 from bioagent.workbench.store import WorkbenchStore
+from bioagent.workbench.tool_loop import ToolLoop
 from bioagent.workbench.turns import ChatFactory, ConfiguredChatFactory, TurnService
 from bioagent.workflow.graph import build_graph
 
@@ -183,9 +184,18 @@ def build_dependencies(
     workbench = stack.enter_context(WorkbenchStore(settings.workbench_db))
     gateway = ToolGateway(extension_store, mcp_client, workbench)
     factory = cast(
-        ChatFactory, supplied.get("chat_model_factory") or ConfiguredChatFactory(model_profiles)
+        ChatFactory,
+        supplied.get("chat_model_factory")
+        or ConfiguredChatFactory(
+            model_profiles, gateway=gateway, extension_store=extension_store
+        ),
     )
-    turn_service = TurnService(workbench, factory)
+    turn_service = TurnService(
+        workbench,
+        factory,
+        tool_loop=ToolLoop(gateway, extension_store),
+        gateway=gateway,
+    )
     project_root = Path(__file__).resolve().parents[3]
     errors: list[str] = []
 

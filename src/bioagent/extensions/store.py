@@ -425,6 +425,18 @@ class SkillStore:
             )
             return int(result.rowcount)
 
+    def revoke_pending_approvals(self) -> int:
+        """Invalidate unused approvals when the process is restarted."""
+
+        now = datetime.now(UTC).isoformat()
+        with self._transaction() as db:
+            result = db.execute(
+                "UPDATE mcp_approvals SET revoked_at=? "
+                "WHERE used_at IS NULL AND revoked_at IS NULL",
+                (now,),
+            )
+            return int(result.rowcount)
+
     @staticmethod
     def _get(db: sqlite3.Connection, identity: UUID) -> SkillRecord:
         row = db.execute("SELECT record FROM skills WHERE id=?", (str(identity),)).fetchone()

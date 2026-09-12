@@ -47,6 +47,11 @@ class ToolGateway:
     def list_tools(self) -> tuple[ToolDescriptor, ...]:
         return self.store.list_tools()
 
+    def available_tools(self) -> tuple[ToolDescriptor, ...]:
+        """Return the current capability snapshot visible to a model."""
+
+        return tuple(tool for tool in self.list_tools() if tool.policy is not ToolPolicy.DENY)
+
     def get_tool(self, name: str) -> ToolDescriptor:
         if name == "analysis.approve":
             raise ExtensionError("TOOL_NOT_FOUND")
@@ -179,6 +184,9 @@ class ToolGateway:
 
     def revoke_turn(self, turn_id: str) -> int:
         return self.store.revoke_turn(turn_id)
+
+    def revoke_pending_approvals(self) -> int:
+        return self.store.revoke_pending_approvals()
 
     async def call(
         self,
