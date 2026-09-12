@@ -74,6 +74,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "jsonschema" },
     { name = "jinja2" },
     { name = "keyring" },
     { name = "langchain-ollama" },
@@ -105,6 +106,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.116,<1" },
     { name = "httpx", specifier = ">=0.28,<1" },
+    { name = "jsonschema", specifier = ">=4.23,<5" },
     { name = "jinja2", specifier = ">=3.1,<4" },
     { name = "keyring", specifier = ">=25.7.0" },
     { name = "langchain-ollama", specifier = ">=1,<2" },

@@ -24,6 +24,7 @@ from bioagent.domain.runs import RunStatus
 from bioagent.execution.controller import ExecutionController, calculate_plan_hash
 from bioagent.execution.job_runner import JobStatus, LocalJobRunner
 from bioagent.execution.r_runner import RRunner
+from bioagent.extensions.gateway import ToolGateway
 from bioagent.extensions.mcp_client import McpClientAdapter
 from bioagent.extensions.store import SkillStore
 from bioagent.geo.client import GeoClient
@@ -108,6 +109,8 @@ class DependencyContainer:
     model_profiles: ModelProfileStore
     extension_store: SkillStore
     mcp_client: McpClientAdapter
+    secret_store: SecretStore
+    gateway: ToolGateway
     model_adapter: ModelAdapter
     workbench: WorkbenchStore
     turn_service: TurnService
@@ -178,6 +181,7 @@ def build_dependencies(
     )
     model_adapter = ModelAdapter(model_profiles)
     workbench = stack.enter_context(WorkbenchStore(settings.workbench_db))
+    gateway = ToolGateway(extension_store, mcp_client, workbench)
     factory = cast(
         ChatFactory, supplied.get("chat_model_factory") or ConfiguredChatFactory(model_profiles)
     )
@@ -319,6 +323,8 @@ def build_dependencies(
         model_profiles=model_profiles,
         extension_store=extension_store,
         mcp_client=mcp_client,
+        secret_store=secrets,
+        gateway=gateway,
         model_adapter=model_adapter,
         workbench=workbench,
         turn_service=turn_service,
@@ -345,12 +351,17 @@ def _positive_int(value: object, label: str) -> int:
 def _mcp_secret_resolver(secrets: SecretStore) -> Callable[[str], str | None]:
     def resolve(reference: str) -> str | None:
         try:
-            value = secrets.get(reference)
+            value = secrets.get(_mcp_secret_reference(reference))
         except Exception:
             return None
         return None if value is None else value.get_secret_value()
 
     return resolve
+
+
+def _mcp_secret_reference(reference: str) -> str:
+    """Keep MCP credentials in a separate keyring namespace from model keys."""
+    return reference if reference.startswith("mcp:") else f"mcp:{reference}"
 
 
 def _workbench_geo_event_sink(workbench: WorkbenchStore) -> Callable[[dict[str, object]], None]:

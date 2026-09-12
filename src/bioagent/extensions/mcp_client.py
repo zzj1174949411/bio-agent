@@ -234,9 +234,9 @@ class _BoundedStdioTransport:
             async for item in receive:
                 if not isinstance(item, SessionMessage):
                     continue
-                payload = item.message.model_dump_json(
-                    by_alias=True, exclude_unset=True
-                ).encode("utf-8")
+                payload = item.message.model_dump_json(by_alias=True, exclude_unset=True).encode(
+                    "utf-8"
+                )
                 if len(payload) > MAX_MESSAGE_BYTES:
                     raise McpClientError("MCP_STDIO_FRAME_TOO_LARGE")
                 await self._process.stdin.send(payload + b"\n")
@@ -418,9 +418,7 @@ class McpClientAdapter:
             if entered and context is not None:
                 await context.__aexit__(None, None, None)
             code = (
-                exc.args[0]
-                if exc.args and isinstance(exc.args[0], str)
-                else "MCP_CONNECT_FAILED"
+                exc.args[0] if exc.args and isinstance(exc.args[0], str) else "MCP_CONNECT_FAILED"
             )
             if not code.startswith("MCP_"):
                 code = "MCP_CONNECT_FAILED"
@@ -477,9 +475,7 @@ class McpClientAdapter:
         if effective <= 0:
             raise McpClientError("MCP_CALL_TIMEOUT")
         try:
-            raw = await asyncio.wait_for(
-                connection.session.call_tool(name, arguments), effective
-            )
+            raw = await asyncio.wait_for(connection.session.call_tool(name, arguments), effective)
             result = self._result(raw)
             if len(result.model_dump_json().encode("utf-8")) > MAX_MESSAGE_BYTES:
                 raise McpClientError("MCP_RESULT_TOO_LARGE")
@@ -530,15 +526,21 @@ class McpClientAdapter:
         if not isinstance(description, str):
             raise ValueError
         schema = _value(item, "input_schema", "inputSchema", default={})
+        output_schema = _value(item, "output_schema", "outputSchema", default=None)
         annotations = _value(item, "annotations", default={})
         if annotations is None:
             annotations = {}
-        if not isinstance(schema, Mapping) or not isinstance(annotations, Mapping):
+        if (
+            not isinstance(schema, Mapping)
+            or (output_schema is not None and not isinstance(output_schema, Mapping))
+            or not isinstance(annotations, Mapping)
+        ):
             raise ValueError
         return McpTool(
             name=name,
             description=description,
             input_schema=dict(schema),
+            output_schema=dict(output_schema) if isinstance(output_schema, Mapping) else None,
             annotations=dict(annotations),
         )
 

@@ -482,9 +482,19 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 本地 MCP fixture 覆盖 echo、delay、isError、大结果、退出和派生子进程模式；真实 SDK stdio/Streamable HTTP round-trip、协议协商、超时/取消、2 MiB 消息/响应限额、模型 Key 不继承及子进程清理均有测试。有效结果：定向 MCP **24 passed**；`tests/unit/extensions tests/integration/test_mcp_transports.py` **35 passed、1 skipped**（Windows 目录 symlink 权限）。既有 `tests/unit/extensions tests/unit/workbench tests/unit/models tests/integration/api` 回归 **173 passed、1 skipped**。
 - 静态检查：`mypy src`（69 个源文件）、全仓 Ruff 与 8 项 pre-commit hooks 均通过。全量 Python 回归为 **583 passed、2 skipped、2 failed**；失败仅为既有真实 R e2e 在当前 Windows 主机的 `ValueError/EXECUTION_FAILED`（`Rscript` 不在 PATH，且未修改相关执行代码），MCP 定向与扩展相关回归均通过。测试未访问公网 MCP/模型服务、未读取真实模型 Key、未执行任意用户命令；未实现 Task30 policy/schema/API、未 push、合并或修改旧 Draft PR。`git diff --check` 仅报告既有 `renv/activate.R`，本任务暂存差异单独检查。
 
+## Task 30 工具 policy、schema 与一次性批准
+
+- 会话开始确认既有 `.worktrees/bio-agent-mvp`、分支 `agent/bio-agent-mvp` 和 Task29 提交 `7f5bfe1`；保留用户已有 `renv/activate.R` 空白修改，未恢复、格式化、暂存或提交。
+- TDD 红灯先写只读 annotation policy 测试；按计划运行时集成测试文件尚不存在，随后单测收集得到 `ModuleNotFoundError: No module named 'bioagent.extensions.policy'`，符合策略模块尚不存在的预期红灯。
+- 新增 `policy.py`、`gateway.py` 和 `extension_routes.py`。工具初始始终 `CONFIRM`；本地 JSON Schema 规范化/远程 `$ref` 拒绝、schema/capability revision、DENY/CONFIRM/ALLOW_READ、输出校验、2 MiB 限制和稳定错误码均在 gateway 统一执行。MCP 工具使用 `mcp.<server_id>.<tool>` 命名空间，`analysis.approve` 不进入目录。
+- Skill 根目录、扫描/预览/启停、MCP server 配置版本控制、独立凭据引用、显式连接/断开、工具 policy、批准决定 API 均挂载 `/api/v1/extensions`，沿用 Host/Origin/CSRF 边界；根变更会禁用 Skill。批准表保存随机 ID、turn/call、参数 hash、capability revision、10 分钟过期和 `used_at`，SQLite 原子消费及 turn 撤销已实现。事件只写工具/hash/版本等脱敏字段，不写 secret 或原始参数。
+- 定向测试：`uv run --offline pytest tests/unit/extensions/test_tool_policy.py tests/integration/api/test_extensions.py -q -p no:cacheprovider` 为 **16 passed**；相关回归 `tests/unit/extensions tests/unit/workbench tests/unit/models tests/integration/api` 为 **189 passed、1 skipped**（Windows 目录 symlink 权限）。此前一次超大结果断言误捕获已修正并复跑通过。
+- 静态检查：全仓 `ruff check .`、`mypy src`、8 项 pre-commit hooks 均通过；pre-commit 首次因缓存目录权限/网络受限，改用工作区缓存并在获准的外部环境完成。未重跑 Task29 已知的两项真实 R e2e；当前主机仍因 `Rscript` 不在 PATH 而失败，保留该限制。未访问公网 MCP/模型服务、未读取真实 Key、未执行任意用户命令。
+- 28–30 整体复盘：Skill 内容仍是本地只读快照，MCP transport 只负责协议适配；gateway 将用户 policy、schema、批准和预算边界集中执行，统计分析审批仍由原 AnalysisPlan 控制。配置/schema/revision 变化不会复用旧批准；凭据只经独立 SecretStore 引用注入，审计与结果不改变 run 状态。范围未扩展到 Task31 对话工具循环、多 Agent 或自动安装。
+
 ## 下一任务
 
-任务 30：工具 policy、schema 与一次性批准，依赖任务 29。按 [扩展计划](../superpowers/plans/2026-09-08-extensions.md) 领取单个编号任务；不要回改 GEO 或 MCP transport 验收范围。
+任务 31：对话中的 Skill 选择与工具循环，依赖任务 30。按 [扩展计划](../superpowers/plans/2026-09-08-extensions.md) 领取单个编号任务；不要回改已完成的 Skill/MCP policy 与 transport 验收范围。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 
@@ -507,12 +517,12 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-继续 Bio-Agent 的任务 30。进入既有 .worktrees/bio-agent-mvp，确认
+继续 Bio-Agent 的任务 31。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-extensions-design.md 和 2026-09-08-extensions.md。
-任务 29 已完成 MCP 配置、stdio/Streamable HTTP 客户端与本地 fixture；
-本次只实现任务 30 的工具 policy、schema 与一次性批准，先失败测试，再实现和验收。
-自动模型测试用 Mock，不读取真实 Key；不得提前实现任务 31 的对话工具循环。
-保持明确人工审批和原统计执行边界；不要回改已完成的任务 29 transport。
+任务 28–30 已完成本地 Skill、MCP stdio/Streamable HTTP 客户端，以及工具 policy/schema/一次性批准；
+本次只实现任务 31 的对话 Skill 选择与受控工具循环，先失败测试，再实现和验收。
+自动模型测试用 Mock，不读取真实 Key；不得提前实现任务 32 的前端设置与确认卡。
+保持明确人工审批和原统计执行边界；不要回改已完成的任务 28–30。
 完成后更新计划/进度并提交，保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

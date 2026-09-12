@@ -190,6 +190,7 @@ class McpTool(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
     input_schema: dict[str, object] = Field(default_factory=dict)
+    output_schema: dict[str, object] | None = None
     annotations: dict[str, object] = Field(default_factory=dict)
 
 

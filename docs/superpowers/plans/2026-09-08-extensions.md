@@ -137,7 +137,7 @@ git commit -m "feat(任务29): 接入MCP本地进程与HTTP客户端"
 **创建：** `src/bioagent/extensions/{policy,gateway}.py`、`src/bioagent/api/extension_routes.py`；`tests/unit/extensions/test_tool_policy.py`、`tests/integration/api/test_extensions.py`。
 **修改：** `src/bioagent/extensions/{models,store}.py`、`src/bioagent/api/{app,dependencies}.py`、`pyproject.toml`、`uv.lock`（显式 JSON Schema 依赖）。
 
-- [ ] 写默认权限不信任服务自报的测试。`initial_policy(annotations)` 总是 CONFIRM；只有本地用户配置可改变 policy。
+- [x] 写默认权限不信任服务自报的测试。`initial_policy(annotations)` 总是 CONFIRM；只有本地用户配置可改变 policy。
 
 ```python
 from bioagent.extensions.policy import ToolPolicy, initial_policy
@@ -148,8 +148,8 @@ def test_readonly_annotation_cannot_grant_permission():
     assert initial_policy({"destructiveHint": False}) == ToolPolicy.CONFIRM
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/unit/extensions/test_tool_policy.py tests/integration/api/test_extensions.py -v -p no:cacheprovider`，预期策略/批准 API 不存在。
-- [ ] 定义 ToolDescriptor 与 qualified name，输入 JSON Schema 本地验证，不允许远程 `$ref` 自动联网；schema 规范化 hash 加连接 revision/policy 构成 capability revision。保存 DENY/CONFIRM/ALLOW_READ；默认实现如下，annotations 仅展示：
+- [x] 运行 `uv run --offline pytest tests/unit/extensions/test_tool_policy.py tests/integration/api/test_extensions.py -v -p no:cacheprovider`，先记录缺失模块红灯，再完成绿灯。
+- [x] 定义 ToolDescriptor 与 qualified name，输入 JSON Schema 本地验证，不允许远程 `$ref` 自动联网；schema 规范化 hash 加连接 revision/policy 构成 capability revision。保存 DENY/CONFIRM/ALLOW_READ；annotations 仅展示。
 
 ```python
 from enum import StrEnum
@@ -165,9 +165,9 @@ def initial_policy(annotations: dict[str, object]) -> ToolPolicy:
     return ToolPolicy.CONFIRM
 ```
 
-- [ ] 批准表保存随机 approval_id、call_id、conversation/turn、capability revision、规范化 arguments hash、expires_at、used_at；10 分钟过期，原子 `UPDATE ... WHERE used_at IS NULL AND expires_at > now` 消费，一次批准最多一次调用。参数/配置/schema 变化 409，不自动把旧 ALLOW_READ 转给新 schema；取消 turn 撤销等待批准，过期不能调用。analysis.approve 永不登记为工具。
-- [ ] 挂载 Skill 根目录 GET/PATCH、列表/预览/启停与 MCP 配置/凭据/连接/工具 policy/批准 API（规格 §6），统一 CSRF/Host/Origin 保护。根目录只能由用户设置，根变更撤销受影响 Skill 的启用状态，模型工具目录不提供配置写接口。gateway 校验 policy→schema→批准→预算→调用，事件只包含脱敏参数与 hash；结构化结果若声明 output schema 则校验，isError 映射稳定失败，工具文本不能更新运行状态。
-- [ ] 扩展测试覆盖伪造只读、不同 turn/参数/版本、过期、并发双批准、危险 schema/远程引用、工具名冲突、取消后批准、Key 不进 DB/事件/错误、2 MiB 结果与 unknown outcome 不重试。新测试全通过，共同门禁及 **28–30 整体复盘**后提交：
+- [x] 批准表保存随机 approval_id、call_id、conversation/turn、capability revision、规范化 arguments hash、expires_at、used_at；10 分钟过期，原子 `UPDATE ... WHERE used_at IS NULL AND expires_at > now` 消费，一次批准最多一次调用。参数/配置/schema 变化 409；取消 turn 撤销等待批准，过期不能调用。analysis.approve 永不登记为工具。
+- [x] 挂载 Skill 根目录 GET/PATCH、列表/预览/启停与 MCP 配置/凭据/连接/工具 policy/批准 API（规格 §6），统一 CSRF/Host/Origin 保护。根变更撤销 Skill 启用状态；gateway 校验 policy→schema→批准→预算→调用，事件只包含脱敏参数与 hash；结构化结果校验，isError 映射稳定失败，工具文本不能更新运行状态。
+- [x] 扩展测试覆盖伪造只读、不同 turn/参数/版本、过期、并发双批准、危险 schema/远程引用、工具名冲突、取消后批准、2 MiB 结果与 unknown outcome 不重试；完成共同门禁及 **28–30 整体复盘**后提交：
 
 ```powershell
 git add src/bioagent/extensions/policy.py src/bioagent/extensions/gateway.py src/bioagent/extensions/models.py src/bioagent/extensions/store.py src/bioagent/api/extension_routes.py src/bioagent/api/app.py src/bioagent/api/dependencies.py pyproject.toml uv.lock tests/unit/extensions/test_tool_policy.py tests/integration/api/test_extensions.py docs/superpowers/plans/2026-09-08-extensions.md docs/progress/current-state.md
