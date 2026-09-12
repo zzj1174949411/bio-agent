@@ -6,7 +6,7 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 27 已完成 GEO 来源绑定、真实 DESeq2 双 shrink 模式端到端验收和文档；下一编号任务为 28（Skills/MCP）。Task 15 的旧远端发布与剩余手工演示状态独立保留。
+**当前阶段：** Task 28 已完成本地 Skill 发现、校验与内容快照；下一编号任务为 29（MCP transport）。Task 15 的旧远端发布与剩余手工演示状态独立保留。
 
 ## 恢复工作时先做什么
 
@@ -14,7 +14,7 @@
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
 4. 阅读下文“下一阶段设计与计划”，再读取 2026-09-08 GEO 设计/计划；保留 Task 15 的历史发布记录。
-5. 只领取当前编号任务，不把后续范围提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。25–27 整体复盘已完成；任务 27 是当前已完成检查点。
+5. 只领取当前编号任务，不把后续范围提前混入。自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过。25–27 整体复盘已完成；任务 28 是当前已完成检查点。
 
 ## 已完成
 
@@ -464,9 +464,17 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 验证：`uv run --offline pytest tests/e2e/test_geo_workflow.py` 为 **3 passed**；真实 R/回归集合为 **10 passed**（含 `lfc_shrink` 两种路径、API release、恢复重试）；完整 Python 分项为 **540 passed、1 skipped、1 deselected**；R testthat **37 passed**；前端 Vitest **12 files / 24 passed**、typecheck、build、Playwright **2 passed**；Ruff 与 mypy 通过。`scripts/check.ps1` 已执行，但其固定 `runs/check-python` 目录在当前 sandbox 返回 WinError 5，等价分项已用新的可写 basetemp 完成。`renv/activate.R` 哈希保持原有 `A36F28F8…`，未暂存、未提交。
 - 25–27 整体复盘：GEO 下载/转换、对话确认、UI 映射和分析审批仍是分离状态机；来源 hash 与输入 hash 分层记录；旧上传 run 不携带 source 字段仍可读取；未引入 Skills/MCP、多 Agent、公开网络下载或真实模型联调。
 
+## Task 28 本地 Skill 发现、校验与快照
+
+- 会话开始确认既有 `.worktrees/bio-agent-mvp`、分支 `agent/bio-agent-mvp` 和 HEAD `ef45c1c`；唯一已有未提交项 `renv/activate.R` 是自动空白改动，全程未恢复、格式化、暂存或提交。
+- TDD 红灯先新增路径逃逸用例；`uv run --offline pytest tests/unit/extensions/test_skills.py -v -p no:cacheprovider` 因 `ModuleNotFoundError: bioagent.extensions` 收集失败，符合新模块尚未创建的预期。
+- 新增配置根 `.bioagent/skills`、一层目录发现、严格 UTF-8/64 KiB 文件与 128 KiB 每轮限制、安全 PyYAML frontmatter、仅本 Skill 内 Markdown/text 引用、深度/循环/符号链接拒绝及确定性组合 hash。Skill 文本和引用均以字面内容冻结，不执行 YAML tag、模板、脚本或凭据插值。
+- 新增独立版本化 Skill SQLite 表，不改变既有 workbench/checkpoint 表。启用绑定 `expected_hash` 与快照；文件或引用改变会撤销新加载，禁用拒绝新加载，历史快照仍可按 hash 读取。`allowed_tools` 只收窄本地授权集合，未声明时也不扩大本地授权。
+- 定向测试为 **11 passed、1 skipped**；相关 `extensions/workbench/models` 回归为 **82 passed、1 skipped**；skip 为本 Windows 主机不具目录符号链接创建权限，Linux CI 会执行该回归。全仓 Ruff、mypy 与 8 项 pre-commit hooks 已通过。`git diff --check` 仅因既有未暂存 `renv/activate.R` 空白改动失败，Task 28 暂存差异将单独检查。未实现 MCP transport、连接或工具调用，未读取真实 Key、访问网络、push、合并或修改旧 PR。
+
 ## 下一任务
 
-任务 28：Skills/MCP 扩展，依赖任务 27。按 [扩展计划](../superpowers/plans/2026-09-08-extensions.md) 领取单个编号任务；不要回改 GEO 验收范围。
+任务 29：MCP 配置与两种 transport，依赖任务 28。按 [扩展计划](../superpowers/plans/2026-09-08-extensions.md) 领取单个编号任务；不要回改 GEO 验收范围。
 
 真实模型 API 仍可由用户后续接入，不等待 Key。Task 15 发布收尾单独保留：推送需前述明确授权，之后核验最新 CI；具体 UI 演示审批获准后补录结果/GIF及手工下载核验。保持 Draft，不直接合并。
 

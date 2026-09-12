@@ -41,7 +41,7 @@ git diff --cached --check
 **创建：** `src/bioagent/extensions/__init__.py`、`models.py`、`skills.py`、`store.py`；`tests/unit/extensions/test_skills.py`。
 **修改：** `src/bioagent/config.py`、`.gitignore`、`pyproject.toml`、`uv.lock`（如 safe YAML 解析依赖尚未显式声明）。
 
-- [ ] 写 Skill 路径逃逸失败测试。`resolve_reference(skill_directory,relative_path)` 拒绝绝对路径、父目录、远程 URL 和解析后越界；异常为 `SkillPathError`。
+- [x] 写 Skill 路径逃逸失败测试。`resolve_reference(skill_directory,relative_path)` 拒绝绝对路径、父目录、远程 URL 和解析后越界；异常为 `SkillPathError`。
 
 ```python
 import pytest
@@ -55,8 +55,8 @@ def test_reference_cannot_escape_skill(tmp_path):
         resolve_reference(skill, "../../secrets.txt")
 ```
 
-- [ ] 运行 `uv run --offline pytest tests/unit/extensions/test_skills.py -v -p no:cacheprovider`，预期新模块缺失。
-- [ ] 按配置根的一层子目录发现 SKILL.md，用 safe YAML 解析 frontmatter，必需 name/description，可选 allowed_tools；不执行 YAML tag、模板或脚本。记录规格 §2 的 SkillRecord 字段，用户启用时绑定 expected_hash。引用文本仅限当前 Skill 内、最多深度 3、循环检测；UTF-8、64 KiB 单文件/128 KiB 每轮/最多三个 Skill。
+- [x] 运行 `uv run --offline pytest tests/unit/extensions/test_skills.py -v -p no:cacheprovider`，预期新模块缺失。
+- [x] 按配置根的一层子目录发现 SKILL.md，用 safe YAML 解析 frontmatter，必需 name/description，可选 allowed_tools；不执行 YAML tag、模板或脚本。记录规格 §2 的 SkillRecord 字段，用户启用时绑定 expected_hash。引用文本仅限当前 Skill 内、最多深度 3、循环检测；UTF-8、64 KiB 单文件/128 KiB 每轮/最多三个 Skill。
 
 ```python
 from pathlib import Path, PureWindowsPath
@@ -77,8 +77,8 @@ def resolve_reference(skill_directory: Path, relative_path: str) -> Path:
     return result
 ```
 
-- [ ] Skill 正文与已加载引用都作为冻结内容快照保存；记录入口 hash 及有序引用 hash，任一加载文件变化使组合 hash 变化并需重新启用。模型只看到已启用的名称/说明目录，明确请求后才加载正文。allowed_tools 与本地已授权集合取交集，不能扩大权限；没有 allowed_tools 表示不增加额外限制，不表示授权全部工具。
-- [ ] 扩展测试覆盖重复名称、无 frontmatter、危险 YAML、非法 UTF-8、文件过大、引用深度/循环/符号链接、引用内容变更、禁用后不可新加载、旧 turn 保留旧快照、凭据模板原样文本不展开。Windows symlink 无权限可单独 skip，但 Linux CI 必须执行。测试全通过与共同门禁后提交：
+- [x] Skill 正文与已加载引用都作为冻结内容快照保存；记录入口 hash 及有序引用 hash，任一加载文件变化使组合 hash 变化并需重新启用。模型只看到已启用的名称/说明目录，明确请求后才加载正文。allowed_tools 与本地已授权集合取交集，不能扩大权限；没有 allowed_tools 表示不增加额外限制，不表示授权全部工具。
+- [x] 扩展测试覆盖重复名称、无 frontmatter、危险 YAML、非法 UTF-8、文件过大、引用深度/循环/符号链接、引用内容变更、禁用后不可新加载、旧 turn 保留旧快照、凭据模板原样文本不展开。Windows symlink 无权限可单独 skip，但 Linux CI 必须执行。测试全通过与共同门禁后提交：
 
 ```powershell
 git add src/bioagent/extensions/__init__.py src/bioagent/extensions/models.py src/bioagent/extensions/skills.py src/bioagent/extensions/store.py src/bioagent/config.py .gitignore pyproject.toml uv.lock tests/unit/extensions/test_skills.py docs/superpowers/plans/2026-09-08-extensions.md docs/progress/current-state.md
