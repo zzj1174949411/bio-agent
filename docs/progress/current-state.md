@@ -529,6 +529,14 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 修复后重新执行完整 `scripts/check.ps1`：前端 Vitest **15 files / 28 passed**、Playwright **3 passed**、Python **600 passed、2 skipped、1 deselected**、扩展 e2e **3 passed**、R testthat **37 passed**、真实 R/DESeq2/e2e **13 passed**，Ruff、mypy、typecheck、production build 与 renv 同步检查均通过；限定于本次暂存文件的 pre-commit **8 hooks passed**。pytest 仅有当前工作区缓存 ACL 警告，skip 仍是 Windows 目录 symlink 权限。
 - 保留用户已有的 `renv/activate.R` 空白修改，未恢复、格式化、暂存或提交。未访问真实模型/GEO/MCP 账户，未读取 Key，未 push、合并或修改旧 PR。
 
+## Task 33 API 鉴权无响应修复
+
+- 用户真实工作台中两次消息只有 user card、没有回复。只读查询本地 turn 记录确认两次均在约 0.15 秒内进入 `FAILED`，错误码都是 `MODEL_AUTH_FAILED`；随后调用内置 profile probe，同样得到 `ok=false / MODEL_AUTH_FAILED`。未读取或输出 API Key。
+- 根因包含两个界面缺口：`Environment / deepseek` 是只在进程启动时读取 `BIOAGENT_DEEPSEEK_API_KEY` 的只读 profile，但旧界面仍允许填写 Key 和点击更新；同时 probe 忽略响应中的 `ok=false`，快速失败事件与提交响应存在竞态，页面既不显示错误又可能保留旧 QUEUED 状态。
+- 环境 profile 现在禁用编辑并明确提示修改 `.env` 后重启，或选择“新模型”保存可编辑配置；切回新模型会清空旧环境字段。probe 根据真实 `ok/code` 显示结果。SSE 投影携带 `turn_id`，客户端按事件 seq 应用终态并显示稳定失败码，快速失败不会被稍后返回的 QUEUED 响应覆盖。
+- DeepSeek 当前官方资料确认 `https://api.deepseek.com` 与 `deepseek-v4-flash` 仍是有效组合；当前失败是凭据鉴权，不是截图中的模型名或 Base URL。自动测试继续使用 Mock，未把真实 Key 写入日志、数据库、文档或 Git。
+- 修复后完整 `scripts/check.ps1` 通过：前端 Vitest **15 files / 29 passed**、Playwright **3 passed**、Python **600 passed、2 skipped、1 deselected**、扩展 e2e **3 passed**、R testthat **37 passed**、真实 R/DESeq2/e2e **13 passed**，Ruff、mypy、typecheck、production build 与 renv 同步检查均通过；限定于本次暂存文件的 pre-commit **8 hooks passed**。skip 和 pytest cache 警告仍只来自 Windows 权限。
+
 ## 31–33 整体复盘
 
 - 单 Agent 边界保持：Task31 只允许受约束 action loop，Task32 只做设置/策略/批准 UI，Task33 只补本地 fixture、恢复审计和文档；没有多 Agent 编排或新统计方法。

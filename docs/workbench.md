@@ -31,7 +31,9 @@ npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173
 
 ## 工作流
 
-进入工作台后先创建项目和对话，选择或上传 counts/metadata 数据集，再在 Composer 中选择本轮模型并发送目标。窄屏下用顶部“项目与对话”按钮打开项目栏；新对话会创建在当前选中的项目中，切换项目会清除旧对话上下文。Enter 发送，Shift+Enter 换行，中文输入法组合输入不会发送；运行中的 turn 会禁用重复发送并显示停止入口。模型设置里的凭据只发送到后端，保存后清空输入，不写入 localStorage。
+进入工作台后先创建项目和对话，选择或上传 counts/metadata 数据集，再在 Composer 中选择本轮模型并发送目标。窄屏下用顶部“项目与对话”按钮打开项目栏；新对话会创建在当前选中的项目中，切换项目会清除旧对话上下文。Enter 发送，Shift+Enter 换行，中文输入法组合输入不会发送；运行中的 turn 会禁用重复发送并显示停止入口。模型鉴权或调用失败时页面会显示稳定错误码，失败的 turn 不会一直占用发送状态。
+
+`Environment / deepseek` 是只读配置，只在服务启动时读取 `.env` 中的 `BIOAGENT_DEEPSEEK_API_KEY`；修改 `.env` 后必须重启服务。若要在页面保存 Key，应在“已保存模型”中选择“新模型”，填写名称、provider、模型、Base URL 和 Key，再点击“保存模型”。可编辑配置的凭据只发送到后端系统凭据存储，保存后清空输入，不写入 localStorage。“探测连接”只有在 provider 返回 `ok=true` 时才显示成功，否则会显示 `MODEL_AUTH_FAILED` 等真实错误码。
 
 “设置”入口还包含可切换的 Skills 与 MCP 页签。Skills 只读取本地说明快照；MCP 必须先保存用户填写的绝对 stdio 命令/argv 或完整 Streamable HTTP endpoint，再显式连接。工具目录默认每次确认，旧 capability revision、过期批准和重启后的旧批准都会失效。详见 [Skills 与 MCP 扩展指南](extensions.md)。
 
