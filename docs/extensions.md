@@ -18,9 +18,9 @@
 ## MCP stdio
 
 1. 启动本地应用并打开“设置”→“MCP”。
-2. 选择 `stdio`，填写绝对 `executable`、逐项 `argv` 和固定工作目录。例如 Windows 可填写 `C:\\Python312\\python.exe`，argv 填 `C:\\repo\\examples\\mcp\\readonly_server.py`、`stdio`；不要填写 shell 字符串。
+2. 选择 `stdio`，填写绝对 `executable`、逐项 `argv` 和固定工作目录。界面的 argv 文本框每行表示一个完整参数，因此包含空格的 Windows 路径不会被再次拆分。例如 executable 可填写 `C:\\Python312\\python.exe`，argv 两行分别填写 `C:\\repo with spaces\\examples\\mcp\\readonly_server.py` 和 `stdio`；不要填写 shell 字符串。
 3. 如需凭据，只填写独立的环境引用名称；凭据值只在保存请求中发送，保存后输入框会清空。模型 Key 不会作为 MCP 凭据复用。
-4. 先点击“添加 MCP 服务/保存 MCP 服务”，检查完整命令预览，再点击“连接”。连接会协商并显示协议版本、发现工具目录；服务断开后必须重新显式连接。
+4. 新配置点击“添加 MCP 服务”；选择已有配置后表单会载入其当前 revision，修改后点击“保存 MCP 服务”。检查完整命令预览，再点击“连接”。连接会协商并显示协议版本、发现工具目录；服务断开后必须重新显式连接。
 
 可复制 fixture：
 

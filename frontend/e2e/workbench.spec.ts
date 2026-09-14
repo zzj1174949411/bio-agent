@@ -22,4 +22,7 @@ test("workbench supports keyboard composer, model switching, refresh, and narrow
   await page.getByLabel("本轮模型").selectOption("profile-1"); await expect(page.getByLabel("本轮模型")).toHaveValue("profile-1");
   const composer = page.getByRole("textbox", {name:"消息"}); await composer.fill("第一行"); await composer.press("Shift+Enter"); await expect(composer).toHaveValue("第一行\n"); await composer.press("Enter");
   await page.reload(); await expect(page.getByRole("textbox", {name:"消息"})).toBeVisible(); await page.setViewportSize({width:800,height:900}); await expect(page.getByRole("textbox", {name:"消息"})).toBeVisible();
+  await expect(page.getByRole("button", {name:"项目与对话"})).toBeVisible();
+  await page.getByRole("button", {name:"项目与对话"}).click();
+  await expect(page.getByRole("heading", {name:"Bio-Agent"})).toBeVisible();
 });

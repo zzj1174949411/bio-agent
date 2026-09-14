@@ -89,6 +89,10 @@ class FrontendStaticFiles(StaticFiles):
                 raise
             response = await super().get_response("index.html", scope)
         if response.status_code == 200:
+            if Path(path).suffix.lower() in {".js", ".mjs"}:
+                # Windows may register JavaScript as text/plain. ES modules are
+                # blocked by browsers unless they have a JavaScript MIME type.
+                response.headers["Content-Type"] = "application/javascript; charset=utf-8"
             content_type = response.headers.get("content-type", "")
             if content_type.startswith("text/html"):
                 response.headers["Cache-Control"] = "no-store"

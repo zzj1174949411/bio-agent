@@ -8,7 +8,7 @@ body { margin: 0; }
 .sidebar h2 { margin: 20px 0 8px; color: #627064; font-size: .75rem; text-transform: uppercase; }
 .sidebar form, .settings, .extension-list, .tool-policy { display: grid; gap: 10px; }
 .sidebar form { margin-bottom: 10px; }
-.sidebar form input, .nav-row input, .settings input, .settings select, .clarification textarea, .tool-policy select { min-width: 0; padding: 8px; border: 1px solid #b9c7b8; border-radius: 7px; font: inherit; }
+.sidebar form input, .nav-row input, .settings input, .settings select, .settings textarea, .clarification textarea, .tool-policy select { min-width: 0; padding: 8px; border: 1px solid #b9c7b8; border-radius: 7px; font: inherit; }
 .sidebar form button, .nav-row button, .composer button, .card button { border: 0; border-radius: 8px; padding: 9px 12px; cursor: pointer; }
 .sidebar form button, .composer button, .card button { color: #fff; background: #1f6b43; }
 button:disabled { opacity: .5; cursor: not-allowed; }
@@ -16,6 +16,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .nav-row input { width: 84px; }
 .nav-item { display: block; flex: 1; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; }
 .nav-item:hover { background: #dce6db; }
+.mobile-sidebar-toggle, .mobile-sidebar-close { display: none; }
 .conversation { display: flex; min-width: 0; flex-direction: column; }
 .conversation > header { display: flex; justify-content: space-between; padding: 18px 28px; border-bottom: 1px solid #d5ddd3; background: #fff; }
 .conversation > header button { border: 0; background: transparent; color: #627064; cursor: pointer; }
@@ -64,4 +65,4 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .tool-approval { display: grid; gap: 8px; }
 .tool-approval code { overflow-wrap: anywhere; }
 @media (max-width: 1199px) { .app-shell { grid-template-columns: 220px minmax(0,1fr); } .right-column { grid-column: 2; display: flex; border-top: 1px solid #d5ddd3; } .right-column > * { flex: 1; } }
-@media (max-width: 899px) { .app-shell { display: block; } .sidebar { display: none; } .right-column { display: block; } .conversation > header, .composer { padding-right: 16px; padding-left: 16px; } .mapping-table [role=row] { grid-template-columns: 1fr; } .geo-source, .geo-progress, .geo-mapping, .tool-approval, .skill-settings, .mcp-settings { margin-right: 0; margin-left: 0; } }
+@media (max-width: 899px) { .app-shell { display: block; } .sidebar { display: none; } .sidebar.mobile-open { position: fixed; z-index: 100; top: 0; bottom: 0; left: 0; display: block; width: min(360px, 90vw); overflow-y: auto; box-shadow: 8px 0 24px #0003; } .mobile-sidebar-toggle, .mobile-sidebar-close { display: inline-block; } .mobile-sidebar-close { float: right; margin: -8px -8px 8px 8px; border: 0; background: transparent; color: #627064; cursor: pointer; } .right-column { display: block; } .conversation > header, .composer { padding-right: 16px; padding-left: 16px; } .mapping-table [role=row] { grid-template-columns: 1fr; } .geo-source, .geo-progress, .geo-mapping, .tool-approval, .skill-settings, .mcp-settings { margin-right: 0; margin-left: 0; } }
