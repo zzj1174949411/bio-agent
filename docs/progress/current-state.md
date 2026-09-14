@@ -567,6 +567,8 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 设计采用 React/TypeScript + FastAPI 同源工作台、REST/SSE 事件、独立对话存储和 turn 队列；API Key 使用系统凭据存储/环境引用，切换模型只影响新轮次。GEO 下载、样本确认、source/dataset 绑定和 run provenance 已通过 Task27；Skill/MCP 不具有替代分析审批的权限。
 
+2026-09-14 用户批准 [GEO 关键词搜索、下载衔接与 RAG 扩展设计](../superpowers/specs/2026-09-14-geo-search-rag-design.md)，选择第一版只实现 GEO 关键词搜索，并把符合现有 raw counts 合约的数据接入 bulk RNA-seq 双组 DESeq2；同时预留独立 `KnowledgeRetriever`，本阶段不实现知识库。对应 [Task 34–36 实施计划](../superpowers/plans/2026-09-14-geo-search-rag.md) 已编写。下一编号任务为 **Task 34：GEO 搜索 provider、状态服务与 API**；必须先运行计划指定红灯测试，公网调用继续使用 Mock，不读取真实 Key。
+
 规格准备会话仅新增规格/计划并更新进度；基线统计修复为 `0b14036`，其 Python 359 passed/1 skipped、R 37 passed 是此前实际验证结果，不是新功能验收。该会话的文档检查结果在本节记录；任务 16 的实现与测试结果见上文独立记录。
 
 文档验收：六份文档的 15 个相对链接全部存在，编号任务恰为 16–33；24 段 Python 示例通过 AST 语法解析，24 段 PowerShell 示例通过原生 Parser 检查，无占位符扫描命中。规格覆盖与字段自检修正了 ArtifactRecord.relative_path、Skill 引用组合 hash 和 GEO 下载/映射顺序。八项 pre-commit hooks 通过，暂存 diff 检查通过。仅做文档语法/一致性检查，未执行计划中的未来代码示例，也未重跑未改动的统计实现。

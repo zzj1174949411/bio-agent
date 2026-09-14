@@ -168,4 +168,3 @@ class KnowledgeRetriever(Protocol):
 - **Task 34：** 搜索契约、NCBI GEO provider、搜索仓库、服务和 API。
 - **Task 35：** Agent 搜索动作、事件衔接、搜索结果界面和现有 source discovery 复用。
 - **Task 36：** 搜索 provenance、RAG 接口、端到端验证、文档与 34–36 整体复盘。
-
