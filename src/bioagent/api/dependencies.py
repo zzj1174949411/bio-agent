@@ -8,6 +8,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+from secrets import token_urlsafe
 from threading import RLock, local
 from typing import Any, cast
 from uuid import uuid4
@@ -119,6 +120,7 @@ class DependencyContainer:
     turn_service: TurnService
     geo_service: GeoImportService
     geo_search_service: GeoSearchService
+    geo_search_owner_secret: str
     analysis_service: AnalysisService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
@@ -356,6 +358,7 @@ def build_dependencies(
         turn_service=turn_service,
         geo_service=geo_service,
         geo_search_service=geo_search_service,
+        geo_search_owner_secret=token_urlsafe(32),
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service

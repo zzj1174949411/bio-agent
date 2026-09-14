@@ -3,7 +3,11 @@ from uuid import uuid4
 
 import pytest
 
-from bioagent.geo.search_repository import GeoSearchRecord, GeoSearchRepository
+from bioagent.geo.search_repository import (
+    GeoSearchRecord,
+    GeoSearchRepository,
+    GeoSearchStatus,
+)
 from bioagent.geo.search_service import GeoSearchService, GeoSearchServiceError
 from bioagent.retrieval.contracts import (
     DatasetSearchHit,
@@ -114,3 +118,18 @@ def test_restart_marks_only_in_progress_search_failed_and_source_failure_keeps_s
         service.select(str(state["id"]), "GSE12345", int(state["revision"]))
     assert service.get(str(state["id"]))["status"] == "AWAITING_SELECTION"
     service.close()
+
+
+def test_search_record_status_is_a_stable_enum() -> None:
+    query = DatasetSearchQuery(text="brain")
+    record = GeoSearchRecord(
+        id=uuid4(),
+        status="QUEUED",
+        revision=1,
+        query=query,
+        query_hash=query.query_hash,
+        conversation_id=uuid4(),
+        turn_id=uuid4(),
+    )
+
+    assert record.status is GeoSearchStatus.QUEUED

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from enum import StrEnum
 from pathlib import Path
 from threading import RLock
 from typing import Literal
@@ -13,20 +14,20 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from bioagent.retrieval.contracts import DatasetSearchHit, DatasetSearchQuery
 
-_STATUSES = Literal[
-    "QUEUED",
-    "SEARCHING",
-    "AWAITING_SELECTION",
-    "SELECTED",
-    "CANCELLED",
-    "FAILED",
-]
-
 
 class GeoSearchRepositoryError(ValueError):
     def __init__(self, code: str) -> None:
         self.code = code
         super().__init__(code)
+
+
+class GeoSearchStatus(StrEnum):
+    QUEUED = "QUEUED"
+    SEARCHING = "SEARCHING"
+    AWAITING_SELECTION = "AWAITING_SELECTION"
+    SELECTED = "SELECTED"
+    CANCELLED = "CANCELLED"
+    FAILED = "FAILED"
 
 
 class GeoSearchRecord(BaseModel):
@@ -36,7 +37,7 @@ class GeoSearchRecord(BaseModel):
 
     schema_version: Literal[1] = 1
     id: UUID
-    status: _STATUSES
+    status: GeoSearchStatus
     revision: int = Field(ge=1, strict=True)
     query: DatasetSearchQuery
     query_hash: str = Field(pattern=r"^[0-9a-f]{64}$", strict=True)
@@ -55,9 +56,9 @@ class GeoSearchRecord(BaseModel):
             raise ValueError("query hash mismatch")
         if len(self.items) > 100 or len({item.source_id for item in self.items}) != len(self.items):
             raise ValueError("invalid search snapshot")
-        if self.status == "SELECTED" and self.source_id is None:
+        if self.status is GeoSearchStatus.SELECTED and self.source_id is None:
             raise ValueError("selected search must have a source ID")
-        if self.status != "SELECTED" and self.source_id is not None:
+        if self.status is not GeoSearchStatus.SELECTED and self.source_id is not None:
             raise ValueError("only selected search may have a source ID")
         for token, offset in self.issued_tokens.items():
             if not token or len(token) > 128 or offset < 0 or offset >= 100:
@@ -122,4 +123,9 @@ def _uuid(value: UUID | str) -> UUID:
     return parsed
 
 
-__all__ = ["GeoSearchRecord", "GeoSearchRepository", "GeoSearchRepositoryError"]
+__all__ = [
+    "GeoSearchRecord",
+    "GeoSearchRepository",
+    "GeoSearchRepositoryError",
+    "GeoSearchStatus",
+]

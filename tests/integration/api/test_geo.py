@@ -16,6 +16,7 @@ class _SearchService:
         self.search_id = str(uuid4())
         self.revision = 2
         self.calls: list[tuple[str, object]] = []
+        self.owner: tuple[str, str] | None = None
 
     def bind_event_sink(self, _sink) -> None:
         return None
@@ -25,7 +26,11 @@ class _SearchService:
 
     def create(self, query, conversation_id: str, turn_id: str) -> dict[str, object]:
         self.calls.append(("create", query))
+        self.owner = (conversation_id, turn_id)
         return self._state("QUEUED", conversation_id=conversation_id, turn_id=turn_id)
+
+    def owns(self, search_id: str, conversation_id: str, turn_id: str) -> bool:
+        return str(search_id) == self.search_id and self.owner == (conversation_id, turn_id)
 
     def get(self, search_id: str) -> dict[str, object]:
         assert str(search_id) == self.search_id
@@ -96,6 +101,18 @@ def test_geo_search_api_enforces_csrf_and_returns_pagination_selection_cancel_co
         assert created.json()["status"] == "QUEUED"
         current = client.get(f"/api/v1/geo/searches/{search.search_id}")
         assert current.status_code == 200
+        attacker = TestClient(client.app)
+        try:
+            attacker_token = attacker.get("/api/v1/workbench/bootstrap").json()["csrf_token"]
+            not_owned = attacker.get(f"/api/v1/geo/searches/{search.search_id}")
+            not_owned_mutation = attacker.post(
+                f"/api/v1/geo/searches/{search.search_id}/cancel",
+                headers={"X-CSRF-Token": attacker_token},
+            )
+        finally:
+            attacker.close()
+        assert not_owned.status_code == 404
+        assert not_owned_mutation.status_code == 404
         stale = client.post(
             f"/api/v1/geo/searches/{search.search_id}/pages",
             json={"page_token": "server-token", "revision": 1},

@@ -113,9 +113,14 @@ class NcbiGeoCatalogProvider:
                 raise GeoSearchError("GEO_SEARCH_NOT_FOUND")
             if response.status_code < 200 or response.status_code >= 300:
                 raise GeoSearchError("GEO_SEARCH_UNAVAILABLE")
-            body = response.content
-            if len(body) > _MAX_RESPONSE_BYTES:
+            declared_size = response.headers.get("content-length")
+            if declared_size is not None and _content_length_exceeds_limit(declared_size):
                 raise GeoSearchError("GEO_SEARCH_OVER_LIMIT")
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                if len(body) + len(chunk) > _MAX_RESPONSE_BYTES:
+                    raise GeoSearchError("GEO_SEARCH_OVER_LIMIT")
+                body.extend(chunk)
             parsed = json.loads(body)
         except GeoSearchError:
             raise
@@ -126,6 +131,16 @@ class NcbiGeoCatalogProvider:
         if not isinstance(parsed, dict):
             raise GeoSearchError("GEO_SEARCH_MALFORMED")
         return parsed
+
+
+def _content_length_exceeds_limit(value: str) -> bool:
+    try:
+        size = int(value)
+    except ValueError as error:
+        raise GeoSearchError("GEO_SEARCH_MALFORMED") from error
+    if size < 0:
+        raise GeoSearchError("GEO_SEARCH_MALFORMED")
+    return size > _MAX_RESPONSE_BYTES
 
 
 def _offset(token: str | None) -> int:

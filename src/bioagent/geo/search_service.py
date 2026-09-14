@@ -14,6 +14,7 @@ from bioagent.geo.search_repository import (
     GeoSearchRecord,
     GeoSearchRepository,
     GeoSearchRepositoryError,
+    GeoSearchStatus,
 )
 from bioagent.geo.service import GeoServiceError
 from bioagent.retrieval.contracts import (
@@ -80,7 +81,7 @@ class GeoSearchService:
             identity = uuid4()
             record = GeoSearchRecord(
                 id=identity,
-                status="QUEUED",
+                status=GeoSearchStatus.QUEUED,
                 revision=1,
                 query=query.model_copy(update={"page_token": None}),
                 query_hash=query.query_hash,
@@ -95,10 +96,20 @@ class GeoSearchService:
     def get(self, search_id: UUID | str) -> dict[str, object]:
         return _public(self._read(search_id))
 
+    def owns(self, search_id: UUID | str, conversation_id: str, turn_id: str) -> bool:
+        """Verify a server-issued owner context without exposing it in API output."""
+        try:
+            record = self._read(search_id)
+            conversation = UUID(conversation_id)
+            turn = UUID(turn_id)
+        except (GeoSearchServiceError, TypeError, ValueError):
+            return False
+        return record.conversation_id == conversation and record.turn_id == turn
+
     def next_page(self, search_id: UUID | str, page_token: str, revision: int) -> dict[str, object]:
         with self._lock:
             record = self._current(search_id, revision)
-            if record.status != "AWAITING_SELECTION":
+            if record.status is not GeoSearchStatus.AWAITING_SELECTION:
                 raise GeoSearchServiceError("GEO_SEARCH_NOT_SELECTABLE")
             offset = record.issued_tokens.get(page_token)
             if offset is None:
@@ -108,7 +119,7 @@ class GeoSearchService:
             self._assert_capacity()
             next_record = record.model_copy(
                 update={
-                    "status": "SEARCHING",
+                    "status": GeoSearchStatus.SEARCHING,
                     "revision": record.revision + 1,
                     "next_page_token": None,
                     "query": record.query.model_copy(update={"page_token": str(offset)}),
@@ -121,7 +132,7 @@ class GeoSearchService:
     def select(self, search_id: UUID | str, accession: str, revision: int) -> dict[str, object]:
         with self._lock:
             record = self._current(search_id, revision)
-            if record.status != "AWAITING_SELECTION":
+            if record.status is not GeoSearchStatus.AWAITING_SELECTION:
                 raise GeoSearchServiceError("GEO_SEARCH_NOT_SELECTABLE")
             if accession not in {item.source_id for item in record.items}:
                 raise GeoSearchServiceError("GEO_SEARCH_ACCESSION_NOT_FOUND")
@@ -140,7 +151,7 @@ class GeoSearchService:
             source_id = _source_id(created)
             selected = record.model_copy(
                 update={
-                    "status": "SELECTED",
+                    "status": GeoSearchStatus.SELECTED,
                     "revision": record.revision + 1,
                     "source_id": source_id,
                     "next_page_token": None,
@@ -152,12 +163,16 @@ class GeoSearchService:
     def cancel(self, search_id: UUID | str) -> dict[str, object]:
         with self._lock:
             record = self._read(search_id)
-            if record.status in {"SELECTED", "CANCELLED", "FAILED"}:
+            if record.status in {
+                GeoSearchStatus.SELECTED,
+                GeoSearchStatus.CANCELLED,
+                GeoSearchStatus.FAILED,
+            }:
                 return _public(record)
             self._cancelled.setdefault(record.id, Event()).set()
             cancelled = record.model_copy(
                 update={
-                    "status": "CANCELLED",
+                    "status": GeoSearchStatus.CANCELLED,
                     "revision": record.revision + 1,
                     "next_page_token": None,
                 }
@@ -173,11 +188,11 @@ class GeoSearchService:
             for cancellation in self._cancelled.values():
                 cancellation.set()
             for record in self._repository.list():
-                if record.status in {"QUEUED", "SEARCHING"}:
+                if record.status in {GeoSearchStatus.QUEUED, GeoSearchStatus.SEARCHING}:
                     self._write(
                         record.model_copy(
                             update={
-                                "status": "FAILED",
+                                "status": GeoSearchStatus.FAILED,
                                 "revision": record.revision + 1,
                                 "error_code": "GEO_SEARCH_PROCESS_RESTARTED",
                                 "next_page_token": None,
@@ -203,14 +218,17 @@ class GeoSearchService:
                 record = self._read(identity)
             except GeoSearchServiceError:
                 return
-            if self._cancelled.get(identity, Event()).is_set() or record.status == "CANCELLED":
+            if (
+                self._cancelled.get(identity, Event()).is_set()
+                or record.status is GeoSearchStatus.CANCELLED
+            ):
                 return
-            if first_page and record.status == "QUEUED":
+            if first_page and record.status is GeoSearchStatus.QUEUED:
                 record = record.model_copy(
-                    update={"status": "SEARCHING", "revision": record.revision + 1}
+                    update={"status": GeoSearchStatus.SEARCHING, "revision": record.revision + 1}
                 )
                 self._write(record)
-            if record.status != "SEARCHING":
+            if record.status is not GeoSearchStatus.SEARCHING:
                 return
         try:
             page = self._provider.search(record.query)
@@ -222,7 +240,10 @@ class GeoSearchService:
             return
         with self._lock:
             current = self._read(identity)
-            if self._cancelled.get(identity, Event()).is_set() or current.status != "SEARCHING":
+            if (
+                self._cancelled.get(identity, Event()).is_set()
+                or current.status is not GeoSearchStatus.SEARCHING
+            ):
                 return
             combined = _deduplicate((*current.items, *page.items))
             if len(combined) > 100:
@@ -240,7 +261,7 @@ class GeoSearchService:
                 issued[opaque] = offset
             complete = current.model_copy(
                 update={
-                    "status": "AWAITING_SELECTION",
+                    "status": GeoSearchStatus.AWAITING_SELECTION,
                     "revision": current.revision + 1,
                     "items": combined,
                     "total": max(current.total, page.total),
@@ -257,12 +278,16 @@ class GeoSearchService:
                 record = self._read(identity)
             except GeoSearchServiceError:
                 return
-            if record.status in {"CANCELLED", "SELECTED", "FAILED"}:
+            if record.status in {
+                GeoSearchStatus.CANCELLED,
+                GeoSearchStatus.SELECTED,
+                GeoSearchStatus.FAILED,
+            }:
                 return
             self._write(
                 record.model_copy(
                     update={
-                        "status": "FAILED",
+                        "status": GeoSearchStatus.FAILED,
                         "revision": record.revision + 1,
                         "error_code": code,
                         "next_page_token": None,
@@ -272,11 +297,11 @@ class GeoSearchService:
 
     def _recover_interrupted(self) -> None:
         for record in self._repository.list():
-            if record.status in {"QUEUED", "SEARCHING"}:
+            if record.status in {GeoSearchStatus.QUEUED, GeoSearchStatus.SEARCHING}:
                 self._write(
                     record.model_copy(
                         update={
-                            "status": "FAILED",
+                            "status": GeoSearchStatus.FAILED,
                             "revision": record.revision + 1,
                             "error_code": "GEO_SEARCH_PROCESS_RESTARTED",
                             "next_page_token": None,
@@ -311,7 +336,7 @@ class GeoSearchService:
                     "turn_id": str(record.turn_id),
                     "kind": "geo.updated",
                     "id": str(record.id),
-                    "status": record.status,
+                    "status": record.status.value,
                     "revision": record.revision,
                     "result_count": len(record.items),
                 }
@@ -345,7 +370,7 @@ def _source_id(created: object) -> str:
 def _public(record: GeoSearchRecord) -> dict[str, object]:
     return {
         "id": str(record.id),
-        "status": record.status,
+        "status": record.status.value,
         "revision": record.revision,
         "query_hash": record.query_hash,
         "query": record.query.model_dump(mode="json"),

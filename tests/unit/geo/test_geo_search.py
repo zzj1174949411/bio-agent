@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from bioagent.geo.search import GeoSearchError, NcbiGeoCatalogProvider
+from bioagent.geo.search import _MAX_RESPONSE_BYTES, GeoSearchError, NcbiGeoCatalogProvider
 from bioagent.retrieval.contracts import DatasetSearchQuery
 
 FIXTURES = Path("tests/fixtures/geo")
@@ -97,3 +97,44 @@ def test_search_rejects_malformed_oversized_timeout_and_empty_results() -> None:
         NcbiGeoCatalogProvider(httpx.Client(transport=TimeoutTransport())).search(
             DatasetSearchQuery(text="brain")
         )
+
+
+def test_search_rejects_declared_or_chunked_oversized_bodies_before_full_read() -> None:
+    class CountingStream(httpx.SyncByteStream):
+        def __init__(self, chunks: int) -> None:
+            self.chunks = chunks
+            self.reads = 0
+
+        def __iter__(self):
+            for _ in range(self.chunks):
+                self.reads += 1
+                yield b"x" * (64 * 1024)
+
+    declared = CountingStream(40)
+    chunked = CountingStream(40)
+    responses = iter(
+        [
+            httpx.Response(
+                200,
+                headers={"Content-Length": str(_MAX_RESPONSE_BYTES + 1)},
+                stream=declared,
+            ),
+            httpx.Response(200, stream=chunked),
+        ]
+    )
+
+    class Transport:
+        def get(self, url: str, **_kwargs: object) -> httpx.Response:
+            response = next(responses)
+            response.request = httpx.Request("GET", url)
+            return response
+
+    provider = NcbiGeoCatalogProvider(Transport())
+    with pytest.raises(GeoSearchError, match="^GEO_SEARCH_OVER_LIMIT$"):
+        provider.search(DatasetSearchQuery(text="brain"))
+    assert declared.reads == 0
+
+    with pytest.raises(GeoSearchError, match="^GEO_SEARCH_OVER_LIMIT$"):
+        provider.search(DatasetSearchQuery(text="brain"))
+    assert chunked.reads == _MAX_RESPONSE_BYTES // (64 * 1024) + 1
+    assert chunked.reads < 40

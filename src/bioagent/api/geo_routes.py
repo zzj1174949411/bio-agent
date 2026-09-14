@@ -1,9 +1,11 @@
 """GEO discovery/import HTTP boundary; it accepts IDs, never file URLs or paths."""
 
+from hashlib import sha256
+from hmac import compare_digest, new
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
@@ -15,6 +17,7 @@ from bioagent.retrieval.contracts import DatasetSearchQuery
 
 router = APIRouter(prefix="/api/v1/geo")
 Deps = Annotated[DependencyContainer, Depends(get_dependencies)]
+_SEARCH_OWNER_COOKIE = "bioagent_geo_search_owner"
 
 
 class SourceRequest(BaseModel):
@@ -57,17 +60,27 @@ class SearchSelectionRequest(BaseModel):
 
 
 @router.post("/searches", status_code=status.HTTP_202_ACCEPTED)
-def create_search(payload: SearchRequest, deps: Deps) -> dict[str, object]:
+def create_search(
+    payload: SearchRequest, request: Request, response: Response, deps: Deps
+) -> dict[str, object]:
     try:
         conversation_id, turn_id = deps.geo_api_owner()
-        return deps.geo_search_service.create(payload.query(), conversation_id, turn_id)
+        created = deps.geo_search_service.create(payload.query(), conversation_id, turn_id)
+        response.set_cookie(
+            _SEARCH_OWNER_COOKIE,
+            _sign_search_owner(deps.geo_search_owner_secret, conversation_id, turn_id),
+            httponly=True,
+            samesite="strict",
+        )
+        return created
     except (GeoSearchServiceError, GeoServiceError) as error:
         raise _http_error(error) from error
 
 
 @router.get("/searches/{search_id}")
-def get_search(search_id: UUID, deps: Deps) -> dict[str, object]:
+def get_search(search_id: UUID, request: Request, deps: Deps) -> dict[str, object]:
     try:
+        _require_search_owner(search_id, request, deps)
         return deps.geo_search_service.get(search_id)
     except (GeoSearchServiceError, GeoServiceError) as error:
         raise _http_error(error) from error
@@ -75,9 +88,10 @@ def get_search(search_id: UUID, deps: Deps) -> dict[str, object]:
 
 @router.post("/searches/{search_id}/pages", status_code=status.HTTP_202_ACCEPTED)
 def next_search_page(
-    search_id: UUID, payload: SearchPageRequest, deps: Deps
+    search_id: UUID, payload: SearchPageRequest, request: Request, deps: Deps
 ) -> dict[str, object]:
     try:
+        _require_search_owner(search_id, request, deps)
         return deps.geo_search_service.next_page(search_id, payload.page_token, payload.revision)
     except (GeoSearchServiceError, GeoServiceError) as error:
         raise _http_error(error) from error
@@ -85,9 +99,10 @@ def next_search_page(
 
 @router.post("/searches/{search_id}/selection", status_code=status.HTTP_202_ACCEPTED)
 def select_search_result(
-    search_id: UUID, payload: SearchSelectionRequest, deps: Deps
+    search_id: UUID, payload: SearchSelectionRequest, request: Request, deps: Deps
 ) -> dict[str, object]:
     try:
+        _require_search_owner(search_id, request, deps)
         return deps.geo_search_service.select(
             search_id, normalize_accession(payload.accession), payload.revision
         )
@@ -98,8 +113,9 @@ def select_search_result(
 
 
 @router.post("/searches/{search_id}/cancel", status_code=status.HTTP_202_ACCEPTED)
-def cancel_search(search_id: UUID, deps: Deps) -> dict[str, object]:
+def cancel_search(search_id: UUID, request: Request, deps: Deps) -> dict[str, object]:
     try:
+        _require_search_owner(search_id, request, deps)
         return deps.geo_search_service.cancel(search_id)
     except (GeoSearchServiceError, GeoServiceError) as error:
         raise _http_error(error) from error
@@ -171,6 +187,34 @@ def _public_source(value: dict[str, object]) -> dict[str, object]:
 def _public_import(value: dict[str, object]) -> dict[str, object]:
     # Temporary paths belong to the service only and must not become an API capability.
     return {key: item for key, item in value.items() if key not in {"raw_path", "selection"}}
+
+
+def _require_search_owner(search_id: UUID, request: Request, deps: DependencyContainer) -> None:
+    owner = _search_owner(request, deps.geo_search_owner_secret)
+    if owner is None or not deps.geo_search_service.owns(search_id, *owner):
+        raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
+
+
+def _sign_search_owner(secret: str, conversation_id: str, turn_id: str) -> str:
+    payload = f"{conversation_id}.{turn_id}"
+    signature = new(secret.encode("utf-8"), payload.encode("ascii"), sha256).hexdigest()
+    return f"{payload}.{signature}"
+
+
+def _search_owner(request: Request, secret: str) -> tuple[str, str] | None:
+    encoded = request.cookies.get(_SEARCH_OWNER_COOKIE)
+    if not isinstance(encoded, str):
+        return None
+    try:
+        conversation_id, turn_id, signature = encoded.split(".")
+        expected = _sign_search_owner(secret, conversation_id, turn_id).rsplit(".", maxsplit=1)[1]
+        UUID(conversation_id)
+        UUID(turn_id)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if not compare_digest(signature, expected):
+        return None
+    return conversation_id, turn_id
 
 
 def _http_error(error: GeoServiceError | GeoSearchServiceError) -> Exception:
