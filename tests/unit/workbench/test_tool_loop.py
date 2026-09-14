@@ -227,6 +227,27 @@ def test_tool_loop_is_async_api():
     assert asyncio.iscoroutinefunction(ToolLoop.run)
 
 
+def test_tool_loop_can_forward_text_chunks_without_buffering():
+    loop = ToolLoop(_Gateway(), _Skills(()))
+    emitted = []
+
+    async def stream(_messages):
+        yield "第一段"
+        yield "第二段"
+
+    result = asyncio.run(
+        loop.run(
+            stream,
+            _messages(),
+            conversation_id=str(uuid4()),
+            turn_id=str(uuid4()),
+            on_text=lambda value: emitted.append(value) is None,
+        )
+    )
+    assert emitted == ["第一段", "第二段"]
+    assert result.outputs == ()
+
+
 def test_turn_service_persists_approval_and_resumes_without_duplicate_response(tmp_path):
     async def scenario(store):
         gateway = _Gateway(approval=True)

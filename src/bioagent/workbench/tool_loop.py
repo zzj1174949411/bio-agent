@@ -135,6 +135,7 @@ class ToolLoopResult:
     approval: dict[str, object] | None = None
     loaded_skills: tuple[SkillSnapshot, ...] = ()
     budget: TurnBudget | None = None
+    stopped: bool = False
 
 
 def _bounded_utf8(value: str, limit: int = MAX_SUMMARY_BYTES) -> str:
@@ -264,6 +265,7 @@ class ToolLoop:
         turn_id: str,
         budget: TurnBudget | None = None,
         approval: Mapping[str, object] | None = None,
+        on_text: Callable[[str], bool] | None = None,
     ) -> ToolLoopResult:
         budget = budget or TurnBudget()
         outputs: list[object] = []
@@ -288,6 +290,15 @@ class ToolLoop:
                     async for output in stream:
                         budget.check()
                         if not isinstance(output, dict):
+                            if isinstance(output, str) and on_text is not None:
+                                if output and not on_text(output):
+                                    return ToolLoopResult(
+                                        tuple(outputs),
+                                        loaded_skills=tuple(loaded_skills),
+                                        budget=budget,
+                                        stopped=True,
+                                    )
+                                continue
                             outputs.append(output)
                             continue
                         try:

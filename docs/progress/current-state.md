@@ -537,6 +537,14 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - DeepSeek 当前官方资料确认 `https://api.deepseek.com` 与 `deepseek-v4-flash` 仍是有效组合；当前失败是凭据鉴权，不是截图中的模型名或 Base URL。自动测试继续使用 Mock，未把真实 Key 写入日志、数据库、文档或 Git。
 - 修复后完整 `scripts/check.ps1` 通过：前端 Vitest **15 files / 29 passed**、Playwright **3 passed**、Python **600 passed、2 skipped、1 deselected**、扩展 e2e **3 passed**、R testthat **37 passed**、真实 R/DESeq2/e2e **13 passed**，Ruff、mypy、typecheck、production build 与 renv 同步检查均通过；限定于本次暂存文件的 pre-commit **8 hooks passed**。skip 和 pytest cache 警告仍只来自 Windows 权限。
 
+## Task 33 实时消息与流式进度修复
+
+- 用户截图显示自己刚发送的消息标成 “Bio-Agent”。数据库/API 中角色实际正确，问题是前端 SSE reducer 创建实时 message 时把角色硬编码为 assistant；现已使用服务端事件中的受限 `user/assistant` 角色，刷新前后显示一致。
+- provider 原本已使用 `astream`，但 Task31 工具循环先把所有文本分片收集进 `ToolLoopResult`，TurnService 在模型结束后才一次性落库。工具循环新增受控 `on_text` 回调，普通文本分片直接通过既有 `append_delta` 事务与 SSE 推送；取消或终态导致写入停止时不再继续完成 turn，默认无回调路径保持既有测试兼容。
+- 工作台在 QUEUED/RUNNING 时显示“等待 Agent 处理/正在思考并检查可用工具”的可审计状态。模型私有 reasoning 继续不保存、不展示；用户可看到文本生成、工具确认和分析审批过程，而不是内部思维链。
+- 当前没有关键词搜索能力是既有 Task22–27 的明确边界：内置 `geo_lookup` 只接受已知 GSE。若扩展，需要新增受限 GEO/Entrez 搜索工具或显式配置搜索 MCP，并为查询、候选与来源证据建立契约，不能让模型猜编号。
+- 修复后完整 `scripts/check.ps1` 通过：前端 Vitest **15 files / 29 passed**、Playwright **3 passed**、Python **601 passed、2 skipped、1 deselected**、扩展 e2e **3 passed**、R testthat **37 passed**、真实 R/DESeq2/e2e **13 passed**，Ruff、mypy、typecheck、production build 与 renv 同步检查均通过。skip 与 pytest cache 警告仍只来自 Windows 权限。
+
 ## 31–33 整体复盘
 
 - 单 Agent 边界保持：Task31 只允许受约束 action loop，Task32 只做设置/策略/批准 UI，Task33 只补本地 fixture、恢复审计和文档；没有多 Agent 编排或新统计方法。

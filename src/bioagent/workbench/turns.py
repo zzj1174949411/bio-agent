@@ -647,6 +647,7 @@ class TurnService:
                         turn_id=str(turn.id),
                         budget=budget,
                         approval=job.approval,
+                        on_text=lambda text: self.store.append_delta(turn.id, text),
                     )
                     self._turn_skills[turn.id] = tuple(result.loaded_skills)
                 finally:
@@ -670,6 +671,8 @@ class TurnService:
                     question = "TOOL_APPROVAL:" + json.dumps(pending, sort_keys=True)
                     self.store.update_turn_progress(turn.id, pending_tool_call=pending)
                     self.store.require_input(turn.id, question)
+                    return
+                if result.stopped:
                     return
                 for output in result.outputs:
                     action = output
