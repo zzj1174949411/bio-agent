@@ -30,6 +30,8 @@ from bioagent.extensions.store import SkillStore
 from bioagent.geo.client import GeoClient
 from bioagent.geo.download import GeoDownloader
 from bioagent.geo.repository import GeoRepository
+from bioagent.geo.search import NcbiGeoCatalogProvider
+from bioagent.geo.search_service import GeoSearchService
 from bioagent.geo.service import GeoImportService
 from bioagent.geo.transport import GeoTransport
 from bioagent.llm.factory import create_chat_model
@@ -116,6 +118,7 @@ class DependencyContainer:
     workbench: WorkbenchStore
     turn_service: TurnService
     geo_service: GeoImportService
+    geo_search_service: GeoSearchService
     analysis_service: AnalysisService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
@@ -137,6 +140,7 @@ class DependencyContainer:
         return str(conversation.id), str(turn.id)
 
     def shutdown(self) -> None:
+        self.geo_search_service.close()
         self.geo_service.close()
         self.job_runner.close()
         with self.jobs_lock:
@@ -303,6 +307,18 @@ def build_dependencies(
             event_sink=_workbench_geo_event_sink(workbench),
         ),
     )
+    geo_search_service = cast(
+        GeoSearchService,
+        supplied.get("geo_search_service")
+        or GeoSearchService(
+            settings.data_dir,
+            NcbiGeoCatalogProvider(GeoTransport(max_redirects=0)),
+            lambda accession, conversation_id, turn_id: geo_service.create_source(
+                accession, conversation_id=conversation_id, turn_id=turn_id
+            ),
+            event_sink=_workbench_geo_event_sink(workbench),
+        ),
+    )
 
     def default_readiness() -> bool:
         return (
@@ -339,12 +355,14 @@ def build_dependencies(
         workbench=workbench,
         turn_service=turn_service,
         geo_service=geo_service,
+        geo_search_service=geo_search_service,
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service
     turn_service.bind_analysis(analysis_service)
     turn_service.bind_geo(geo_service)
     geo_service.bind_event_sink(_workbench_geo_event_sink(workbench))
+    geo_search_service.bind_event_sink(_workbench_geo_event_sink(workbench))
     geo_service.bind_ready_sink(turn_service.resume_geo_ready)
     stack.callback(container.shutdown)
     return container

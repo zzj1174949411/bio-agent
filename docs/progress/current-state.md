@@ -573,6 +573,15 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 文档验收：六份文档的 15 个相对链接全部存在，编号任务恰为 16–33；24 段 Python 示例通过 AST 语法解析，24 段 PowerShell 示例通过原生 Parser 检查，无占位符扫描命中。规格覆盖与字段自检修正了 ArtifactRecord.relative_path、Skill 引用组合 hash 和 GEO 下载/映射顺序。八项 pre-commit hooks 通过，暂存 diff 检查通过。仅做文档语法/一致性检查，未执行计划中的未来代码示例，也未重跑未改动的统计实现。
 
+## Task 34 GEO 搜索 provider、状态服务与 API
+
+- 会话开始确认既有 `.worktrees/bio-agent-mvp`、`agent/bio-agent-mvp` 分支；保留用户已有的 `renv/activate.R` 空白修改，未恢复、格式化、暂存或提交。
+- TDD 红灯先新增本地 `MockTransport` provider fixture、搜索服务与 API 测试。provider 首次收集失败为 `ModuleNotFoundError: bioagent.geo.search`；服务/API 首次收集失败为 `ModuleNotFoundError: bioagent.geo.search_service`，均对应尚未实现的 Task 34 模块。首次 sandbox 因 uv 缓存 ACL 被拒，获准使用现有本地离线缓存后完成测试；未访问公网、真实 GEO、模型或 Key。
+- 新增冻结的 retrieval 查询/证据/命中/分页契约、NCBI ESearch→ESummary provider、原子搜索快照仓库与独立 2 worker/16 queued 搜索服务。查询只生成受控 Entrez 参数，业务文本转义引号/括号/反斜杠；结果仅接受、稳定去重合法 GSE，并构造官方 NCBI HTTPS 证据 URI。eutils 主机加入既有 DNS 固定 allowlist，搜索实例禁用跳转。
+- 搜索状态保存至 `data/searches/<uuid>/search.json`，恢复时只将 `QUEUED/SEARCHING` 标记为 `FAILED/GEO_SEARCH_PROCESS_RESTARTED`；分页 token 为已签发且搜索 query hash 绑定的服务端 opaque token。选择校验 revision 与快照归属后仅调用注入的 `GeoImportService.create_source`，不接触下载器；factory 失败不写入 `SELECTED`。
+- 新增五个 `/api/v1/geo/searches` 端点，沿用 local-host/CSRF 约束；容器启动/关闭搜索服务。事件仅投影搜索 ID、状态、revision 与结果数。
+- 验证：`uv run --offline pytest tests/unit/geo/test_geo_search.py tests/unit/geo/test_geo_search_service.py tests/integration/api/test_geo.py tests/integration/test_geo_transport.py -q -p no:cacheprovider` 为 **29 passed in 4.38s**；`uv run --offline ruff check .` 为 **All checks passed**（仅 uv cache ACL warning）；`uv run --offline mypy src` 为 **Success: no issues found in 78 source files**。下一编号任务为 **Task 35：Agent 搜索动作、事件衔接、搜索结果界面和现有 source discovery 复用**。
+
 ## 新会话启动提示词
 
 ```text

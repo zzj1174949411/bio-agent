@@ -190,7 +190,7 @@ class GeoSearchStatus(StrEnum):
 
 在 `geo_routes.py` 增加规格中的五个端点和严格 Pydantic request models。`DependencyContainer` 注入并关闭 `geo_search_service`，将 source factory 绑定到现有 `geo_service.create_source()`；测试 override 可注入假 provider/service。
 
-- [ ] **步骤 9：验证、更新状态并提交 Task 34**
+- [x] **步骤 9：验证、更新状态并提交 Task 34**
 
 ```powershell
 uv run --offline pytest tests/unit/geo/test_geo_search.py tests/unit/geo/test_geo_search_service.py tests/integration/api/test_geo.py tests/integration/test_geo_transport.py -q -p no:cacheprovider
