@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import pytest
 
+from bioagent.geo.models import GeoSearchProvenance
 from bioagent.geo.search_repository import (
     GeoSearchRecord,
     GeoSearchRepository,
@@ -49,10 +50,15 @@ def _wait(service: GeoSearchService, identity: str) -> dict[str, object]:
 def test_search_persists_restart_marks_active_failed_and_selection_only_creates_source(
     tmp_path,
 ) -> None:
-    created: list[tuple[str, str, str]] = []
+    created: list[tuple[str, str, str, GeoSearchProvenance]] = []
     catalog = Catalog()
-    def create_source(accession: str, conversation_id: str, turn_id: str) -> str:
-        created.append((accession, conversation_id, turn_id))
+    def create_source(
+        accession: str,
+        conversation_id: str,
+        turn_id: str,
+        provenance: GeoSearchProvenance,
+    ) -> str:
+        created.append((accession, conversation_id, turn_id, provenance))
         return "source-id"
 
     service = GeoSearchService(tmp_path / "data", catalog, create_source)
@@ -63,7 +69,15 @@ def test_search_persists_restart_marks_active_failed_and_selection_only_creates_
     selected = service.select(str(state["id"]), "GSE12345", int(state["revision"]))
     assert selected["status"] == "SELECTED"
     assert selected["source_id"] == "source-id"
-    assert created == [("GSE12345", conversation_id, turn_id)]
+    assert [(accession, conversation, turn) for accession, conversation, turn, _ in created] == [
+        ("GSE12345", conversation_id, turn_id)
+    ]
+    provenance = created[0][3]
+    assert str(provenance.search_id) == state["id"]
+    assert provenance.query_hash == state["query_hash"]
+    assert provenance.selected_accession == "GSE12345"
+    assert provenance.selection_revision == state["revision"]
+    assert provenance.evidence_sha256 == state["items"][0]["evidence"]["content_sha256"]
     with pytest.raises(GeoSearchServiceError, match="^GEO_SEARCH_REVISION_CONFLICT$"):
         service.select(str(state["id"]), "GSE12345", 1)
     service.close()
@@ -135,6 +149,42 @@ def test_restart_marks_only_in_progress_search_failed_and_source_failure_keeps_s
         service.select(str(state["id"]), "GSE12345", int(state["revision"]))
     assert service.get(str(state["id"]))["status"] == "AWAITING_SELECTION"
     service.close()
+
+
+def test_restart_clears_interrupted_selection_evidence_and_remains_readable(
+    tmp_path,
+) -> None:
+    query = DatasetSearchQuery(text="brain")
+    identity = uuid4()
+    repository = GeoSearchRepository(tmp_path / "data" / "searches")
+    hit = Catalog().search(query).items[0]
+    repository.write(
+        GeoSearchRecord(
+            id=identity,
+            status=GeoSearchStatus.SELECTING,
+            revision=4,
+            query=query,
+            query_hash=query.query_hash,
+            items=(hit,),
+            total=1,
+            conversation_id=uuid4(),
+            turn_id=uuid4(),
+            selected_accession=hit.source_id,
+            selection_revision=4,
+        )
+    )
+
+    restarted = GeoSearchService(tmp_path / "data", Catalog(), lambda *_: "unused")
+    recovered = restarted.get(str(identity))
+    assert recovered["status"] == "FAILED"
+    assert recovered["error_code"] == "GEO_SEARCH_PROCESS_RESTARTED"
+    assert "selected_accession" not in recovered
+    assert "selection_revision" not in recovered
+    restarted.close()
+
+    restarted_again = GeoSearchService(tmp_path / "data", Catalog(), lambda *_: "unused")
+    assert restarted_again.get(str(identity))["status"] == "FAILED"
+    restarted_again.close()
 
 
 def test_search_record_status_is_a_stable_enum() -> None:

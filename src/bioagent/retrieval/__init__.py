@@ -8,6 +8,13 @@ from bioagent.retrieval.contracts import (
     DatasetSearchQuery,
     EvidenceRef,
 )
+from bioagent.retrieval.knowledge import (
+    KnowledgeEvidence,
+    KnowledgeQuery,
+    KnowledgeRetrievalError,
+    KnowledgeRetriever,
+    NullKnowledgeRetriever,
+)
 
 __all__ = [
     "AnalysisReadiness",
@@ -16,4 +23,9 @@ __all__ = [
     "DatasetSearchPage",
     "DatasetSearchQuery",
     "EvidenceRef",
+    "KnowledgeEvidence",
+    "KnowledgeQuery",
+    "KnowledgeRetrievalError",
+    "KnowledgeRetriever",
+    "NullKnowledgeRetriever",
 ]

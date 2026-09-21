@@ -10,6 +10,7 @@ from threading import Event, RLock
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from bioagent.geo.models import GeoSearchProvenance
 from bioagent.geo.search import GeoSearchError
 from bioagent.geo.search_repository import (
     GeoSearchRecord,
@@ -32,7 +33,13 @@ class GeoSearchServiceError(ValueError):
 
 
 class SourceFactory(Protocol):
-    def __call__(self, accession: str, conversation_id: str, turn_id: str) -> object: ...
+    def __call__(
+        self,
+        accession: str,
+        conversation_id: str,
+        turn_id: str,
+        provenance: GeoSearchProvenance,
+    ) -> object: ...
 
 
 class GeoSearchService:
@@ -47,10 +54,11 @@ class GeoSearchService:
         max_workers: int = 2,
         max_queued: int = 16,
         event_sink: Callable[[dict[str, object]], None] | None = None,
+        repository: GeoSearchRepository | None = None,
     ) -> None:
         if max_workers < 1 or max_workers > 2 or max_queued < 1 or max_queued > 16:
             raise ValueError("invalid GEO search capacity")
-        self._repository = GeoSearchRepository(Path(root) / "searches")
+        self._repository = repository or GeoSearchRepository(Path(root) / "searches")
         self._provider = provider
         self._source_factory = source_factory
         self._max_workers = max_workers
@@ -155,22 +163,46 @@ class GeoSearchService:
             record = self._current(search_id, revision)
             if record.status is not GeoSearchStatus.AWAITING_SELECTION:
                 raise GeoSearchServiceError("GEO_SEARCH_NOT_SELECTABLE")
-            if accession not in {item.source_id for item in record.items}:
+            hit = next((item for item in record.items if item.source_id == accession), None)
+            if hit is None:
                 raise GeoSearchServiceError("GEO_SEARCH_ACCESSION_NOT_FOUND")
+            provenance = GeoSearchProvenance(
+                search_id=record.id,
+                query_hash=record.query_hash,
+                provider=hit.provider,
+                selected_accession=hit.source_id,
+                selection_revision=record.revision,
+                retrieved_at=hit.evidence.retrieved_at,
+                evidence_sha256=hit.evidence.content_sha256,
+            )
+            selecting = record.model_copy(
+                update={
+                    "status": GeoSearchStatus.SELECTING,
+                    "selected_accession": accession,
+                    "selection_revision": record.revision,
+                    "next_page_token": None,
+                }
+            )
+            self._write(selecting)
             # This injected boundary is the only permitted side effect.  In
             # particular, no downloader exists in this service.
             try:
                 created = self._source_factory(
-                    accession, str(record.conversation_id), str(record.turn_id)
+                    accession,
+                    str(record.conversation_id),
+                    str(record.turn_id),
+                    provenance,
                 )
+                source_id = _source_id(created)
             except (GeoServiceError, GeoSearchServiceError) as error:
+                self._write(record)
                 raise GeoSearchServiceError(
                     getattr(error, "code", "GEO_SEARCH_SOURCE_FAILED")
                 ) from error
             except Exception as error:
+                self._write(record)
                 raise GeoSearchServiceError("GEO_SEARCH_SOURCE_FAILED") from error
-            source_id = _source_id(created)
-            selected = record.model_copy(
+            selected = selecting.model_copy(
                 update={
                     "status": GeoSearchStatus.SELECTED,
                     "revision": record.revision + 1,
@@ -318,7 +350,11 @@ class GeoSearchService:
 
     def _recover_interrupted(self) -> None:
         for record in self._repository.list():
-            if record.status in {GeoSearchStatus.QUEUED, GeoSearchStatus.SEARCHING}:
+            if record.status in {
+                GeoSearchStatus.QUEUED,
+                GeoSearchStatus.SEARCHING,
+                GeoSearchStatus.SELECTING,
+            }:
                 self._write(
                     record.model_copy(
                         update={
@@ -326,6 +362,8 @@ class GeoSearchService:
                             "revision": record.revision + 1,
                             "error_code": "GEO_SEARCH_PROCESS_RESTARTED",
                             "next_page_token": None,
+                            "selected_accession": None,
+                            "selection_revision": None,
                         }
                     )
                 )

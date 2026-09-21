@@ -339,7 +339,7 @@ git commit -m "feat(任务35): 接入Agent GEO搜索与结果界面"
 - `docs/superpowers/plans/2026-09-14-geo-search-rag.md`
 - `docs/progress/current-state.md`
 
-- [ ] **步骤 1：编写 provenance 与 RAG 边界红灯测试**
+- [x] **步骤 1：编写 provenance 与 RAG 边界红灯测试**
 
 `test_knowledge.py` 断言 `NullKnowledgeRetriever` 返回明确未配置错误，`KnowledgeEvidence` 必须带 document/chunk/source/hash，且接口结果不能作为 Dataset 或 action 解析。
 
@@ -351,7 +351,7 @@ def test_null_retriever_is_explicitly_unconfigured():
 
 `test_geo_search_workflow.py` 使用固定模型动作、MockTransport 和合成 counts，断言搜索快照 → selected accession → source → dataset → run manifest 的 ID/hash 链一致，审批前 attempts 为空；RAG 未配置不影响 GEO 搜索。
 
-- [ ] **步骤 2：运行 Python 红灯**
+- [x] **步骤 2：运行 Python 红灯**
 
 ```powershell
 uv run --offline pytest tests/unit/retrieval/test_knowledge.py tests/e2e/test_geo_search_workflow.py -v -p no:cacheprovider
@@ -359,7 +359,7 @@ uv run --offline pytest tests/unit/retrieval/test_knowledge.py tests/e2e/test_ge
 
 预期：知识接口和搜索 provenance 字段尚不存在而失败。
 
-- [ ] **步骤 3：实现独立 KnowledgeRetriever 与依赖边界**
+- [x] **步骤 3：实现独立 KnowledgeRetriever 与依赖边界**
 
 `knowledge.py` 定义冻结的 `KnowledgeQuery`、`KnowledgeEvidence`、`KnowledgeRetriever`、`KnowledgeRetrievalError` 和 `NullKnowledgeRetriever`。
 
@@ -375,13 +375,13 @@ class NullKnowledgeRetriever:
 
 依赖容器接受 `knowledge_retriever` override，默认注入 Null 实现。本任务不增加模型知识搜索动作、向量数据库、embedding、文档上传或凭据表；接口仅保证未来实现可替换。
 
-- [ ] **步骤 4：绑定搜索 provenance 到 source 和 run**
+- [x] **步骤 4：绑定搜索 provenance 到 source 和 run**
 
 用户选择搜索结果时生成不可变 `GeoSearchProvenance`：search ID、query hash、provider、selected accession、selection revision、retrieved_at 和 evidence hash。`GeoImportService.create_source()` 接受可选的已验证 provenance；`GeoRepository` 把它写入 `source.json`，读取时复算并校验。
 
 `RunManifest` 增加可选 `search_provenance`，旧 manifest 默认 `None`。`AnalysisService` 和 `ExecutionController` 只从已验证 source 复制该值，模型和前端不能提交。执行前和恢复时同时校验 source artifact hash，因此改变 query、selection 或 accession 会拒绝来源复用。`test_manifest.py` 验证旧 manifest 兼容，`test_controller.py` 验证篡改 search provenance 后拒绝执行或恢复。
 
-- [ ] **步骤 5：Python 定向测试转绿**
+- [x] **步骤 5：Python 定向测试转绿**
 
 ```powershell
 uv run --offline pytest tests/unit/retrieval tests/unit/geo tests/e2e/test_geo_search_workflow.py tests/e2e/test_geo_workflow.py -q -p no:cacheprovider
@@ -391,7 +391,7 @@ uv run --offline mypy src
 
 预期：全部通过；原来直接 GSE 和本地上传产生的 manifest 仍可读取。
 
-- [ ] **步骤 6：编写并运行一个浏览器端到端流程**
+- [x] **步骤 6：编写并运行一个浏览器端到端流程**
 
 `frontend/e2e/geo-search.spec.ts` 通过 Playwright route fixture 返回固定搜索、source、import 和 run 状态，覆盖“输入关键词 → 展示候选 → 选择 GSE → 确认 counts → 映射 → 审批 → COMPLETED”。断言选择搜索结果前没有 import/download 请求。
 
@@ -401,11 +401,11 @@ npm --prefix frontend run e2e -- --grep "GEO keyword search"
 
 预期：通过；网络只命中本地浏览器 fixture。
 
-- [ ] **步骤 7：更新用户文档和安全说明**
+- [x] **步骤 7：更新用户文档和安全说明**
 
 README 和 `docs/geo.md` 写明关键词搜索入口、筛选、分页、选择后检查、下载限制和直接 GSE 路径。架构与安全文档写明 DatasetCatalogProvider/KnowledgeRetriever 分离、搜索文本不可信、RAG 尚未配置、凭据不进入 evidence/manifest，以及搜索结果不能绕过 raw counts 和计划审批。
 
-- [ ] **步骤 8：运行完整门禁并做 34–36 整体复盘**
+- [x] **步骤 8：运行完整门禁并做 34–36 整体复盘**
 
 ```powershell
 ./scripts/check.ps1
@@ -415,7 +415,15 @@ git status --short --branch
 
 记录真实的 Python、前端、Playwright、R、R/DESeq2、Ruff、mypy、typecheck 和 build 结果。复盘确认：搜索不会直接下载、选择归属和 revision 受控、来源 hash 链完整、直接 GSE 与上传流程兼容、RAG 未配置时行为明确、没有新增统计方法或多 Agent。
 
-- [ ] **步骤 9：更新计划/进度并提交 Task 36**
+- [x] **步骤 9：更新计划/进度并提交 Task 36**
+
+复审修正已重新执行步骤 1–8 的相关边界：`KnowledgeEvidence` 拒绝 userinfo、HTTP 及敏感 query 凭据；source 创建与发布分别从权威 `SELECTING`/`SELECTED` 搜索快照逐字段验证 provenance。新增回归覆盖直接伪造、创建后 state 篡改和 source→dataset→manifest 的完整 hash 链；修正后聚焦集合为 **46 passed in 14.06s**，Ruff、mypy 和 Playwright 关键字流程通过。
+
+最终复审又补齐“自洽 hash 不等于权威”的读取与执行边界：先将已发布 `source.json` 的 query hash 改写并重算 `search_provenance_sha256`，`AnalysisService.create_run()` 红灯为 **1 failed in 17.02s**（原实现错误接受）；再为 Controller 注入同一持久化搜索仓库，加入 run 副本自洽伪造回归，红灯为缺少该显式依赖的 `TypeError`。修正后 source 读取以及 Controller 的执行、复用和恢复均逐字段验证持久化 `SELECTED` 快照；两个聚焦回归为 **2 passed in 17.20s**，无 provenance 的直接 GSE/上传路径保持兼容。
+
+最终双重独立审查继续发现启动恢复、provenance 删除降级、跨 source 替换和 evidence URI 凭据变体四类边界。修正后 `GeoSearchRepository` 将权威 `SELECTED` 快照与具体 `source_id` 绑定；发布、读取、导入、AnalysisService、Controller 和 API 启动恢复均复用同一校验，已绑定搜索来源缺失或替换 provenance 时失败关闭。`KnowledgeEvidence` 同时检查 query/fragment，并拒绝 AWS 签名、`x-api-key`、`client_secret`、`sig`、token 等凭据字段。合并后的相关回归为 **187 passed in 67.67s**，Ruff 与 mypy（80 个 source files）通过。
+
+提交后质量复审再验证了异常恢复和依赖覆盖：持久化 `SELECTING` 在进程重启后转为 `FAILED` 时必须同时清除 selection 字段，保证仓库模型约束成立并可在下一次启动继续读取；容器提供自定义 `GeoRepository` 时也会绑定同一个权威 `GeoSearchRepository`。URI 拒绝列表补齐 `X-Amz-Security-Token`、`session_token` 与 `refresh_token`。红灯为 **5 failed, 12 passed**，修复后的精确集合为 **17 passed**，最终合并回归为 **195 passed in 82.33s**；Ruff 与 mypy（80 个 source files）通过。
 
 ```powershell
 git add src/bioagent/retrieval/__init__.py src/bioagent/retrieval/knowledge.py src/bioagent/geo/models.py src/bioagent/geo/repository.py src/bioagent/geo/search_service.py src/bioagent/geo/service.py src/bioagent/artifacts/manifest.py src/bioagent/services/analysis.py src/bioagent/execution/controller.py src/bioagent/api/dependencies.py tests/unit/retrieval/test_knowledge.py tests/unit/artifacts/test_manifest.py tests/unit/execution/test_controller.py tests/e2e/test_geo_search_workflow.py frontend/e2e/geo-search.spec.ts README.md docs/geo.md docs/architecture.md SECURITY.md docs/superpowers/plans/2026-09-14-geo-search-rag.md docs/progress/current-state.md

@@ -567,7 +567,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 设计采用 React/TypeScript + FastAPI 同源工作台、REST/SSE 事件、独立对话存储和 turn 队列；API Key 使用系统凭据存储/环境引用，切换模型只影响新轮次。GEO 下载、样本确认、source/dataset 绑定和 run provenance 已通过 Task27；Skill/MCP 不具有替代分析审批的权限。
 
-2026-09-14 用户批准 [GEO 关键词搜索、下载衔接与 RAG 扩展设计](../superpowers/specs/2026-09-14-geo-search-rag-design.md)，选择第一版只实现 GEO 关键词搜索，并把符合现有 raw counts 合约的数据接入 bulk RNA-seq 双组 DESeq2；同时预留独立 `KnowledgeRetriever`，本阶段不实现知识库。对应 [Task 34–36 实施计划](../superpowers/plans/2026-09-14-geo-search-rag.md) 已编写；Task 34、35 已完成，下一编号任务为 **Task 36：搜索 provenance、RAG 接口与端到端验收**。公网调用继续使用 Mock，不读取真实 Key。
+2026-09-14 用户批准 [GEO 关键词搜索、下载衔接与 RAG 扩展设计](../superpowers/specs/2026-09-14-geo-search-rag-design.md)，选择第一版只实现 GEO 关键词搜索，并把符合现有 raw counts 合约的数据接入 bulk RNA-seq 双组 DESeq2；同时预留独立 `KnowledgeRetriever`，本阶段不实现知识库。对应 [Task 34–36 实施计划](../superpowers/plans/2026-09-14-geo-search-rag.md) 现已完成；公网调用继续使用 Mock，不读取真实 Key。后续功能扩展需重新获得明确授权。
 
 规格准备会话仅新增规格/计划并更新进度；基线统计修复为 `0b14036`，其 Python 359 passed/1 skipped、R 37 passed 是此前实际验证结果，不是新功能验收。该会话的文档检查结果在本节记录；任务 16 的实现与测试结果见上文独立记录。
 
@@ -595,15 +595,36 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 提交前验证：`uv run --offline pytest tests/unit/workbench tests/integration/api/test_workbench_tools.py tests/integration/api/test_geo.py -q -p no:cacheprovider` 为 **61 passed in 6.29s**；`npm --prefix frontend run test -- --run` 为 **16 files / 32 tests passed**；前端 `typecheck` 与生产 `build` 退出 0；`uv run --offline ruff check .` 为 **All checks passed**（仅 uv cache ACL warning）；`uv run --offline mypy src` 为 **Success: no issues found in 79 source files**。所有测试使用 Mock；未访问公网、真实 GEO、模型或 Key。
 - 下一编号任务为 **Task 36：搜索 provenance、RAG 接口与端到端验收**；本任务未开始 Task 36。
 
+## Task 36 搜索 provenance、RAG 接口与端到端验收
+
+- 会话开始确认既有 `.worktrees/bio-agent-mvp`、`agent/bio-agent-mvp` 分支和用户已有的 `renv/activate.R` 空白改动；该文件全程未恢复、格式化、暂存或提交。
+- TDD 红灯：`uv run --offline pytest tests/unit/retrieval/test_knowledge.py tests/unit/geo/test_geo_search_service.py tests/unit/geo/test_geo_repository.py tests/unit/artifacts/test_manifest.py -q -p no:cacheprovider` 在实现前以 4 个收集错误失败，分别为缺少 `bioagent.retrieval.knowledge` 与 `GeoSearchProvenance`；这是新契约尚不存在的预期失败。实现后同一聚焦集合为 **51 passed in 1.96s**，未访问公开 GEO、模型或 Key。
+- 新增独立、冻结且 `extra=forbid` 的 `KnowledgeQuery`、`KnowledgeEvidence`、`KnowledgeRetriever`、`KnowledgeRetrievalError` 与默认 `NullKnowledgeRetriever`。证据要求 document/chunk/无凭据 HTTPS source URI 和 64 位 SHA-256；user-info、HTTP 和 `token`/`key`/`authorization` 等敏感 query 字段稳定拒绝。未配置时稳定返回 `RAG_NOT_CONFIGURED`。它不解析为 `DatasetSearchQuery` 或工作台 action，依赖容器只允许显式 override，不增加知识动作、向量库、上传或凭据表。
+- 搜索结果选择时由已认证搜索快照生成冻结 `GeoSearchProvenance`（search ID、query/evidence hash、provider、accession、selection revision、检索时间）。搜索服务先持久化 `SELECTING` snapshot；`GeoImportService.create_source()` 必须从共享 `GeoSearchRepository` 逐字段重读这个 snapshot，`GeoRepository.publish()` 又必须从最终 `SELECTED` snapshot 逐字段重读。这样篡改 source state 后重新计算自洽 hash 仍会在 dataset 发布前拒绝，直接伪造 provenance 也不能成为 source。随后才写入 `source.json` 及规范 JSON SHA-256，读取时仍重新验证。直接 GSE 与上传来源继续没有 provenance，旧 manifest 以 `None` 读取。
+- `AnalysisService` 仍先以 `GeoRepository.read()` 验证 source，再复制唯一的受控 `source.json` 到 run；`ExecutionController` 在 execution key、执行、复用和恢复前校验 source artifact hash、source/dataset ID、provenance accession 及 hash，并以容器注入的同一 `GeoSearchRepository` 重读权威 `SELECTED` 搜索快照。它只把该只读验证值写入 `RunManifest.search_provenance`；篡改 selection/accession、query/evidence 或 provenance hash（即使攻击者同时重算自洽 hash）稳定拒绝 `SOURCE_SEARCH_PROVENANCE_TAMPERED`，不会调用 runner。
+- 新增本地 `httpx.MockTransport` + 合成 counts 的 Python e2e：搜索快照 → 选择 GSE → source → dataset → run manifest 的 ID/hash 链一致，raw counts/mapping 确认前没有下载、计划批准前没有 attempt，且 RAG 未配置不会影响 GEO。它为 **1 passed in 14.35s**。Task36 聚焦回归（`tests/unit/retrieval tests/unit/geo tests/e2e/test_geo_search_workflow.py tests/e2e/test_geo_workflow.py`）通过；Ruff 为 **All checks passed**，mypy 为 **Success: no issues found in 80 source files**。
+- 新增 Playwright route-fixture 流程，覆盖关键词输入、候选、选择、raw-count 确认、映射、批准和 COMPLETED；选择前断言 import/download 请求为零。`npm --prefix frontend run e2e -- --grep "keyword GEO search"` 为 **1 passed (2.4s)**；Vitest **16 files / 32 passed**，typecheck 与 production build 通过。
+- 完整 `./scripts/check.ps1` 已退出成功；前端安装、Vitest、typecheck、build、完整 Playwright、Ruff、mypy、Python/R/DESeq2 分项与 renv 同步检查均已执行。`uv run --offline pre-commit run --all-files` 的 8 个 hooks 全部通过。测试只使用本地 fixture、MockTransport、route fixture 与合成 counts；没有真实 GEO 下载、真实模型或 Key。
+- Task36 复审修正：先新增 credential-bearing URI、直接伪造 provenance、source state 篡改和完整 source→dataset→manifest 链回归；修正前聚焦集合为 **8 failed, 29 passed in 13.88s**（URI 规则缺失，且测试也暴露了未完成的 provenance 权威边界）。修正后 `tests/unit/retrieval/test_knowledge.py tests/unit/geo/test_geo_service.py tests/unit/geo/test_geo_search_service.py tests/unit/geo/test_geo_repository.py tests/e2e/test_geo_search_workflow.py` 为 **46 passed in 14.06s**；Ruff/mypy（80 个 source files）通过，关键字 GEO Playwright fixture 为 **1 passed in 2.6s**。完整门禁复跑结果见本任务提交记录；仍未访问公网或凭据。
+- Task36 最终复审修正：TDD 先把已发布 `source.json` 的 `query_hash` 改写并重算 `search_provenance_sha256`，再经真实 `AnalysisService.create_run()`，红灯为 **1 failed in 17.02s**（未抛 `GeoRepositoryError`）；另一个 Controller 回归先因缺少显式 `search_repository` 依赖红灯。`GeoRepository.read()` 现在对非空 provenance 重读持久化 `SELECTED` snapshot，`ExecutionController` 也通过依赖容器取得同一仓库并在执行、复用/恢复前逐字段验证。修正后两条回归为 **2 passed in 17.20s**；包含 controller、GEO repository/search、RAG、manifest、直接 GSE API、本地 upload 和两条 GEO e2e 的离线集合共 **102 tests collected**，运行至完成且无失败（退出 0）。Ruff 与 mypy（80 个 source files）通过，关键字 GEO Playwright route fixture 为 **1 passed (2.4s)**；不访问公网、真实模型或 Key。
+- Task36 最终双重独立审查又发现 API 启动恢复未重读权威搜索快照、删除 provenance 可降级为直接 GSE、另一条真实搜索快照可跨 source 替换，以及 evidence URI 对预签名/fragment 凭据覆盖不足。TDD 红灯分别覆盖启动恢复伪造、缺失/替换 provenance 和 URI 变体；修正后搜索快照以 `source_id` 绑定，发布、读取、导入、AnalysisService、Controller 与启动恢复均失败关闭，直接 GSE/上传仍兼容。合并相关回归为 **187 passed in 67.67s**；Ruff 为 **All checks passed**，mypy 为 **Success: no issues found in 80 source files**。测试只用本地 fixture，`renv/activate.R` 仍未暂存或修改。
+- Task36 提交后质量复审补出一个恢复一致性问题：重启时持久化的 `SELECTING` 记录改为 `FAILED` 后仍保留 selection 字段，导致后续读取报 `GEO_SEARCH_STATE_INVALID`；同时补齐依赖覆盖下的搜索仓库绑定，以及 `X-Amz-Security-Token`、`session_token`、`refresh_token` 三类 evidence URI 凭据名。三个红灯场景修复前为 **5 failed, 12 passed**，最小修复后为 **17 passed**；最终受影响合并回归为 **195 passed in 82.33s**，Ruff 与 mypy（80 个 source files）通过。恢复后的记录可跨再次重启读取，覆盖的 `GeoRepository` 使用容器同一权威搜索仓库。
+
+## Task 34–36 整体复盘
+
+- 受控搜索、受控选择和既有下载/映射/分析审批保持三段式：搜索文本、标题和摘要不可信，搜索本身不能创建 import 或 run；只有选中的、所属及 revision 已验证的 GSE 才能进入 source discovery，raw-count 与人工计划审批仍是不可绕过的关口。
+- 选择 provenance 由后端快照生成并在 source/run 两端校验 hash，读取、执行、复用和恢复还逐字段重读权威 `SELECTED` snapshot；query、selection revision、accession 或 evidence 被替换并重算自洽 hash 时也不会复用来源或执行。直接 GSE、上传和旧 manifest 保持兼容。
+- `DatasetCatalogProvider` 只服务数据目录搜索；`KnowledgeRetriever` 保持独立且当前显式未配置。证据或 manifest 不保存凭据，没有新增统计方法、自动批准、真实账户调用或多 Agent 编排。
+
 ## 新会话启动提示词
 
 ```text
-扩展计划任务 28–35 已完成。进入既有 .worktrees/bio-agent-mvp，确认
+扩展计划任务 28–36 已完成。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-extensions-design.md 和 2026-09-08-extensions.md。
 任务 28–33 已完成本地 Skill、MCP stdio/Streamable HTTP 客户端、工具 policy/schema/一次性批准、
 对话工具循环、扩展设置与调用确认卡、端到端恢复和使用文档；真实模型 API/账户联调由用户后续明确配置。
-GEO 搜索 Task 34–35 已实现受控检索与 Agent/UI 衔接；下一项仅为 Task 36，自动模型和 GEO 测试继续用 Mock，不读取真实 Key；不得提前扩大到计划外的功能范围。
+GEO 搜索 Task 34–36 已实现受控检索、Agent/UI 衔接、选择 provenance 与 RAG 空接口；自动模型和 GEO 测试继续用 Mock，不读取真实 Key；后续新功能必须先获得明确授权。
 保持明确人工审批和原统计执行边界；不要回改已完成的任务 28–33。
 如需继续，先获得用户明确授权再做真实 API/账户联调；保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

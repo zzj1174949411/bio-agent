@@ -14,7 +14,8 @@
 - 生成结果表、PCA、样本相关性热图、MA plot、火山图、QC 与 HTML 报告。
 - 分离 SQLite 工作流 checkpoint、API 运行索引与科研 manifest；下载时复核产物 SHA-256。
 - 提供本地 React 工作台：项目/对话、SSE 消息、人工审批、模型 profile、QC/报告和逐个 artifact 下载。
-- 支持从单个 GSE 编号发现 GEO 候选、确认 raw counts、映射样本并把来源副本绑定到分析 manifest。
+- 支持按关键词、物种、组织和测序技术搜索 GEO GSE 候选；分页候选必须由用户选择后才检查文件、确认 raw counts 和映射样本。也保留直接输入明确 GSE 编号的路径。
+- 搜索 provenance（search ID、查询/证据 hash、选择 revision 和 accession）会沿 source/dataset 绑定写入分析 manifest；未来 RAG 使用独立的 `KnowledgeRetriever`，当前默认明确返回 `RAG_NOT_CONFIGURED`。
 - 支持本地 Skills 说明、MCP stdio/Streamable HTTP 工具目录、权限策略和一次性人工调用批准；扩展返回不是统计证据。
 - Streamlit 经 HTTP API 展示五个页面，运行历史来自项目存储。
 
@@ -41,7 +42,7 @@ flowchart TD
 
 责任边界、恢复策略和证据结构见 [架构说明](docs/architecture.md)。
 
-GEO 接入从候选发现到样本映射都需要用户确认；候选分类、资源上限、来源缓存和 provenance 下载规则见 [GEO 数据接入说明](docs/geo.md)。
+GEO 接入从关键词搜索或直接 GSE 到样本映射都需要用户确认；候选分类、分页、资源上限、来源缓存和 provenance 下载规则见 [GEO 数据接入说明](docs/geo.md)。搜索标题和摘要是不可信数据，不能作为 raw counts、统计结果或执行指令。
 
 Skills 与 MCP 仅作为已有单 Agent 工作台的受控扩展，配置、权限、重启恢复和本地只读 fixture 见 [扩展指南](docs/extensions.md)。
 
