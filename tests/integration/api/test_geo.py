@@ -8,7 +8,9 @@ from bioagent.api.app import create_app
 from bioagent.config import Settings
 from bioagent.geo.models import Compression, DataKind, GeoCandidate, GeoSource
 from bioagent.geo.repository import GeoRepository
+from bioagent.geo.search_service import GeoSearchService
 from bioagent.geo.service import GeoImportService, GeoServiceError
+from bioagent.retrieval.contracts import DatasetSearchPage
 
 
 class _SearchService:
@@ -16,7 +18,7 @@ class _SearchService:
         self.search_id = str(uuid4())
         self.revision = 2
         self.calls: list[tuple[str, object]] = []
-        self.owner: tuple[str, str] | None = None
+        self.owner_token_sha256: str | None = None
 
     def bind_event_sink(self, _sink) -> None:
         return None
@@ -24,13 +26,15 @@ class _SearchService:
     def close(self) -> None:
         return None
 
-    def create(self, query, conversation_id: str, turn_id: str) -> dict[str, object]:
+    def create(
+        self, query, conversation_id: str, turn_id: str, *, owner_token_sha256: str | None = None
+    ) -> dict[str, object]:
         self.calls.append(("create", query))
-        self.owner = (conversation_id, turn_id)
+        self.owner_token_sha256 = owner_token_sha256
         return self._state("QUEUED", conversation_id=conversation_id, turn_id=turn_id)
 
-    def owns(self, search_id: str, conversation_id: str, turn_id: str) -> bool:
-        return str(search_id) == self.search_id and self.owner == (conversation_id, turn_id)
+    def owns(self, search_id: str, owner_token_sha256: str) -> bool:
+        return str(search_id) == self.search_id and self.owner_token_sha256 == owner_token_sha256
 
     def get(self, search_id: str) -> dict[str, object]:
         assert str(search_id) == self.search_id
@@ -132,6 +136,56 @@ def test_geo_search_api_enforces_csrf_and_returns_pagination_selection_cancel_co
     assert cancelled.status_code == 202
     assert cancelled.json()["status"] == "CANCELLED"
     assert any(call[0] == "select" for call in search.calls)
+
+
+def test_geo_search_owner_survives_multiple_searches_and_process_restart(tmp_path) -> None:
+    class Catalog:
+        def search(self, _query) -> DatasetSearchPage:
+            return DatasetSearchPage(items=(), total=0)
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        runs_dir=tmp_path / "runs",
+        checkpoint_db=tmp_path / "c.sqlite",
+        workbench_db=tmp_path / "w.sqlite",
+        rscript="Rscript",
+        local_allowed_hosts=("testserver",),
+    )
+    first_service = GeoSearchService(settings.data_dir, Catalog(), lambda *_: "unused")
+    with TestClient(
+        create_app(settings, overrides={"geo_search_service": first_service})
+    ) as client:
+        csrf_token = client.get("/api/v1/workbench/bootstrap").json()["csrf_token"]
+        first = client.post(
+            "/api/v1/geo/searches",
+            json={"text": "brain"},
+            headers={"X-CSRF-Token": csrf_token},
+        ).json()
+        second = client.post(
+            "/api/v1/geo/searches",
+            json={"text": "liver"},
+            headers={"X-CSRF-Token": csrf_token},
+        ).json()
+        assert client.get(f"/api/v1/geo/searches/{first['id']}").status_code == 200
+        owner_token = client.cookies.get("bioagent_geo_search_owner")
+        assert isinstance(owner_token, str)
+        assert all(
+            owner_token not in state.read_text(encoding="utf-8")
+            for state in (settings.data_dir / "searches").glob("*/search.json")
+        )
+        saved_cookies = dict(client.cookies)
+
+    restarted_service = GeoSearchService(settings.data_dir, Catalog(), lambda *_: "unused")
+    with TestClient(
+        create_app(settings, overrides={"geo_search_service": restarted_service})
+    ) as restarted:
+        restarted.cookies.update(saved_cookies)
+        assert restarted.get(f"/api/v1/geo/searches/{second['id']}").status_code == 200
+        attacker = TestClient(restarted.app)
+        try:
+            assert attacker.get(f"/api/v1/geo/searches/{second['id']}").status_code == 404
+        finally:
+            attacker.close()
 
 
 class _GeoService:

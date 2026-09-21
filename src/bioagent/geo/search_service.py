@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from hmac import compare_digest
 from pathlib import Path
 from threading import Event, RLock
 from typing import Protocol
@@ -68,7 +69,12 @@ class GeoSearchService:
         self._event_sink = sink
 
     def create(
-        self, query: DatasetSearchQuery, conversation_id: str, turn_id: str
+        self,
+        query: DatasetSearchQuery,
+        conversation_id: str,
+        turn_id: str,
+        *,
+        owner_token_sha256: str | None = None,
     ) -> dict[str, object]:
         try:
             conversation = UUID(conversation_id)
@@ -87,6 +93,7 @@ class GeoSearchService:
                 query_hash=query.query_hash,
                 conversation_id=conversation,
                 turn_id=turn,
+                owner_token_sha256=owner_token_sha256,
             )
             self._write(record)
             self._cancelled[identity] = Event()
@@ -96,15 +103,14 @@ class GeoSearchService:
     def get(self, search_id: UUID | str) -> dict[str, object]:
         return _public(self._read(search_id))
 
-    def owns(self, search_id: UUID | str, conversation_id: str, turn_id: str) -> bool:
-        """Verify a server-issued owner context without exposing it in API output."""
+    def owns(self, search_id: UUID | str, owner_token_sha256: str) -> bool:
+        """Verify a browser owner hash without exposing token or context in API output."""
         try:
             record = self._read(search_id)
-            conversation = UUID(conversation_id)
-            turn = UUID(turn_id)
         except (GeoSearchServiceError, TypeError, ValueError):
             return False
-        return record.conversation_id == conversation and record.turn_id == turn
+        expected = record.owner_token_sha256
+        return isinstance(expected, str) and compare_digest(expected, owner_token_sha256)
 
     def next_page(self, search_id: UUID | str, page_token: str, revision: int) -> dict[str, object]:
         with self._lock:

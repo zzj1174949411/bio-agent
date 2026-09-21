@@ -582,6 +582,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - 新增五个 `/api/v1/geo/searches` 端点，沿用 local-host/CSRF 约束；容器启动/关闭搜索服务。事件仅投影搜索 ID、状态、revision 与结果数。
 - 验证：`uv run --offline pytest tests/unit/geo/test_geo_search.py tests/unit/geo/test_geo_search_service.py tests/integration/api/test_geo.py tests/integration/test_geo_transport.py -q -p no:cacheprovider` 为 **29 passed in 4.38s**；`uv run --offline ruff check .` 为 **All checks passed**（仅 uv cache ACL warning）；`uv run --offline mypy src` 为 **Success: no issues found in 78 source files**。下一编号任务为 **Task 35：Agent 搜索动作、事件衔接、搜索结果界面和现有 source discovery 复用**。
 - Task 34 审查修复：provider 先检查 `Content-Length`，再以流式字节累计限制 2 MiB，避免通过 `.content` 无界物化响应；搜索 owner 改为服务端签名的 HttpOnly/SameSite cookie，并与持久化 conversation/turn 对照，未拥有 search 的读写统一返回 404；搜索状态改为 `GeoSearchStatus` `StrEnum`。新回归覆盖声明超限零读取、chunked 超限在阈值停止、跨客户端未拥有的读写 404 和状态枚举。修复验证：同一 pytest 命令为 **31 passed in 4.48s**；Ruff 为 **All checks passed**（仅 uv cache ACL warning）；mypy 为 **Success: no issues found in 78 source files**。未访问公网、真实 GEO、模型或 Key。
+- Task 34 所有权恢复修复：第一次创建搜索时生成高熵 HttpOnly/SameSite browser owner token，后续创建沿用该 cookie；每个 search snapshot 仅保存其 SHA-256，读写按 hash 比较，原 token 不进入 JSON、事件、日志、manifest 或 API 请求字段。所有者可以同时访问多个 search，使用同一 data/workbench state 的新 app/container 后仍可恢复访问；没有该 cookie 的另一客户端继续统一得到 404。红灯先确认旧 cookie 覆盖导致第一个 search 404；修复验证：同一 pytest 命令为 **32 passed in 4.64s**；Ruff 为 **All checks passed**（仅 uv cache ACL warning）；mypy 为 **Success: no issues found in 78 source files**。未访问公网、真实 GEO、模型或 Key。
 
 ## 新会话启动提示词
 

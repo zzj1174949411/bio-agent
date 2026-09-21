@@ -47,6 +47,9 @@ class GeoSearchRecord(BaseModel):
     issued_tokens: dict[str, int] = Field(default_factory=dict)
     conversation_id: UUID
     turn_id: UUID
+    owner_token_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", strict=True
+    )
     source_id: str | None = Field(default=None, max_length=64, strict=True)
     error_code: str | None = Field(default=None, max_length=128, strict=True)
 

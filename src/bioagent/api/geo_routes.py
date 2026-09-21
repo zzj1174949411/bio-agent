@@ -1,7 +1,8 @@
 """GEO discovery/import HTTP boundary; it accepts IDs, never file URLs or paths."""
 
+import re
 from hashlib import sha256
-from hmac import compare_digest, new
+from secrets import token_urlsafe
 from typing import Annotated
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from bioagent.retrieval.contracts import DatasetSearchQuery
 router = APIRouter(prefix="/api/v1/geo")
 Deps = Annotated[DependencyContainer, Depends(get_dependencies)]
 _SEARCH_OWNER_COOKIE = "bioagent_geo_search_owner"
+_SEARCH_OWNER_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 class SourceRequest(BaseModel):
@@ -65,12 +67,20 @@ def create_search(
 ) -> dict[str, object]:
     try:
         conversation_id, turn_id = deps.geo_api_owner()
-        created = deps.geo_search_service.create(payload.query(), conversation_id, turn_id)
-        response.set_cookie(
-            _SEARCH_OWNER_COOKIE,
-            _sign_search_owner(deps.geo_search_owner_secret, conversation_id, turn_id),
-            httponly=True,
-            samesite="strict",
+        owner_token = _search_owner(request)
+        if owner_token is None:
+            owner_token = token_urlsafe(32)
+            response.set_cookie(
+                _SEARCH_OWNER_COOKIE,
+                owner_token,
+                httponly=True,
+                samesite="strict",
+            )
+        created = deps.geo_search_service.create(
+            payload.query(),
+            conversation_id,
+            turn_id,
+            owner_token_sha256=_owner_hash(owner_token),
         )
         return created
     except (GeoSearchServiceError, GeoServiceError) as error:
@@ -190,31 +200,20 @@ def _public_import(value: dict[str, object]) -> dict[str, object]:
 
 
 def _require_search_owner(search_id: UUID, request: Request, deps: DependencyContainer) -> None:
-    owner = _search_owner(request, deps.geo_search_owner_secret)
-    if owner is None or not deps.geo_search_service.owns(search_id, *owner):
+    owner_token = _search_owner(request)
+    if owner_token is None or not deps.geo_search_service.owns(search_id, _owner_hash(owner_token)):
         raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
 
 
-def _sign_search_owner(secret: str, conversation_id: str, turn_id: str) -> str:
-    payload = f"{conversation_id}.{turn_id}"
-    signature = new(secret.encode("utf-8"), payload.encode("ascii"), sha256).hexdigest()
-    return f"{payload}.{signature}"
+def _owner_hash(token: str) -> str:
+    return sha256(token.encode("ascii")).hexdigest()
 
 
-def _search_owner(request: Request, secret: str) -> tuple[str, str] | None:
-    encoded = request.cookies.get(_SEARCH_OWNER_COOKIE)
-    if not isinstance(encoded, str):
+def _search_owner(request: Request) -> str | None:
+    token = request.cookies.get(_SEARCH_OWNER_COOKIE)
+    if not isinstance(token, str) or _SEARCH_OWNER_TOKEN.fullmatch(token) is None:
         return None
-    try:
-        conversation_id, turn_id, signature = encoded.split(".")
-        expected = _sign_search_owner(secret, conversation_id, turn_id).rsplit(".", maxsplit=1)[1]
-        UUID(conversation_id)
-        UUID(turn_id)
-    except (AttributeError, TypeError, ValueError):
-        return None
-    if not compare_digest(signature, expected):
-        return None
-    return conversation_id, turn_id
+    return token
 
 
 def _http_error(error: GeoServiceError | GeoSearchServiceError) -> Exception:
