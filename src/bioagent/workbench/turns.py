@@ -18,13 +18,16 @@ from langchain_openai import ChatOpenAI
 from bioagent.extensions.gateway import ToolGateway
 from bioagent.extensions.models import SkillSnapshot
 from bioagent.extensions.store import SkillStore
+from bioagent.geo.search_service import GeoSearchServiceError
 from bioagent.geo.service import GeoServiceError
 from bioagent.models.adapters import deepseek_body, error_code
 from bioagent.models.profiles import ModelError
 from bioagent.models.store import ModelProfileStore
+from bioagent.retrieval.contracts import DatasetSearchQuery
 from bioagent.workbench.actions import (
     AnswerAction,
     ClarifyAction,
+    DatasetSearchAction,
     GeoImportAction,
     GeoLookupAction,
     LoadSkillAction,
@@ -67,11 +70,35 @@ class GeoConversationService(Protocol):
     def get_source(self, source_id: UUID | str) -> dict[str, object]: ...
 
 
+class GeoSearchConversationService(Protocol):
+    def create(
+        self, query: DatasetSearchQuery, conversation_id: str, turn_id: str
+    ) -> dict[str, object]: ...
+
+
 class _Extra(TypedDict, total=False):
     extra_body: dict[str, object]
 
 
 _GEO_TOOLS: tuple[dict[str, object], ...] = (
+    {
+        "type": "function",
+        "function": {
+            "name": "dataset_search",
+            "description": "Search the GEO catalog by biological keywords; never downloads data.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "minLength": 2, "maxLength": 256},
+                    "organism": {"type": "string", "maxLength": 128},
+                    "tissue": {"type": "string", "maxLength": 128},
+                    "technology": {"type": "string", "maxLength": 128},
+                },
+                "required": ["text"],
+                "additionalProperties": False,
+            },
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -108,7 +135,7 @@ _GEO_TOOLS: tuple[dict[str, object], ...] = (
 def _validated_geo_action(name: object, args: object) -> dict[str, object]:
     """Validate a streamed provider tool call before exposing it to the turn queue."""
 
-    if name not in {"geo_lookup", "geo_import"} or not isinstance(args, dict):
+    if name not in {"dataset_search", "geo_lookup", "geo_import"} or not isinstance(args, dict):
         raise ValueError("MODEL_ACTION_INVALID")
     if "kind" in args:
         raise ValueError("MODEL_ACTION_INVALID")
@@ -116,7 +143,7 @@ def _validated_geo_action(name: object, args: object) -> dict[str, object]:
         action = parse_action({"kind": name, **args})
     except (TypeError, ValueError) as error:
         raise ValueError("MODEL_ACTION_INVALID") from error
-    if not isinstance(action, (GeoLookupAction, GeoImportAction)):
+    if not isinstance(action, (DatasetSearchAction, GeoLookupAction, GeoImportAction)):
         raise ValueError("MODEL_ACTION_INVALID")
     return action.model_dump(mode="json")
 
@@ -124,7 +151,7 @@ def _validated_geo_action(name: object, args: object) -> dict[str, object]:
 def _validated_model_action(
     name: object, args: object, allowed_mcp_tools: set[str]
 ) -> dict[str, object]:
-    if name in {"geo_lookup", "geo_import"}:
+    if name in {"dataset_search", "geo_lookup", "geo_import"}:
         return _validated_geo_action(name, args)
     if name not in {"mcp_call", "load_skill"} or not isinstance(args, dict):
         raise ValueError("MODEL_ACTION_INVALID")
@@ -304,7 +331,11 @@ class ConfiguredChatFactory:
                     raw_name = call.get("name")
                     if raw_name is not None:
                         if not isinstance(raw_name, str) or raw_name not in {
-                            "geo_lookup", "geo_import", "mcp_call", "load_skill"
+                            "dataset_search",
+                            "geo_lookup",
+                            "geo_import",
+                            "mcp_call",
+                            "load_skill",
                         }:
                             raise ValueError("MODEL_ACTION_INVALID")
                         if id_key:
@@ -372,6 +403,7 @@ class TurnService:
         workers: int = 2,
         analysis: object | None = None,
         geo: GeoConversationService | None = None,
+        geo_search: GeoSearchConversationService | None = None,
         tool_loop: ToolLoop | None = None,
         gateway: ToolGateway | None = None,
     ) -> None:
@@ -388,6 +420,7 @@ class TurnService:
         self._closed = False
         self._analysis = analysis
         self._geo = geo
+        self._geo_search = geo_search
         self._tool_loop = tool_loop
         self._gateway = gateway
         self._turn_skills: dict[UUID, tuple[SkillSnapshot, ...]] = {}
@@ -397,6 +430,9 @@ class TurnService:
 
     def bind_geo(self, geo: GeoConversationService) -> None:
         self._geo = geo
+
+    def bind_geo_search(self, geo_search: GeoSearchConversationService) -> None:
+        self._geo_search = geo_search
 
     def bind_tool_loop(self, tool_loop: ToolLoop, gateway: ToolGateway | None = None) -> None:
         self._tool_loop = tool_loop
@@ -687,6 +723,9 @@ class TurnService:
                             raise WorkbenchError("ANALYSIS_UNAVAILABLE")
                         await self._run_plan_action(turn, action)
                         return
+                    elif isinstance(action, DatasetSearchAction):
+                        await self._run_dataset_search(turn, action)
+                        return
                     elif isinstance(action, GeoLookupAction):
                         await self._run_geo_lookup(turn, action)
                         return
@@ -737,6 +776,9 @@ class TurnService:
                             if self._analysis is None:
                                 raise WorkbenchError("ANALYSIS_UNAVAILABLE")
                             await self._run_plan_action(turn, action)
+                            return
+                        elif isinstance(action, DatasetSearchAction):
+                            await self._run_dataset_search(turn, action)
                             return
                         elif isinstance(action, GeoLookupAction):
                             await self._run_geo_lookup(turn, action)
@@ -796,6 +838,36 @@ class TurnService:
         if self._analysis is None:
             raise WorkbenchError("ANALYSIS_UNAVAILABLE")
         return self._analysis
+
+    async def _run_dataset_search(self, turn: Turn, action: DatasetSearchAction) -> None:
+        if self._geo_search is None:
+            raise WorkbenchError("GEO_SEARCH_UNAVAILABLE")
+        try:
+            query = DatasetSearchQuery(
+                text=action.text,
+                organism=action.organism,
+                tissue=action.tissue,
+                technology=action.technology,
+            )
+            search = await asyncio.to_thread(
+                self._geo_search.create,
+                query,
+                str(turn.conversation_id),
+                str(turn.id),
+            )
+        except GeoSearchServiceError as error:
+            raise WorkbenchError(error.code) from error
+        except ValueError as error:
+            raise WorkbenchError("MODEL_ACTION_INVALID") from error
+        search_id = search.get("id") if isinstance(search, dict) else None
+        try:
+            identity = UUID(search_id) if isinstance(search_id, str) else None
+        except ValueError as error:
+            raise WorkbenchError("GEO_SEARCH_UNAVAILABLE") from error
+        if identity is None:
+            raise WorkbenchError("GEO_SEARCH_UNAVAILABLE")
+        self.store.set_geo_search(turn.conversation_id, identity)
+        self.store.require_input(turn.id, "请从 GEO 搜索结果中选择一个数据集继续。")
 
     async def _run_geo_lookup(self, turn: Turn, action: GeoLookupAction) -> None:
         if self._geo is None:

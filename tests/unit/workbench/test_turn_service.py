@@ -356,6 +356,7 @@ def test_configured_driver_exposes_only_restricted_geo_tools(monkeypatch):
     outputs = asyncio.run(collect())
     assert outputs == [{"kind": "geo_lookup", "accession": "GSE123"}]
     assert {tool["function"]["name"] for tool in model.tools} == {
+        "dataset_search",
         "geo_lookup",
         "geo_import",
     }

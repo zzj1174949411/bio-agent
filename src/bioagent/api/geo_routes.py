@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
+from bioagent.api.workbench_owner import workbench_owner_hash
 from bioagent.geo.client import normalize_accession
 from bioagent.geo.models import SourceSelection
 from bioagent.geo.search_service import GeoSearchServiceError
@@ -88,9 +89,14 @@ def create_search(
 
 
 @router.get("/searches/{search_id}")
-def get_search(search_id: UUID, request: Request, deps: Deps) -> dict[str, object]:
+def get_search(
+    search_id: UUID,
+    request: Request,
+    deps: Deps,
+    conversation_id: UUID | None = None,
+) -> dict[str, object]:
     try:
-        _require_search_owner(search_id, request, deps)
+        _require_search_owner(search_id, conversation_id, request, deps)
         return deps.geo_search_service.get(search_id)
     except (GeoSearchServiceError, GeoServiceError) as error:
         raise _http_error(error) from error
@@ -98,10 +104,14 @@ def get_search(search_id: UUID, request: Request, deps: Deps) -> dict[str, objec
 
 @router.post("/searches/{search_id}/pages", status_code=status.HTTP_202_ACCEPTED)
 def next_search_page(
-    search_id: UUID, payload: SearchPageRequest, request: Request, deps: Deps
+    search_id: UUID,
+    payload: SearchPageRequest,
+    request: Request,
+    deps: Deps,
+    conversation_id: UUID | None = None,
 ) -> dict[str, object]:
     try:
-        _require_search_owner(search_id, request, deps)
+        _require_search_owner(search_id, conversation_id, request, deps)
         return deps.geo_search_service.next_page(search_id, payload.page_token, payload.revision)
     except (GeoSearchServiceError, GeoServiceError) as error:
         raise _http_error(error) from error
@@ -109,10 +119,14 @@ def next_search_page(
 
 @router.post("/searches/{search_id}/selection", status_code=status.HTTP_202_ACCEPTED)
 def select_search_result(
-    search_id: UUID, payload: SearchSelectionRequest, request: Request, deps: Deps
+    search_id: UUID,
+    payload: SearchSelectionRequest,
+    request: Request,
+    deps: Deps,
+    conversation_id: UUID | None = None,
 ) -> dict[str, object]:
     try:
-        _require_search_owner(search_id, request, deps)
+        _require_search_owner(search_id, conversation_id, request, deps)
         return deps.geo_search_service.select(
             search_id, normalize_accession(payload.accession), payload.revision
         )
@@ -123,9 +137,14 @@ def select_search_result(
 
 
 @router.post("/searches/{search_id}/cancel", status_code=status.HTTP_202_ACCEPTED)
-def cancel_search(search_id: UUID, request: Request, deps: Deps) -> dict[str, object]:
+def cancel_search(
+    search_id: UUID,
+    request: Request,
+    deps: Deps,
+    conversation_id: UUID | None = None,
+) -> dict[str, object]:
     try:
-        _require_search_owner(search_id, request, deps)
+        _require_search_owner(search_id, conversation_id, request, deps)
         return deps.geo_search_service.cancel(search_id)
     except (GeoSearchServiceError, GeoServiceError) as error:
         raise _http_error(error) from error
@@ -199,10 +218,34 @@ def _public_import(value: dict[str, object]) -> dict[str, object]:
     return {key: item for key, item in value.items() if key not in {"raw_path", "selection"}}
 
 
-def _require_search_owner(search_id: UUID, request: Request, deps: DependencyContainer) -> None:
+def _require_search_owner(
+    search_id: UUID,
+    conversation_id: UUID | None,
+    request: Request,
+    deps: DependencyContainer,
+) -> None:
     owner_token = _search_owner(request)
-    if owner_token is None or not deps.geo_search_service.owns(search_id, _owner_hash(owner_token)):
+    if _SEARCH_OWNER_COOKIE in request.cookies:
+        if owner_token is not None and deps.geo_search_service.owns(
+            search_id, _owner_hash(owner_token)
+        ):
+            return
         raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
+    owner_hash = workbench_owner_hash(request)
+    if owner_hash is None or conversation_id is None:
+        raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
+    try:
+        conversation = deps.workbench.get_conversation(conversation_id)
+    except ValueError as error:
+        raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND") from error
+    if conversation.geo_search_id != search_id or not deps.workbench.owns_conversation(
+        conversation_id, owner_hash
+    ):
+        raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
+    conversation_search = getattr(deps.geo_search_service, "is_conversation_search", None)
+    if callable(conversation_search) and conversation_search(search_id, conversation_id):
+        return
+    raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
 
 
 def _owner_hash(token: str) -> str:

@@ -112,6 +112,21 @@ class GeoSearchService:
         expected = record.owner_token_sha256
         return isinstance(expected, str) and compare_digest(expected, owner_token_sha256)
 
+    def is_conversation_search(self, search_id: UUID | str, conversation_id: UUID | str) -> bool:
+        """Allow the local workbench to recover a search created by an Agent turn.
+
+        Direct API searches always have a browser-owner token.  Agent searches
+        are instead bound to a persisted conversation and have no raw owner
+        credential to expose or replay, so only those records use this path.
+        """
+        try:
+            record = self._read(search_id)
+            return record.owner_token_sha256 is None and record.conversation_id == UUID(
+                str(conversation_id)
+            )
+        except (GeoSearchServiceError, TypeError, ValueError):
+            return False
+
     def next_page(self, search_id: UUID | str, page_token: str, revision: int) -> dict[str, object]:
         with self._lock:
             record = self._current(search_id, revision)

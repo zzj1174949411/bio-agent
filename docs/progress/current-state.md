@@ -567,7 +567,7 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 
 设计采用 React/TypeScript + FastAPI 同源工作台、REST/SSE 事件、独立对话存储和 turn 队列；API Key 使用系统凭据存储/环境引用，切换模型只影响新轮次。GEO 下载、样本确认、source/dataset 绑定和 run provenance 已通过 Task27；Skill/MCP 不具有替代分析审批的权限。
 
-2026-09-14 用户批准 [GEO 关键词搜索、下载衔接与 RAG 扩展设计](../superpowers/specs/2026-09-14-geo-search-rag-design.md)，选择第一版只实现 GEO 关键词搜索，并把符合现有 raw counts 合约的数据接入 bulk RNA-seq 双组 DESeq2；同时预留独立 `KnowledgeRetriever`，本阶段不实现知识库。对应 [Task 34–36 实施计划](../superpowers/plans/2026-09-14-geo-search-rag.md) 已编写。下一编号任务为 **Task 34：GEO 搜索 provider、状态服务与 API**；必须先运行计划指定红灯测试，公网调用继续使用 Mock，不读取真实 Key。
+2026-09-14 用户批准 [GEO 关键词搜索、下载衔接与 RAG 扩展设计](../superpowers/specs/2026-09-14-geo-search-rag-design.md)，选择第一版只实现 GEO 关键词搜索，并把符合现有 raw counts 合约的数据接入 bulk RNA-seq 双组 DESeq2；同时预留独立 `KnowledgeRetriever`，本阶段不实现知识库。对应 [Task 34–36 实施计划](../superpowers/plans/2026-09-14-geo-search-rag.md) 已编写；Task 34、35 已完成，下一编号任务为 **Task 36：搜索 provenance、RAG 接口与端到端验收**。公网调用继续使用 Mock，不读取真实 Key。
 
 规格准备会话仅新增规格/计划并更新进度；基线统计修复为 `0b14036`，其 Python 359 passed/1 skipped、R 37 passed 是此前实际验证结果，不是新功能验收。该会话的文档检查结果在本节记录；任务 16 的实现与测试结果见上文独立记录。
 
@@ -584,15 +584,26 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 - Task 34 审查修复：provider 先检查 `Content-Length`，再以流式字节累计限制 2 MiB，避免通过 `.content` 无界物化响应；搜索 owner 改为服务端签名的 HttpOnly/SameSite cookie，并与持久化 conversation/turn 对照，未拥有 search 的读写统一返回 404；搜索状态改为 `GeoSearchStatus` `StrEnum`。新回归覆盖声明超限零读取、chunked 超限在阈值停止、跨客户端未拥有的读写 404 和状态枚举。修复验证：同一 pytest 命令为 **31 passed in 4.48s**；Ruff 为 **All checks passed**（仅 uv cache ACL warning）；mypy 为 **Success: no issues found in 78 source files**。未访问公网、真实 GEO、模型或 Key。
 - Task 34 所有权恢复修复：第一次创建搜索时生成高熵 HttpOnly/SameSite browser owner token，后续创建沿用该 cookie；每个 search snapshot 仅保存其 SHA-256，读写按 hash 比较，原 token 不进入 JSON、事件、日志、manifest 或 API 请求字段。所有者可以同时访问多个 search，使用同一 data/workbench state 的新 app/container 后仍可恢复访问；没有该 cookie 的另一客户端继续统一得到 404。红灯先确认旧 cookie 覆盖导致第一个 search 404；修复验证：同一 pytest 命令为 **32 passed in 4.64s**；Ruff 为 **All checks passed**（仅 uv cache ACL warning）；mypy 为 **Success: no issues found in 78 source files**。未访问公网、真实 GEO、模型或 Key。
 
+## Task 35 Agent 搜索动作与搜索结果界面
+
+- 会话在 `.worktrees/bio-agent-mvp` 的 `agent/bio-agent-mvp` 分支执行；用户已有的 `renv/activate.R` 空白改动保持未恢复、未格式化、未暂存或提交。
+- TDD：先为严格的 `dataset_search` 动作和 Agent 搜索轮次新增测试。首次后端定向运行如预期失败（动作未知、turn 为 `FAILED` 而非等待选择）；首次前端组件测试如预期因模块不存在而失败。随后新增的 Agent 搜索读取回归先复现浏览器所有权检查返回 404，再转绿。
+- `DatasetSearchAction` 仅接受受限的检索字段，不接受 URL、路径或额外字段；`ToolLoop` 和受限 GEO 工具目录将其作为终止动作。`TurnService` 经受控依赖注入创建 `DatasetSearchQuery`，保存 nullable `Conversation.geo_search_id`，投影 `geo.search.updated`/`geo.search.selected` 事件并要求用户选择结果；GSE 编号路径继续使用既有 `geo_lookup`。搜索不下载数据、不创建分析运行。
+- 为恢复 Agent 创建的搜索，API 仅在没有 GEO browser-owner cookie 时接受受控 `conversation_id`，并同时核验 HttpOnly workbench owner cookie 的持久化 hash、`conversation.geo_search_id` 与 search record 的 `conversation_id`；直接从浏览器创建的搜索仍要求其原有 HttpOnly owner cookie，跨客户端读、分页、选择和取消均为 404。选择成功后复用既有 source discovery，保留 search ID 供后续 provenance。
+- 前端新增服务端状态驱动的搜索结果卡与 API client：纯文本渲染不可信标题/摘要，官方链接固定 `target="_blank" rel="noreferrer"`，选择按钮为“检查可分析文件”，`NEEDS_INSPECTION` 明示仍需检查 raw counts；分页、取消与重试均使用服务端 revision/token，SSE 或重载按 conversation 的 search ID 恢复状态。
+- 独立审查先发现 Agent search 仅按无 owner token 放行会暴露给知道 UUID 的其他客户端；已改为 conversation owner hash 绑定并补跨客户端 404、错误 conversation 与重启持久性回归，复审无 Critical/Important。
+- 提交前验证：`uv run --offline pytest tests/unit/workbench tests/integration/api/test_workbench_tools.py tests/integration/api/test_geo.py -q -p no:cacheprovider` 为 **61 passed in 6.29s**；`npm --prefix frontend run test -- --run` 为 **16 files / 32 tests passed**；前端 `typecheck` 与生产 `build` 退出 0；`uv run --offline ruff check .` 为 **All checks passed**（仅 uv cache ACL warning）；`uv run --offline mypy src` 为 **Success: no issues found in 79 source files**。所有测试使用 Mock；未访问公网、真实 GEO、模型或 Key。
+- 下一编号任务为 **Task 36：搜索 provenance、RAG 接口与端到端验收**；本任务未开始 Task 36。
+
 ## 新会话启动提示词
 
 ```text
-扩展计划任务 28–33 已完成。进入既有 .worktrees/bio-agent-mvp，确认
+扩展计划任务 28–35 已完成。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-extensions-design.md 和 2026-09-08-extensions.md。
 任务 28–33 已完成本地 Skill、MCP stdio/Streamable HTTP 客户端、工具 policy/schema/一次性批准、
 对话工具循环、扩展设置与调用确认卡、端到端恢复和使用文档；真实模型 API/账户联调由用户后续明确配置。
-自动模型测试用 Mock，不读取真实 Key；不得提前扩大到计划外的功能范围。
+GEO 搜索 Task 34–35 已实现受控检索与 Agent/UI 衔接；下一项仅为 Task 36，自动模型和 GEO 测试继续用 Mock，不读取真实 Key；不得提前扩大到计划外的功能范围。
 保持明确人工审批和原统计执行边界；不要回改已完成的任务 28–33。
 如需继续，先获得用户明确授权再做真实 API/账户联调；保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```

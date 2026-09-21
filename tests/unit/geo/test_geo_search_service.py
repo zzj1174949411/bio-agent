@@ -86,6 +86,23 @@ def test_page_tokens_are_hash_bound_and_cancelled_search_does_not_select(tmp_pat
     service.close()
 
 
+def test_agent_search_recovery_is_bound_to_its_conversation(tmp_path) -> None:
+    service = GeoSearchService(tmp_path / "data", Catalog(), lambda *_: "source-id")
+    conversation_id, turn_id = str(uuid4()), str(uuid4())
+    agent_search = service.create(DatasetSearchQuery(text="brain"), conversation_id, turn_id)
+    direct_search = service.create(
+        DatasetSearchQuery(text="liver"),
+        str(uuid4()),
+        str(uuid4()),
+        owner_token_sha256="a" * 64,
+    )
+
+    assert service.is_conversation_search(str(agent_search["id"]), conversation_id)
+    assert not service.is_conversation_search(str(agent_search["id"]), str(uuid4()))
+    assert not service.is_conversation_search(str(direct_search["id"]), conversation_id)
+    service.close()
+
+
 def test_restart_marks_only_in_progress_search_failed_and_source_failure_keeps_snapshot(
     tmp_path,
 ) -> None:

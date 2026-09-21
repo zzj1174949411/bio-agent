@@ -296,7 +296,7 @@ npm --prefix frontend run test -- --run src/features/geo/GeoSearchResults.test.t
 
 `GeoSearchResults.tsx` 使用文本节点显示 query/title/summary，官方链接固定新窗口且 `rel="noreferrer"`。按钮文字为“检查可分析文件”，搜索结果不显示“立即分析”；`NEEDS_INSPECTION` 明确说明还需检查 raw counts。页码、取消、失败重试均使用服务端状态，不在浏览器推断完成态。
 
-- [ ] **步骤 8：前后端回归、更新状态并提交 Task 35**
+- [x] **步骤 8：前后端回归、更新状态并提交 Task 35**
 
 ```powershell
 npm --prefix frontend run test -- --run

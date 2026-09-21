@@ -10,7 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 from threading import RLock, local
 from typing import Any, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import Request
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -45,7 +45,7 @@ from bioagent.services.datasets import DatasetImportService
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
-from bioagent.workbench.models import TurnStatus
+from bioagent.workbench.models import EventKind, TurnStatus
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.tool_loop import ToolLoop
 from bioagent.workbench.turns import ChatFactory, ConfiguredChatFactory, TurnService
@@ -307,15 +307,28 @@ def build_dependencies(
             event_sink=_workbench_geo_event_sink(workbench),
         ),
     )
+    def create_search_source(
+        accession: str, conversation_id: str, turn_id: str
+    ) -> dict[str, object]:
+        source = geo_service.create_source(
+            accession, conversation_id=conversation_id, turn_id=turn_id
+        )
+        source_id = source.get("id")
+        if not isinstance(source_id, str):
+            return source
+        try:
+            workbench.set_geo_source(conversation_id, UUID(source_id))
+        except (TypeError, ValueError) as error:
+            raise ValueError("GEO_SEARCH_SOURCE_FAILED") from error
+        return source
+
     geo_search_service = cast(
         GeoSearchService,
         supplied.get("geo_search_service")
         or GeoSearchService(
             settings.data_dir,
             NcbiGeoCatalogProvider(GeoTransport(max_redirects=0)),
-            lambda accession, conversation_id, turn_id: geo_service.create_source(
-                accession, conversation_id=conversation_id, turn_id=turn_id
-            ),
+            create_search_source,
             event_sink=_workbench_geo_event_sink(workbench),
         ),
     )
@@ -361,6 +374,7 @@ def build_dependencies(
     container.analysis_service = analysis_service
     turn_service.bind_analysis(analysis_service)
     turn_service.bind_geo(geo_service)
+    turn_service.bind_geo_search(geo_search_service)
     geo_service.bind_event_sink(_workbench_geo_event_sink(workbench))
     geo_search_service.bind_event_sink(_workbench_geo_event_sink(workbench))
     geo_service.bind_ready_sink(turn_service.resume_geo_ready)
@@ -402,6 +416,12 @@ def _workbench_geo_event_sink(workbench: WorkbenchStore) -> Callable[[dict[str, 
         if not isinstance(conversation_id, str) or not isinstance(turn_id, str):
             return
         if kind != "geo.updated":
+            return
+        if "result_count" in event:
+            event_kind: EventKind = "geo.search.updated"
+            if event.get("status") == "SELECTED":
+                event_kind = "geo.search.selected"
+            workbench.append_event(conversation_id, turn_id, event_kind, event)
             return
         workbench.append_event(conversation_id, turn_id, "geo.updated", event)
 
