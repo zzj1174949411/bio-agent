@@ -39,6 +39,8 @@ from bioagent.geo.search_repository import (
 from bioagent.geo.search_service import GeoSearchService
 from bioagent.geo.service import GeoImportService
 from bioagent.geo.transport import GeoTransport
+from bioagent.knowledge.service import KnowledgeService
+from bioagent.knowledge.store import KnowledgeStore
 from bioagent.llm.factory import create_chat_model
 from bioagent.llm.planner import AnalysisPlanner
 from bioagent.models.adapters import ModelAdapter
@@ -129,6 +131,7 @@ class DependencyContainer:
     geo_service: GeoImportService
     geo_search_service: GeoSearchService
     knowledge_retriever: KnowledgeRetriever
+    knowledge_service: KnowledgeService
     analysis_service: AnalysisService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
@@ -150,6 +153,7 @@ class DependencyContainer:
         return str(conversation.id), str(turn.id)
 
     def shutdown(self) -> None:
+        self.knowledge_service.close()
         self.geo_search_service.close()
         self.geo_service.close()
         self.job_runner.close()
@@ -424,6 +428,12 @@ def build_dependencies(
         geo_service=geo_service,
         geo_search_service=geo_search_service,
         knowledge_retriever=knowledge_retriever,
+        knowledge_service=KnowledgeService(
+            KnowledgeStore(settings.knowledge_dir or settings.data_dir / "knowledge"),
+            settings.knowledge_models_dir,
+            timeout_seconds=settings.knowledge_parse_timeout_seconds,
+            memory_bytes=settings.knowledge_memory_bytes,
+        ),
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service
@@ -434,6 +444,7 @@ def build_dependencies(
     geo_search_service.bind_event_sink(_workbench_geo_event_sink(workbench))
     geo_service.bind_ready_sink(turn_service.resume_geo_ready)
     stack.callback(container.shutdown)
+    container.knowledge_service.start()
     return container
 
 

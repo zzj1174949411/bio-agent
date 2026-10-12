@@ -6,14 +6,14 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–37 已实现。Task 37 规划文档提交为 `dbf7877`、实现为 `4af770f`，已完成父会话独立聚焦验收。用户已批准本地文献 RAG 设计，并要求按计划逐步实施；下一任务为 Task 38 本地导入与解析，由独立 GPT-6.1 聊天编写实施计划并执行。Task 39 检索/API、Task 40 工作台集成在各自前序验收后推进。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–38 已实现。Task 38 已完成本地 PDF 导入、离线 Docling 解析与受控资源 API，真实样本及独立审查通过；解析终态为 PARSED，尚未建立检索索引。下一任务为 Task 39 检索/API，由父会话验收后另行推进；Task 40 工作台集成保持后续顺序。本聊天止于 Task 38，不创建下一聊天。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 领取 Task 38，阅读已批准 `docs/superpowers/specs/2026-10-12-literature-rag-design.md` 与选型记录 `docs/research/2026-10-12-literature-rag-options.md`；先制定 `docs/superpowers/plans/2026-10-12-literature-ingestion.md` 再执行。用户已确认 Docling 本地解析/存储、本地混合检索、配置模型 API 问答，以及知识库自身提供 search/ask API；首版图片依据图注/OCR，视觉理解预留接口。Task 38 只完成导入解析和受控资源接口，解析态 PARSED 不冒充索引 READY。每个模块新聊天使用 GPT-6.1，按 38→39→40 顺序，任务间不并发修改同一工作区。
+4. 下一任务为 Task 39。先阅读已批准 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`、已完成的 `docs/superpowers/plans/2026-10-12-literature-ingestion.md`、`docs/knowledge-ingestion.md` 和真实实验 `docs/research/2026-10-12-docling-experiment.md`，在父会话验收后制定 Task 39 实施计划。用户已确认本地混合检索、配置模型 API 问答和知识库 search/ask API；首版图片依据图注/OCR，视觉理解预留接口。必须验证已发布 parse revision，完整构建独立 index revision 后事务发布 READY，不能仅改名 PARSED。每个模块新聊天使用 GPT-6.1，按 38→39→40 顺序，任务间不并发修改同一工作区。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## 已完成
@@ -619,12 +619,14 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-扩展计划任务 28–37 已完成。当前没有已授权的下一编号任务。进入既有 .worktrees/bio-agent-mvp，确认
+扩展计划任务 28–38 已完成。下一编号任务为 Task 39，由父会话验收后安排。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-extensions-design.md 和 2026-09-08-extensions.md。
-任务 28–33 已完成本地 Skill、MCP stdio/Streamable HTTP 客户端、工具 policy/schema/一次性批准、
-对话工具循环、扩展设置与调用确认卡、端到端恢复和使用文档；真实模型 API/账户联调由用户后续明确配置。
-GEO 搜索 Task 34–36 已实现受控检索、Agent/UI 衔接、选择 provenance 与 RAG 空接口；自动模型和 GEO 测试继续用 Mock，不读取真实 Key。任务 37 规格和计划为 2026-10-12-model-settings-design.md / 2026-10-12-model-settings.md；已实现并验证，完成后停止。
+Task 38 规格和计划为 2026-10-12-literature-rag-design.md / 2026-10-12-literature-ingestion.md。
+同时读取 docs/knowledge-ingestion.md 和 docs/research/2026-10-12-docling-experiment.md。
+Task 38 已实现知识库/PDF/job/revision、离线 Docling 及受控资源 API，状态止于 PARSED。
+只实施 Task 39 检索/API；先制定计划和失败测试，不实现 Task 40 前端集成。
+自动模型和 GEO 测试继续用 Mock，不读取真实 Key。真实模型 API/账户联调由用户后续明确配置。
 保持明确人工审批和原统计执行边界；不要回改已完成的任务 28–33。
 如需继续，先获得用户明确授权再做真实 API/账户联调；保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```
@@ -641,3 +643,17 @@ GEO 搜索 Task 34–36 已实现受控检索、Agent/UI 衔接、选择 provena
 - Task37 收尾：规划文档已单独提交 `dbf7877`；实现与使用文档另作任务 37 提交。最终没有新增包、数据库重建或迁移、真实 Key/账户调用、push、merge 或 PR。`/ready` 对没有环境 Key 的旧默认模型仍返回 503，而页面配置的三种 Mock 协议可以完成聊天、上传/GEO 规划及审批；系统凭据库与真实 provider 能力仍需用户自行联调。
 - 保留 `renv/activate.R` 原有未提交改动，收尾核对 SHA-256 为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。提交后 Git 实际状态保留 `M renv/activate.R`；收尾时另出现未跟踪 `docs/research/` 与 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`，属于任务外改动，未读取、修改或暂存。没有下一编号任务授权，停止开发。
 - 父会话独立验收（实现提交 `4af770f`）：审阅设置选择/聊天选择分离、ModelAdapter 与 PreparedChat 的 Planner 绑定、上传/GEO snapshot、审批恢复和旧 API/readiness 路径；重跑 `uv run --offline pytest tests/integration/api/test_workbench_analysis.py -q -p no:cacheprovider` 为 **9 passed in 39.16s**，`git show 4af770f --check` 退出 0。默认沙盒首次无法访问 uv 解释器，改用已审批执行后成功；未访问真实模型或读取真实 Key。没有发现阻止进入 RAG 设计阶段的问题。上条“没有下一编号任务授权”描述 Task 37 子会话限定范围；父会话已获用户授权准备后续 RAG，具体设计审批状态以本文件顶部为准。
+
+## Task 38 本地文献导入与结构化解析
+
+- 会话使用既有 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，起点 `31a8307`。按已批准 RAG 规格编写单任务实施计划；子代理仅做兼容性实验和独立规格/质量审查，没有多 Agent 产品编排。保留用户 `renv/activate.R` 改动，根目录 main 的 runs 未操作，不 push/merge/PR，也不创建下一聊天。
+- 新增 SQLite 库/document/job/revision、同库 SHA256 去重、异库隔离、新 revision 重试和先撤销可见性的删除。完整性校验与发布条件在同一事务内，取消/删除/迟到结果不能重新发布；只发布 PARSED，index_revision 始终为空。原文、Docling 原始 JSON、归一化元素、模型/设置快照及 PNG 全部保存哈希；资源 API 每次核验所属关系和哈希。
+- 默认安装不引入 Docling。可选 rag extra 固定实测 Docling 2.58.0、core 2.101.1、ibm-models 3.15.0、parse 4.7.3、torch 2.14.1、RapidOCR 3.10.0、onnxruntime 1.31.0；基础新增 psutil 7.1.0。显式 prepare 固定 11 个公开模型文件来源、长度和 SHA256，共 **400,650,044 bytes**，运行时无下载且逐文件核验。实际官方配置下载及完整 bundle 复用校验成功，readiness=true；模型权重仅在 ignored data。
+- 单 supervisor 串行执行固定离线 Python worker，不继承模型 Key，不执行文档代码；关闭 remote services/plugins/视觉增强并拒绝 socket 连接。最多 4×10 MiB PDF/批、200 页、600 秒、4 GiB 进程树 RSS、100 MiB 输出；超限/取消杀进程树。重启持久化 INGESTION_INTERRUPTED 并清理失败/取消未发布目录，Windows 文件占用时下次启动重试；删除目录在 worker 退出及启动恢复再次清理。保留原文和 job 审计记录。
+- knowledge API 沿用 Host/Origin/CSRF，提供库 CRUD、多文件上传、任务/文献状态、重试/取消/删除、原文/结构/PNG；请求不接受服务器路径。response/readiness/error 均有 OpenAPI 模型。原 HTTPS KnowledgeEvidence 不变，本地独立 local-reference.v1 为后续索引保留 base/document/revision/element/page/hash。
+- TDD 首次因 knowledge/service 模块不存在失败；审查发现的 Windows 原文占用、重启目录残留均补失败测试后修复。规格复审通过，质量复审无 P0/P1/P2；唯一 P3 已修复，独立 store 回归 **6 passed in 0.41s**。
+- 最终命令 `uv run --offline pytest tests/unit/knowledge tests/unit/retrieval tests/unit/domain/test_runs.py tests/integration/api/test_knowledge.py -q -p no:cacheprovider`：**39 passed in 7.37s**。完整 API 目录单独运行 `uv run --extra rag --offline pytest tests/integration/api -q -p no:cacheprovider`：**87 passed in 152.10s**。全仓 Ruff 通过（旧 pytest 目录 ACL warning），mypy **90 source files** 通过；wheel 构建及 model_catalog.json 包含检查通过。最终暂存检查结果见下条收尾记录。
+- 真实 CPU API 验收命令 `uv run --extra rag --offline python scripts/verify_literature_ingestion.py --output data/task38/api-acceptance-final`：3 份自制 PDF 共 4 页全部 PARSED/index_revision=null。digital/scan/cross-page 分别 **13.031/12.532/11.922 秒**，peak RSS **1,141,379,072/1,120,493,568/1,164,365,824 bytes**。核验扫描 OCR、表头/单位/脚注、坐标页码、图片 OCR/裁剪/PNG 和删除后资源不可读。所有样本与 acceptance.json 位于 ignored data，未使用用户 PDF、真实 LLM/Key 或真实 GEO。
+- 质量限制与阻塞：无任务 38 阻塞。双栏样本左右行交错，跨页表格保留独立片段，图片 OCR 有空格丢失，图注/脚注可能关联缺失；保留完整原始结构并告警，视觉语义为 not_performed。资源监督为采样限制，非 native-code 操作系统沙盒；仅支持一个后端实例。真实账户调用、生产语料质量和 Task 39 embedding 实验仍未验收。
+- 安装/准备/使用见 `docs/knowledge-ingestion.md`，模型许可证/硬件/样本逐项结果见 `docs/research/2026-10-12-docling-experiment.md`。下一任务为 Task 39 检索/API；必须再核验 parse/source/assets，构建完整独立 index revision，再比较当前 parse/deleted 状态事务发布 READY。
+- 收尾：26 个任务文件明确暂存后，`uv run --offline pre-commit run --all-files` **8 hooks 全通过**，`git diff --cached --check` 退出 0；未暂存 renv、数据、权重、PDF、.env 或运行产物。默认沙盒写 worktree index.lock 被拒后，使用用户已授权的 Git 提交权限完成暂存。用户文件 `renv/activate.R` SHA256 仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，留作唯一预期未提交改动。
