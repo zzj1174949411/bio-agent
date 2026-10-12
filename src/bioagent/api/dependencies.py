@@ -55,6 +55,7 @@ from bioagent.services.datasets import DatasetImportService
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
+from bioagent.workbench.knowledge import WorkbenchKnowledge
 from bioagent.workbench.models import EventKind, TurnStatus
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.tool_loop import ToolLoop
@@ -450,6 +451,7 @@ def build_dependencies(
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service
     turn_service.bind_analysis(analysis_service)
+    turn_service.bind_knowledge(WorkbenchKnowledge(workbench, answer_service))
     turn_service.bind_geo(geo_service)
     turn_service.bind_geo_search(geo_search_service)
     geo_service.bind_event_sink(_workbench_geo_event_sink(workbench))

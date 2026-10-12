@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -13,6 +13,7 @@ from bioagent.knowledge.retrieval import RetrievalEngine
 from bioagent.knowledge.retrieval_models import AskEvent, AskRequest, AskTask, ModelAnswer
 from bioagent.knowledge.store import KnowledgeError, _now
 from bioagent.models.adapters import ModelAdapter, error_code
+from bioagent.models.profiles import ModelSnapshot
 from bioagent.models.store import ModelProfileStore
 
 TERMINAL = {"COMPLETED", "NO_EVIDENCE", "FAILED", "CANCELLED"}
@@ -66,6 +67,10 @@ class AnswerService:
         # A successful answer cannot continue to serve deleted or superseded evidence.
         if task.status == "COMPLETED":
             try:
+                if task.fixed_revisions is not None:
+                    self.engine.check_snapshot(
+                        [str(key) for key in task.fixed_scope], task.fixed_revisions
+                    )
                 for ref in task.citations:
                     self.engine.validate(ref, task.evidence)
             except KnowledgeError:
@@ -119,12 +124,21 @@ class AnswerService:
             )
         return events
 
-    async def submit(self, request: AskRequest) -> AskTask:
+    async def submit(
+        self,
+        request: AskRequest,
+        *,
+        fixed: tuple[UUID, ...] | None = None,
+        snapshot: ModelSnapshot | None = None,
+        model: Any = None,
+    ) -> AskTask:
         if len(self._tasks) >= 16:
             raise KnowledgeError("ASK_QUEUE_FULL")
         for base in request.knowledge_base_ids:
             self.engine.store.base(str(base))
-        snapshot = self.profiles.get(request.model_profile_id).snapshot()
+        snapshot = snapshot or self.profiles.get(request.model_profile_id).snapshot()
+        if fixed is not None:
+            self.engine.check_snapshot([str(key) for key in request.knowledge_base_ids], fixed)
         identity = uuid4()
         prefix = f"/api/v1/knowledge/asks/{identity}"
         task = AskTask(
@@ -136,6 +150,8 @@ class AnswerService:
             updated_at=_now(),
             status_url=prefix,
             events_url=prefix + "/events",
+            fixed_scope=request.knowledge_base_ids,
+            fixed_revisions=fixed,
         )
         with self.engine.store._db() as db:
             db.execute(
@@ -143,7 +159,7 @@ class AnswerService:
                 (str(identity), request.model_dump_json(), task.model_dump_json()),
             )
         self._event(str(identity), "status", {"status": "QUEUED"})
-        running = asyncio.create_task(self._run(str(identity), request))
+        running = asyncio.create_task(self._run(str(identity), request, model))
         self._tasks[str(identity)] = running
         running.add_done_callback(lambda _: self._tasks.pop(str(identity), None))
         return task
@@ -162,7 +178,7 @@ class AnswerService:
         self._update(identity, status=status, **changes)
         self._event(identity, "status", {"status": status})
 
-    async def _run(self, identity: str, request: AskRequest) -> None:
+    async def _run(self, identity: str, request: AskRequest, prepared_model: Any = None) -> None:
         try:
             async with self._semaphore, asyncio.timeout(120):
                 self._status(identity, "RETRIEVING")
@@ -171,6 +187,7 @@ class AnswerService:
                     request.question,
                     [str(base) for base in request.knowledge_base_ids],
                     6,
+                    fixed=self.get(identity).fixed_revisions,
                 )
                 self._event(
                     identity,
@@ -183,9 +200,11 @@ class AnswerService:
                     return
                 self._status(identity, "GENERATING", evidence=page.items)
                 task = self.get(identity)
-                model, _ = await asyncio.to_thread(
-                    self.adapter.prepare, request.model_profile_id, task.snapshot
-                )
+                model = prepared_model
+                if model is None:
+                    model, _ = await asyncio.to_thread(
+                        self.adapter.prepare, request.model_profile_id, task.snapshot
+                    )
                 evidence = [
                     {
                         "chunk_id": str(hit.chunk.id),
@@ -214,6 +233,7 @@ class AnswerService:
                 )
                 if not isinstance(response.content, str):
                     raise KnowledgeError("MODEL_OUTPUT_INVALID")
+                self._status(identity, "VALIDATING")
                 try:
                     answer = ModelAnswer.model_validate_json(response.content)
                 except ValueError as error:
@@ -227,6 +247,10 @@ class AnswerService:
                     refs.append(match.reference)
                 # Keep same lock order as retrieval: engine then knowledge transaction.
                 with self.engine._lock, self.engine.store._db():
+                    if task.fixed_revisions is not None:
+                        self.engine.check_snapshot(
+                            [str(key) for key in task.fixed_scope], task.fixed_revisions
+                        )
                     for ref in refs:
                         self.engine.validate(ref, page.items)
                     for start in range(0, len(answer.answer), 256):

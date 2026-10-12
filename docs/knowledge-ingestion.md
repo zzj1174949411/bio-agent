@@ -1,6 +1,6 @@
 # 本地文献导入（Task 38）
 
-Task 38 提供知识库 CRUD、批量 PDF 导入、后台解析、取消/重试/删除和受控资源读取。解析完成是 **PARSED**。Task 39 增加真实混合检索、独立索引 READY 与问答 API，见 [检索使用说明](knowledge-retrieval.md)；前端知识库页面属于 Task 40。READY/INDEXING 仍支持原来的解析结构和资源读取。
+Task 38 提供知识库 CRUD、批量 PDF 导入、后台解析、取消/重试/删除和受控资源读取。解析完成是 **PARSED**。Task 39 增加真实混合检索、独立索引 READY 与问答 API，见 [检索使用说明](knowledge-retrieval.md)；Task 40 已接入 [工作台页面、聊天与证据预览](knowledge-workbench.md)。READY/INDEXING 仍支持原来的解析结构和资源读取。
 
 ## 安装与显式准备
 

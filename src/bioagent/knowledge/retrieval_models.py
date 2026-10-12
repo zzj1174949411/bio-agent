@@ -132,7 +132,14 @@ class ModelAnswer(Record):
 class AskTask(Record):
     id: UUID
     status: Literal[
-        "QUEUED", "RETRIEVING", "GENERATING", "COMPLETED", "NO_EVIDENCE", "FAILED", "CANCELLED"
+        "QUEUED",
+        "RETRIEVING",
+        "GENERATING",
+        "VALIDATING",
+        "COMPLETED",
+        "NO_EVIDENCE",
+        "FAILED",
+        "CANCELLED",
     ]
     model_profile_id: UUID
     snapshot: ModelSnapshot
@@ -145,6 +152,8 @@ class AskTask(Record):
     status_url: str
     events_url: str
     visual_semantics: Literal["not_performed"] = "not_performed"
+    fixed_scope: tuple[UUID, ...] = ()
+    fixed_revisions: tuple[UUID, ...] | None = None
 
 
 class AskEvent(Record):

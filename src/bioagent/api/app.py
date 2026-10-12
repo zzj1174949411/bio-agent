@@ -164,6 +164,7 @@ def create_app(
             "EVIDENCE_STALE": 409,
             "ASK_NOT_FOUND": 404,
             "ASK_QUEUE_FULL": 429,
+            "PREVIEW_UNAVAILABLE": 503,
         }
         code = error.code if error.code in codes else "KNOWLEDGE_UNAVAILABLE"
         return JSONResponse({"detail": {"code": code}}, status_code=codes.get(code, 503))
@@ -237,6 +238,8 @@ def create_app(
             raise error
         codes = {
             "TURN_BUSY": 409,
+            "KNOWLEDGE_TURN_MISMATCH": 403,
+            "EVIDENCE_ASSET_UNAVAILABLE": 404,
             "REQUEST_ID_CONFLICT": 409,
             "INPUT_RESPONSE_CONFLICT": 409,
             "TURN_QUEUE_FULL": 429,

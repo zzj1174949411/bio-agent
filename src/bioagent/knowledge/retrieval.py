@@ -281,7 +281,34 @@ class RetrievalEngine:
                 raise
             raise KnowledgeError("INDEX_INTEGRITY_FAILED") from error
 
-    def search(self, query: str, base_ids: list[str], top_k: int = 6) -> SearchResponse:
+    def snapshot(self, base_ids: list[str]) -> tuple[UUID, ...]:
+        """Capture only currently published READY versions, without loading a model."""
+        for base in base_ids:
+            self.store.base(base)
+        with self._lock:
+            rows = self.catalog.active(base_ids)
+            for row in rows:
+                self._manifest(row, verify_vectors=False)
+            return tuple(UUID(row["id"]) for row in rows)
+
+    def check_snapshot(self, base_ids: list[str], fixed: tuple[UUID, ...]) -> None:
+        try:
+            for base in base_ids:
+                self.store.base(base)
+            active = {UUID(row["id"]) for row in self.catalog.active(base_ids)}
+            if not set(fixed) <= active:
+                raise KnowledgeError("EVIDENCE_STALE")
+        except KnowledgeError as error:
+            raise KnowledgeError("EVIDENCE_STALE") from error
+
+    def search(
+        self,
+        query: str,
+        base_ids: list[str],
+        top_k: int = 6,
+        *,
+        fixed: tuple[UUID, ...] | None = None,
+    ) -> SearchResponse:
         request = SearchRequest(
             query=query, knowledge_base_ids=tuple(UUID(key) for key in base_ids), top_k=top_k
         )
@@ -290,6 +317,9 @@ class RetrievalEngine:
             self.store.base(base)
         with self._lock:
             rows = self.catalog.active(bases)
+            if fixed is not None:
+                self.check_snapshot(bases, fixed)
+                rows = [row for row in rows if UUID(row["id"]) in fixed]
             information = RetrievalInfo(
                 method="bm25+dense-rrf60",
                 model_identity=self.identity,

@@ -6,15 +6,26 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–39 已实现。Task 38 实现提交 `955a6f0`，父会话已独立验收。Task 39 实现 `7fc0c02`，本地混合检索、READY 索引及可信问答 API 已通过父会话独立验收。下一任务为 Task 40 工作台知识库管理、聊天检索和证据预览，按用户授权另开 GPT-6.1 聊天；完成后做 38–40 整体复盘。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–40 已实现并通过本地门禁。Task 38 `955a6f0`、Task 39 `7fc0c02` 已通过父会话独立验收。Task 40 工作台知识库管理、聊天检索和可信证据预览已通过定向测试及真实本地 UI 验收，交父会话独立验收并做 38–40 整体复盘，暂停后续编号任务。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 领取 Task 40，Task 39 已独立验收。阅读已批准 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`、`docs/superpowers/plans/2026-10-12-literature-retrieval-api.md`、`docs/knowledge-retrieval.md` 和真实实验 `docs/research/2026-10-12-retrieval-experiment.md`，制定单编号工作台集成实施计划。工作台应调用已有知识库/index/search/ask API，保持独立 parse/index revision、指定 model profile、可信引用和取消/SSE 边界；图片只依据图注/OCR，`visual_semantics=not_performed`。每个模块按用户授权新开 GPT-6.1 聊天，38→39→40 顺序推进，不并发修改同一工作区。
+4. 不领取新编号任务。父会话阅读 `docs/superpowers/plans/2026-10-12-literature-workbench.md`、`docs/knowledge-workbench.md` 和本文件，独立验收 Task 40 并完成 38–40 整体复盘。单编号任务 40 已实现，不能重复实现或把复盘自动扩展为任务 41；图片仍仅图注/OCR，`visual_semantics=not_performed`。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task 40 交接（2026-10-12）
+
+- 实施计划 `docs/superpowers/plans/2026-10-12-literature-workbench.md`；使用、准备、失效规则与真实 UI 重跑命令见 `docs/knowledge-workbench.md`。仅任务 40，不 push/merge/PR，根 runs 未改动。
+- 工作台接入库管理、批量 PDF、解析/索引独立 readiness 与阶段、取消/重试/重建/删除；按对话保存库选择，切换/刷新恢复，安装文档可直接打开。缺可选依赖不阻塞既有聊天/分析。
+- 强类型 `knowledge_ask(question)` 不允许模型选库；提交时保存服务端 READY 索引集合及模型快照，复用当轮临时客户端。新增文献不扩展本轮范围；排队/生成/历史读取时原版本失效稳定拒绝。工作台只保存 ask 引用和操作状态，不复制已验证答案或未经验证知识前言，撤销后 SSE 不重放旧答案。
+- 新读取路由核对 owner、conversation/turn/ask 和实际引用，重验磁盘哈希。静态 PDF 页固定无网络子进程渲染，有时间/内存/输出限制，避免浏览器 PDF 插件被 sandbox 阻止；原 PDF 作附件下载。表格结构/图注/脚注及图片裁剪有受控预览。页面转义内容、忽略模型链接，每两秒及聚焦时撤销失效答案/打开预览。
+- 定向后端 **140 passed (109.79s)**，随后仅增加旧 JSON 默认字段兼容测试，最终任务定向 **7 passed (9.27s)**；前端 **35 passed / 17 files (8.54s)**。全部浏览器 **6 passed (1.2m)**，其中真实 Docling/E5/Qdrant 与 Mock 问答流程约 1.1m，五项既有 fixture 回归覆盖模型、GEO/确认/审批及扩展。typecheck/build、Ruff、mypy **102 source files**、八项 pre-commit、暂存 diff 检查通过，详细命令与真实结果见计划。
+- 真实 UI 记录与实际查看的截图：ignored `data/task40/ui-acceptance/`。三份短合成 PDF 解析/索引 READY、检索六条命中、生成与验证事件、分段答案、PDF 页像素/表格/真实 picture 裁剪、选择切换/刷新、重建/删除撤销三轮答案、旧 PDF 409 与失效 SSE 不重放、窄屏通过。模型与凭据为内存 Mock；未读取真实 Key，未做真实供应商问答验收。
+- 38–40 自查依据：解析→独立 READY→固定范围/模型→可信答案→核验预览→撤销在实际 UI 连通，统计执行仍在原人工审批边界。旧 JSON 新字段提供默认值，无破坏性迁移。剩余限制为短合成英文语料、OCR/双栏/跨页表格缺陷、图像检索措辞敏感、无视觉推理、无真实问答语义质量验收；引用归属不等于语义正确。父会话仍需独立验收和整体复盘。
+- 已保留 `renv/activate.R` 用户改动，SHA256 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。Git/Ruff 的 `.pytest-reg-final30/` 访问警告是既有 ACL，检查退出 0。提交门禁完成后只应剩该用户修改。
 
 ## Task 39 交接（2026-10-12）
 
