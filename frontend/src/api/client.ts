@@ -1,6 +1,6 @@
 import type { Conversation, GeoImportState, GeoSearchRequest, GeoSearchState, GeoSelection, GeoSourceState, McpServer, Message, ModelProfile, Project, SkillDetail, SkillRecord, ToolDescriptor, ToolPolicy, Turn } from "./types";
 import { parseEventBlock, type WorkbenchEvent } from "./events";
-import { knowledgeTurnPath, readKnowledgeEvents, type KnowledgeBase, type KnowledgeDocument, type KnowledgeJob, type IndexState, type KnowledgeReady, type KnowledgeTask, type EvidencePreview } from "./knowledge";
+import { knowledgeTurnPath, readKnowledgeEvents, type KnowledgeBase, type KnowledgeDocument, type KnowledgeJob, type IndexState, type KnowledgeReady, type KnowledgeTask, type EvidencePreview, type KnowledgeUploadLimits } from "./knowledge";
 
 type ErrorBody = { detail?: { code?: string } };
 
@@ -115,6 +115,7 @@ export class ApiClient {
   deleteKnowledgeBase(id: string): Promise<void> { return this.request(`/knowledge/bases/${encodeURIComponent(id)}`, { method: "DELETE" }); }
   knowledgeDocuments(id: string): Promise<{ items: KnowledgeDocument[] }> { return this.request(`/knowledge/bases/${encodeURIComponent(id)}/documents`); }
   knowledgeReadiness(retrieval = false): Promise<KnowledgeReady> { return this.request(`/knowledge/${retrieval ? "retrieval/" : ""}readiness`); }
+  knowledgeUploadLimits(): Promise<KnowledgeUploadLimits> { return this.request("/knowledge/limits"); }
   knowledgeIndex(id: string): Promise<IndexState> { return this.request(`/knowledge/documents/${encodeURIComponent(id)}/index`); }
   indexKnowledgeDocument(id: string): Promise<KnowledgeJob> { return this.request(`/knowledge/documents/${encodeURIComponent(id)}/index`, { method: "POST" }); }
   retryKnowledgeDocument(id: string): Promise<KnowledgeJob> { return this.request(`/knowledge/documents/${encodeURIComponent(id)}/retry`, { method: "POST" }); }

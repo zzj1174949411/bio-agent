@@ -6,15 +6,27 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–40 已实现并通过本地门禁。Task 38 `955a6f0`、Task 39 `7fc0c02`、Task 40 `6d799ce` 均已通过父会话独立验收，38–40 整体复盘完成；本轮本地文献 RAG 计划收尾，停止自动跟进，不启动任务 41。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–41 已实现，38–40 整体复盘完成。任务 41 完成工作台滚动修复、单文件 50 MiB、一次可选择 1–100 份 PDF 的自动上传与反馈，本地验证通过，等待父会话独立验收。自动跟进仍暂停，不启动 42。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 不领取新编号任务。38–40 已独立验收和复盘，见 `docs/progress/2026-10-12-literature-rag-review.md`；使用方法见 `docs/knowledge-workbench.md`。等待用户指定下一步，不重复实现或自动扩展为任务 41；图片仍仅图注/OCR，`visual_semantics=not_performed`。
+4. 任务 41 实施与真实验证见 `docs/superpowers/plans/2026-10-12-workbench-usability.md`，等待父会话验收，不领取 42。38–40 已独立验收和复盘，不重新执行 RAG 模块。使用方法见 `docs/knowledge-workbench.md`；图片仍仅图注/OCR，`visual_semantics=not_performed`。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task 41 交接（2026-10-12）
+
+- 用户在 RAG 收尾后新报告整体滚动和 PDF 上传无原因禁用，明确授权本任务，并追加“单份 50 MiB，一次可选择 1–100 份”的需求。起点 `cb7ccba`，既有 worktree / `agent/bio-agent-mvp`；没有重新实施任务 38–40，不启动 42、不 push/merge。
+- 桌面 grid/flex 视口及收缩轨道约束使聊天、项目和结果各自滚动，标题/输入区保持可用；设置与知识库独立滚动。小于 1200px 恢复页面流，390/1000px 下资源、底部设置与文献按钮可达。基础知识库控件沿用现有样式，长文件名/消息换行。
+- 统一 `knowledge/limits.py`：单份 50 MiB、HTTP 每请求最多 4 份、总请求 201 MiB（含 multipart 余量）、UI 每次最多 100 份。上传路由、Store、Docling `max_file_size` 与请求中间件共享常量；前端读取 `/api/v1/knowledge/limits`，旧后端缺此接口时明确提示更新，不猜测上限。
+- 一次点击自动逐份串行上传，显示文件大小、已上传/总数及每份状态；失败继续，超限跳过，其余可传，仅重试失败项。上传目标库冻结，上传期间禁切库；停止/卸载阻止后续请求并忽略迟到回调。已发请求允许结束，已成功导入文献保留，解析取消沿原机制。页面关闭后未上传/失败列表不持久化，重新选择时服务端同库 SHA256 去重。
+- readiness 的解析/检索独立读取，一项失败不会遮蔽另一项；等待、操作中、文件数量与大小均给可见原因。解析仍串行、200 页、600 秒、4 GiB RSS、100 MiB 输出；文件大小不保证解析内存或质量。
+- 红灯：组件 **4 failed**；后端边界 **2 failed (6.53s)**（旧 Store 10 MiB 与请求 41 MiB）；修正浏览器 fixture/工具 buffer 传输后 **2 failed, 1 passed**，捕获 timeline 无独立滚动与提示缺失。
+- 验证：知识库后端单元及上传 API **32 passed (12.50s)**；前端 **18 files / 39 passed (2.57s)**，最终上传专项 **4 passed (1.38s)**；默认 Playwright **8 passed, 1 skipped (12.3s)**，最终三项专项 **3 passed (6.9s)**。新用例真实 Chromium 检查 scrollTop、window.scrollY=0、各列坐标/标题输入可见、设置/文献底部与390/1000px无横溢出；100 份合成 File 自动发送、失败继续及仅失败重试通过。截图 ignored `data/task41/final`，已实际查看。
+- `npm run typecheck` / 最终 `npm run build`、Ruff、mypy **103 source files** 通过。默认沙盒 uv 访问拒绝与 Vitest worker 临时文件 ENOENT 使用已授权执行环境解决；Ruff 测试行长已修正。八项 `uv run --offline pre-commit run --all-files` 全通过，17 个任务文件明确暂存后 `git diff --cached --check` 退出 0，renv 未暂存。默认沙盒不能写 worktree index.lock，使用已有 Git 提交授权完成暂存和提交。
+- 限制：100 份浏览器上传使用 API fixture，合成 4×11 MiB/50 MiB 后端测试禁止解析；本次不声称100篇真实解析/检索质量，不调用真实供应商或使用用户 PDF。用户8000服务未停止/重启；新 dist 已构建，必须由用户重启后端并刷新才可应用新限制。根 main runs 未动；renv 用户哈希保持 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。
 
 ## Task 40 交接（2026-10-12）
 

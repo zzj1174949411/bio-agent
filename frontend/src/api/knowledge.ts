@@ -1,4 +1,5 @@
 export type KnowledgeBase = { id: string; name: string };
+export type KnowledgeUploadLimits = { max_pdf_bytes: number; max_files_per_request: number; max_files_per_selection: number; max_request_bytes: number };
 export type KnowledgeJob = { id: string; status: string; stage?: string; progress: number; error_code: string | null };
 export type KnowledgeDocument = { id: string; base_id: string; filename: string; status: string; published_revision: string | null; index_revision: string | null; job: KnowledgeJob; warnings: string[] };
 export type IndexState = { index_revision: string | null; latest_job: KnowledgeJob | null };
