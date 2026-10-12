@@ -6,14 +6,14 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–37 已实现并通过本次验证。Task 37 规划文档提交为 `dbf7877`，实现提交见当前 Git HEAD；任务限定为模型设置入口和统一当轮调用，不新增统计范围。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–37 已实现。Task 37 规划文档提交为 `dbf7877`、实现为 `4af770f`，已完成父会话独立聚焦验收；任务限定为模型设置入口和统一当轮调用，不新增统计范围。用户要求后续本地文献 RAG；调研和设计草稿已准备，等待具体方案确认后再编写任务 38–40 计划并分别开新聊天。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 当前仅执行 Task 37，规格与实施计划为 `2026-10-12-model-settings-design.md` 和 `2026-10-12-model-settings.md`；提交后停止，不自动领取下一任务。Task 34/35 的旧复选框与工作台指南已按提交证据同步。
+4. Task 37 已提交并验收。后续仅准备本地文献 RAG 设计：`docs/research/2026-10-12-literature-rag-options.md` 与 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`，当前为未提交调研/设计草稿，不代表知识库已经实现。用户已确认本地文献、本地解析/存储、配置模型 API 问答，以及知识库自身可通过 API 调用；Docling/本地混合检索与首版图片理解边界仍待具体设计确认。每个模块新聊天使用 GPT-6.1，按 38→39→40 顺序，任务间不并发修改同一工作区。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## 已完成
@@ -640,3 +640,4 @@ GEO 搜索 Task 34–36 已实现受控检索、Agent/UI 衔接、选择 provena
 
 - Task37 收尾：规划文档已单独提交 `dbf7877`；实现与使用文档另作任务 37 提交。最终没有新增包、数据库重建或迁移、真实 Key/账户调用、push、merge 或 PR。`/ready` 对没有环境 Key 的旧默认模型仍返回 503，而页面配置的三种 Mock 协议可以完成聊天、上传/GEO 规划及审批；系统凭据库与真实 provider 能力仍需用户自行联调。
 - 保留 `renv/activate.R` 原有未提交改动，收尾核对 SHA-256 为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。提交后 Git 实际状态保留 `M renv/activate.R`；收尾时另出现未跟踪 `docs/research/` 与 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`，属于任务外改动，未读取、修改或暂存。没有下一编号任务授权，停止开发。
+- 父会话独立验收（实现提交 `4af770f`）：审阅设置选择/聊天选择分离、ModelAdapter 与 PreparedChat 的 Planner 绑定、上传/GEO snapshot、审批恢复和旧 API/readiness 路径；重跑 `uv run --offline pytest tests/integration/api/test_workbench_analysis.py -q -p no:cacheprovider` 为 **9 passed in 39.16s**，`git show 4af770f --check` 退出 0。默认沙盒首次无法访问 uv 解释器，改用已审批执行后成功；未访问真实模型或读取真实 Key。没有发现阻止进入 RAG 设计阶段的问题。上条“没有下一编号任务授权”描述 Task 37 子会话限定范围；父会话已获用户授权准备后续 RAG，具体设计审批状态以本文件顶部为准。
