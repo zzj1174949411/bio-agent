@@ -6,18 +6,19 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–39 已实现。Task 38 实现提交 `955a6f0`，父会话已独立验收。Task 39 已完成本地 E5/Qdrant 混合检索、独立 READY 索引发布、版本化可信引用和配置模型问答 API，等待父会话独立验收；实现提交以本分支包含“任务39”的提交为准。Task 40 工作台集成须在该验收后顺序推进，本聊天未启动。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–39 已实现。Task 38 实现提交 `955a6f0`，父会话已独立验收。Task 39 实现 `7fc0c02`，本地混合检索、READY 索引及可信问答 API 已通过父会话独立验收。下一任务为 Task 40 工作台知识库管理、聊天检索和证据预览，按用户授权另开 GPT-6.1 聊天；完成后做 38–40 整体复盘。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 先由父会话独立验收 Task 39，再领取 Task 40。阅读已批准 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`、`docs/superpowers/plans/2026-10-12-literature-retrieval-api.md`、`docs/knowledge-retrieval.md` 和真实实验 `docs/research/2026-10-12-retrieval-experiment.md`。工作台应调用已有知识库/index/search/ask API，保持独立 parse/index revision、指定 model profile、可信引用和取消/SSE 边界；图片只依据图注/OCR，`visual_semantics=not_performed`。每个模块按用户授权新开 GPT-6.1 聊天，38→39→40 顺序推进，不并发修改同一工作区。
+4. 领取 Task 40，Task 39 已独立验收。阅读已批准 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`、`docs/superpowers/plans/2026-10-12-literature-retrieval-api.md`、`docs/knowledge-retrieval.md` 和真实实验 `docs/research/2026-10-12-retrieval-experiment.md`，制定单编号工作台集成实施计划。工作台应调用已有知识库/index/search/ask API，保持独立 parse/index revision、指定 model profile、可信引用和取消/SSE 边界；图片只依据图注/OCR，`visual_semantics=not_performed`。每个模块按用户授权新开 GPT-6.1 聊天，38→39→40 顺序推进，不并发修改同一工作区。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## Task 39 交接（2026-10-12）
 
+- 父会话独立验收（`7fc0c02`）：审阅索引比较发布、重启/删除清理、问答指定 profile 快照、引用归属/存活核验及答案重放撤销。运行 `uv run --extra rag --offline pytest tests/unit/knowledge/test_retrieval.py tests/integration/api/test_knowledge_retrieval.py -q -p no:cacheprovider` 为 **22 passed in 15.70s**；`git show 7fc0c02 --check` 退出 0。独立真实脚本输出至 ignored `data/task39/parent-acceptance-20261012/`，退出 0：三份 PDF 解析/建索引 **44.453s**，中文正文/表格 rank 1、图片 rank 4；重启结果一致，重建/删除撤销旧证据，Mock 问答一次且 SSE 验证通过。应用末尾 RSS 943,230,976 bytes，不是峰值。用户 renv 哈希未变；未发现阻止进入任务 40 的问题。问答仍仅 Mock，不能把引用合法视为语义正确或宣称已完成真实供应商联调。
 - 实施计划及完成记录：`docs/superpowers/plans/2026-10-12-literature-retrieval-api.md`；API、准备命令和调用示例：`docs/knowledge-retrieval.md`。
 - 已固定 multilingual-e5-small revision/384 维/MIT/五个文件哈希与 optional 依赖；模型仅显式下载，运行时纯本地。分块保留原文、位置、完整表头/单位/脚注及有界相邻上下文；BM25 + dense RRF 仅检索指定库的当前 READY revision。
 - SQLite 事务发布独立索引；构建失败保留旧版本，取消/删除/parse 变更拒绝发布。进程 lease 在恢复前获取；Qdrant 反序列化前检查物理存储哈希，重启清理残留 collection。READY 继续支持 parsed/assets API。独立 LocalEvidence v2 不改变旧 HTTPS/Null 检索契约。
