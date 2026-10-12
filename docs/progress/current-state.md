@@ -6,25 +6,26 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–40 已实现并通过本地门禁。Task 38 `955a6f0`、Task 39 `7fc0c02` 已通过父会话独立验收。Task 40 工作台知识库管理、聊天检索和可信证据预览已通过定向测试及真实本地 UI 验收，交父会话独立验收并做 38–40 整体复盘，暂停后续编号任务。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–40 已实现并通过本地门禁。Task 38 `955a6f0`、Task 39 `7fc0c02`、Task 40 `6d799ce` 均已通过父会话独立验收，38–40 整体复盘完成；本轮本地文献 RAG 计划收尾，停止自动跟进，不启动任务 41。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 不领取新编号任务。父会话阅读 `docs/superpowers/plans/2026-10-12-literature-workbench.md`、`docs/knowledge-workbench.md` 和本文件，独立验收 Task 40 并完成 38–40 整体复盘。单编号任务 40 已实现，不能重复实现或把复盘自动扩展为任务 41；图片仍仅图注/OCR，`visual_semantics=not_performed`。
+4. 不领取新编号任务。38–40 已独立验收和复盘，见 `docs/progress/2026-10-12-literature-rag-review.md`；使用方法见 `docs/knowledge-workbench.md`。等待用户指定下一步，不重复实现或自动扩展为任务 41；图片仍仅图注/OCR，`visual_semantics=not_performed`。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## Task 40 交接（2026-10-12）
 
+- 父会话独立验收（`6d799ce`）：审阅每对话选库、固定库/索引/模型快照、动作及读取归属、取消/切换隔离、可信引用与撤销、PDF/图表预览及既有审批边界。新运行 `uv run --extra rag --offline pytest tests/integration/api/test_workbench_knowledge.py -q -p no:cacheprovider` 为 **7 passed in 8.73s**；`git show 6d799ce --check` 退出 0。独立服务数据目录为 ignored `data/task40/parent-ui-20261012`，真实本地 UI 用例 **1 passed (1.1m)**：三份合成 PDF 使用真实 Docling/E5/Qdrant，问答仅内存 Mock；2026-10-12 UTC 12:42:17.092 开始、12:43:08.389 三份 READY、12:43:21.869 完成。六条检索命中、验证后分段、PDF/表格/图片、选择切换/刷新、重建/删除撤销三轮答案、旧资源 409、失效 SSE、窄屏通过；实际查看 PDF 页、图片和撤销窄屏截图。38–40 整体复盘通过，无阻止本轮收尾的问题；测试服务已停止，未调用真实供应商。
 - 实施计划 `docs/superpowers/plans/2026-10-12-literature-workbench.md`；使用、准备、失效规则与真实 UI 重跑命令见 `docs/knowledge-workbench.md`。仅任务 40，不 push/merge/PR，根 runs 未改动。
 - 工作台接入库管理、批量 PDF、解析/索引独立 readiness 与阶段、取消/重试/重建/删除；按对话保存库选择，切换/刷新恢复，安装文档可直接打开。缺可选依赖不阻塞既有聊天/分析。
 - 强类型 `knowledge_ask(question)` 不允许模型选库；提交时保存服务端 READY 索引集合及模型快照，复用当轮临时客户端。新增文献不扩展本轮范围；排队/生成/历史读取时原版本失效稳定拒绝。工作台只保存 ask 引用和操作状态，不复制已验证答案或未经验证知识前言，撤销后 SSE 不重放旧答案。
 - 新读取路由核对 owner、conversation/turn/ask 和实际引用，重验磁盘哈希。静态 PDF 页固定无网络子进程渲染，有时间/内存/输出限制，避免浏览器 PDF 插件被 sandbox 阻止；原 PDF 作附件下载。表格结构/图注/脚注及图片裁剪有受控预览。页面转义内容、忽略模型链接，每两秒及聚焦时撤销失效答案/打开预览。
 - 定向后端 **140 passed (109.79s)**，随后仅增加旧 JSON 默认字段兼容测试，最终任务定向 **7 passed (9.27s)**；前端 **35 passed / 17 files (8.54s)**。全部浏览器 **6 passed (1.2m)**，其中真实 Docling/E5/Qdrant 与 Mock 问答流程约 1.1m，五项既有 fixture 回归覆盖模型、GEO/确认/审批及扩展。typecheck/build、Ruff、mypy **102 source files**、八项 pre-commit、暂存 diff 检查通过，详细命令与真实结果见计划。
 - 真实 UI 记录与实际查看的截图：ignored `data/task40/ui-acceptance/`。三份短合成 PDF 解析/索引 READY、检索六条命中、生成与验证事件、分段答案、PDF 页像素/表格/真实 picture 裁剪、选择切换/刷新、重建/删除撤销三轮答案、旧 PDF 409 与失效 SSE 不重放、窄屏通过。模型与凭据为内存 Mock；未读取真实 Key，未做真实供应商问答验收。
-- 38–40 自查依据：解析→独立 READY→固定范围/模型→可信答案→核验预览→撤销在实际 UI 连通，统计执行仍在原人工审批边界。旧 JSON 新字段提供默认值，无破坏性迁移。剩余限制为短合成英文语料、OCR/双栏/跨页表格缺陷、图像检索措辞敏感、无视觉推理、无真实问答语义质量验收；引用归属不等于语义正确。父会话仍需独立验收和整体复盘。
+- 38–40 复盘依据：解析→独立 READY→固定范围/模型→可信答案→核验预览→撤销在实际 UI 连通，统计执行仍在原人工审批边界。旧 JSON 新字段提供默认值，无破坏性迁移。剩余限制为短合成英文语料、OCR/双栏/跨页表格缺陷、图像检索措辞敏感、无视觉推理、无真实问答语义质量验收；引用归属不等于语义正确。父会话独立验收和整体复盘已完成，详细记录见整体复盘文档。
 - 已保留 `renv/activate.R` 用户改动，SHA256 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。Git/Ruff 的 `.pytest-reg-final30/` 访问警告是既有 ACL，检查退出 0。提交门禁完成后只应剩该用户修改。
 
 ## Task 39 交接（2026-10-12）
