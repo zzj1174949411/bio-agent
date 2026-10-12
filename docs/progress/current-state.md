@@ -6,14 +6,14 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–37 已实现。Task 37 规划文档提交为 `dbf7877`、实现为 `4af770f`，已完成父会话独立聚焦验收；任务限定为模型设置入口和统一当轮调用，不新增统计范围。用户要求后续本地文献 RAG；调研和设计草稿已准备，等待具体方案确认后再编写任务 38–40 计划并分别开新聊天。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–37 已实现。Task 37 规划文档提交为 `dbf7877`、实现为 `4af770f`，已完成父会话独立聚焦验收。用户已批准本地文献 RAG 设计，并要求按计划逐步实施；下一任务为 Task 38 本地导入与解析，由独立 GPT-6.1 聊天编写实施计划并执行。Task 39 检索/API、Task 40 工作台集成在各自前序验收后推进。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. Task 37 已提交并验收。后续仅准备本地文献 RAG 设计：`docs/research/2026-10-12-literature-rag-options.md` 与 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`，当前为未提交调研/设计草稿，不代表知识库已经实现。用户已确认本地文献、本地解析/存储、配置模型 API 问答，以及知识库自身可通过 API 调用；Docling/本地混合检索与首版图片理解边界仍待具体设计确认。每个模块新聊天使用 GPT-6.1，按 38→39→40 顺序，任务间不并发修改同一工作区。
+4. 领取 Task 38，阅读已批准 `docs/superpowers/specs/2026-10-12-literature-rag-design.md` 与选型记录 `docs/research/2026-10-12-literature-rag-options.md`；先制定 `docs/superpowers/plans/2026-10-12-literature-ingestion.md` 再执行。用户已确认 Docling 本地解析/存储、本地混合检索、配置模型 API 问答，以及知识库自身提供 search/ask API；首版图片依据图注/OCR，视觉理解预留接口。Task 38 只完成导入解析和受控资源接口，解析态 PARSED 不冒充索引 READY。每个模块新聊天使用 GPT-6.1，按 38→39→40 顺序，任务间不并发修改同一工作区。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## 已完成
