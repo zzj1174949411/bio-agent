@@ -108,6 +108,7 @@ class DependencyContainer:
     run_repository: RunRepository
     artifact_manager: ArtifactManager
     graph: Any
+    planning_graph: Callable[[object], Any]
     job_runner: LocalJobRunner
     execution_adapter: ExecutionAdapter
     readiness: ReadinessCheck
@@ -199,9 +200,7 @@ def build_dependencies(
     factory = cast(
         ChatFactory,
         supplied.get("chat_model_factory")
-        or ConfiguredChatFactory(
-            model_profiles, gateway=gateway, extension_store=extension_store
-        ),
+        or ConfiguredChatFactory(model_profiles, gateway=gateway, extension_store=extension_store),
     )
     turn_service = TurnService(
         workbench,
@@ -268,21 +267,31 @@ def build_dependencies(
             executor = _UnavailableDependency("execution dependency is unavailable")
 
     graph = supplied.get("graph")
+    planning_graph: Callable[[object], Any]
     if graph is None:
         checkpointer = supplied.get("checkpointer")
         if checkpointer is None:
             checkpointer = stack.enter_context(sqlite_checkpoint(settings.checkpoint_db))
         execution_adapter = ExecutionAdapter(executor)
-        graph = build_graph(
-            planner,
-            execution_adapter,
-            cast(BaseCheckpointSaver[Any], checkpointer),
-            reporter=ArtifactReporter(artifact_manager)
-            if isinstance(executor, ExecutionController)
-            else None,
-        )
+
+        def planning_graph(bound_planner: object) -> Any:
+            # Each invocation owns its model dependency. Only JSON state is
+            # checkpointed; approval resume uses the already-persisted plan.
+            return build_graph(
+                bound_planner,
+                execution_adapter,
+                cast(BaseCheckpointSaver[Any], checkpointer),
+                reporter=ArtifactReporter(artifact_manager)
+                if isinstance(executor, ExecutionController)
+                else None,
+            )
+
+        graph = planning_graph(planner)
     else:
         execution_adapter = ExecutionAdapter(executor)
+
+        def planning_graph(bound_planner: object) -> Any:
+            raise RuntimeError("profile planning requires an assembled workflow graph")
 
     job_runner = supplied.get("job_runner")
     if job_runner is None:
@@ -333,6 +342,7 @@ def build_dependencies(
             search_repository=search_repository,
         ),
     )
+
     def create_search_source(
         accession: str,
         conversation_id: str,
@@ -393,6 +403,7 @@ def build_dependencies(
         run_repository=run_repository,
         artifact_manager=artifact_manager,
         graph=graph,
+        planning_graph=planning_graph,
         job_runner=job_runner,
         execution_adapter=execution_adapter,
         readiness=readiness,

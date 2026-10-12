@@ -61,7 +61,7 @@ Task 36 才运行一次完整 `scripts/check.ps1`，避免为简单界面逻辑�
 - `docs/superpowers/plans/2026-09-14-geo-search-rag.md`
 - `docs/progress/current-state.md`
 
-- [ ] **步骤 1：编写 provider 红灯测试**
+- [x] **步骤 1：编写 provider 红灯测试**
 
 在 `tests/unit/geo/test_geo_search.py` 使用 `httpx.MockTransport` 记录请求并返回两个 fixture。断言只查询 `db=gds`、查询项包含 `gse[ETYP]`、业务字段由 httpx 参数编码、ESummary 只保留合法 GSE、重复 accession 去重且顺序稳定。
 
@@ -83,7 +83,7 @@ def test_geo_search_uses_esearch_then_esummary(mock_geo_search_client):
     ]
 ```
 
-- [ ] **步骤 2：运行红灯并记录预期失败**
+- [x] **步骤 2：运行红灯并记录预期失败**
 
 运行：
 
@@ -93,7 +93,7 @@ uv run --offline pytest tests/unit/geo/test_geo_search.py -v -p no:cacheprovider
 
 预期：收集阶段因 `bioagent.retrieval` 或 `bioagent.geo.search` 尚不存在而失败。
 
-- [ ] **步骤 3：实现严格检索契约**
+- [x] **步骤 3：实现严格检索契约**
 
 在 `retrieval/contracts.py` 定义冻结且 `extra="forbid"` 的模型与协议。文本字段拒绝控制字符；query hash 使用排序 JSON；页大小默认 10、最大 20；候选 URI 必须为后端产生的 NCBI HTTPS URL。
 
@@ -115,7 +115,7 @@ class DatasetCatalogProvider(Protocol):
 
 同时定义 `EvidenceRef`、`AnalysisReadiness`、`DatasetSearchHit` 和 `DatasetSearchPage`。`EvidenceRef` 包含 provider、source ID、source URI、retrieved_at 和 64 位小写 SHA-256。
 
-- [ ] **步骤 4：实现 NCBI GEO provider**
+- [x] **步骤 4：实现 NCBI GEO provider**
 
 `NcbiGeoCatalogProvider.search()` 执行两次受限 GET：ESearch 参数为 `db=gds`、`term=<规范化业务词> AND gse[ETYP]`、`retmode=json`、`retstart` 和 `retmax`；ESummary 参数为 `db=gds`、`id=<UID 列表>`、`retmode=json`、`version=2.0`。解析前检查各响应不超过 2 MiB，总结果最多 100 条。
 
@@ -135,7 +135,7 @@ def build_term(query: DatasetSearchQuery) -> str:
 
 把 `eutils.ncbi.nlm.nih.gov` 加入 GEO transport 允许列表，但继续拒绝 HTTP、非 443、私网解析、重定向和代理环境。
 
-- [ ] **步骤 5：补齐 provider 有意义的边界测试并转绿**
+- [x] **步骤 5：补齐 provider 有意义的边界测试并转绿**
 
 补充测试：空 UID、混入 GPL/GDS、重复 GSE、缺少可选字段、非法 accession、畸形 JSON、2 MiB 超限、429、超时、陈旧游标和最大 100 条。不要逐字段复制实现测试。
 
@@ -147,7 +147,7 @@ uv run --offline pytest tests/unit/geo/test_geo_search.py tests/integration/test
 
 预期：全部通过；没有公网请求。
 
-- [ ] **步骤 6：编写搜索状态与 API 红灯测试**
+- [x] **步骤 6：编写搜索状态与 API 红灯测试**
 
 `tests/unit/geo/test_geo_search_service.py` 覆盖创建搜索、持久化完成态、重启把 `QUEUED/SEARCHING` 置为 `FAILED/GEO_SEARCH_PROCESS_RESTARTED`、精确 revision 选择候选，以及选择只调用 source discovery、不调用下载器。
 
@@ -164,7 +164,7 @@ def test_selection_starts_source_discovery_without_downloading(search_service):
 
 `tests/integration/api/test_geo.py` 增加 CSRF、202/GET、分页 token、候选不属于搜索时 404、旧 revision 409、取消和稳定错误码断言。
 
-- [ ] **步骤 7：运行服务/API 红灯**
+- [x] **步骤 7：运行服务/API 红灯**
 
 ```powershell
 uv run --offline pytest tests/unit/geo/test_geo_search_service.py tests/integration/api/test_geo.py -q -p no:cacheprovider
@@ -172,7 +172,7 @@ uv run --offline pytest tests/unit/geo/test_geo_search_service.py tests/integrat
 
 预期：因搜索 repository/service/API 尚不存在而失败。
 
-- [ ] **步骤 8：实现搜索仓库、后台服务和 API**
+- [x] **步骤 8：实现搜索仓库、后台服务和 API**
 
 `GeoSearchRepository` 在 `data/searches/<UUID>/search.json` 原子保存状态，并在读取时校验 ID、query hash、revision 和结果 schema。`GeoSearchService` 使用独立的最多 2 worker、16 排队任务；取消采用 cooperative event，事件只发布 ID、状态、revision 和 result_count。
 
@@ -225,7 +225,7 @@ git commit -m "feat(任务34): 增加GEO关键词搜索服务"
 - `docs/superpowers/plans/2026-09-14-geo-search-rag.md`
 - `docs/progress/current-state.md`
 
-- [ ] **步骤 1：编写 Agent 动作红灯测试**
+- [x] **步骤 1：编写 Agent 动作红灯测试**
 
 新增 `DatasetSearchAction` 解析测试，并在工作台工具测试中模拟模型发出搜索。断言自然语言查询可以触发搜索、动作不能携带 URL/路径/额外字段、搜索后 turn 等待用户选结果；明确 GSE 仍触发原 `geo_lookup`。
 
@@ -237,7 +237,7 @@ def test_dataset_search_action_is_strict():
         parse_action({"kind": "dataset_search", "text": "AD", "url": "https://x"})
 ```
 
-- [ ] **步骤 2：运行 Agent 红灯**
+- [x] **步骤 2：运行 Agent 红灯**
 
 ```powershell
 uv run --offline pytest tests/unit/workbench/test_tool_loop.py tests/integration/api/test_workbench_tools.py -q -p no:cacheprovider
@@ -245,7 +245,7 @@ uv run --offline pytest tests/unit/workbench/test_tool_loop.py tests/integration
 
 预期：`dataset_search` 不是已知 action/tool，测试失败。
 
-- [ ] **步骤 3：实现 `dataset_search` 对话动作和会话绑定**
+- [x] **步骤 3：实现 `dataset_search` 对话动作和会话绑定**
 
 在 `actions.py` 定义字段与 Task 34 查询契约一致的动作；在 `_GEO_TOOLS`、流式 tool-call 白名单、`_validated_geo_action()` 和 `ToolLoop` 终止动作集合中加入 `dataset_search`。
 
@@ -262,7 +262,7 @@ class DatasetSearchAction(_Action):
 
 为 `conversations` 增加向后兼容的 nullable `geo_search_id` 列和 getter/setter；选择 source 后保留 search ID 用于 provenance，同时沿用 `geo_source_id` 展示现有卡片。重启、切换对话和 SSE 重放从服务端 ID 恢复。
 
-- [ ] **步骤 4：Agent 定向测试转绿**
+- [x] **步骤 4：Agent 定向测试转绿**
 
 ```powershell
 uv run --offline pytest tests/unit/workbench/test_tool_loop.py tests/integration/api/test_workbench_tools.py tests/unit/workbench/test_workbench_store.py -q -p no:cacheprovider
@@ -270,7 +270,7 @@ uv run --offline pytest tests/unit/workbench/test_tool_loop.py tests/integration
 
 预期：全部通过，原 `geo_lookup` 测试保持通过。
 
-- [ ] **步骤 5：编写前端红灯测试**
+- [x] **步骤 5：编写前端红灯测试**
 
 `GeoSearchResults.test.tsx` 只覆盖有意义的交互：显示规范化查询和不可信摘要、点击“检查可分析文件”提交 accession/revision、分页使用服务端 token、FAILED 显示稳定错误并允许重试。
 
@@ -282,7 +282,7 @@ it("selects a server-owned GEO hit for inspection", async () => {
 });
 ```
 
-- [ ] **步骤 6：运行前端红灯**
+- [x] **步骤 6：运行前端红灯**
 
 ```powershell
 npm --prefix frontend run test -- --run src/features/geo/GeoSearchResults.test.tsx
@@ -290,7 +290,7 @@ npm --prefix frontend run test -- --run src/features/geo/GeoSearchResults.test.t
 
 预期：组件或 API 类型尚不存在，套件失败。
 
-- [ ] **步骤 7：实现 API 客户端、状态恢复和搜索结果卡**
+- [x] **步骤 7：实现 API 客户端、状态恢复和搜索结果卡**
 
 在 `types.ts` 定义与后端 JSON 一致的 `GeoSearchState`、`DatasetSearchHit` 和 request 类型；`client.ts` 增加 create/get/next/select/cancel。`App.tsx` 订阅 `geo.search.updated` 和 `geo.search.selected`，事件到达后 GET 完整状态；选择成功后设置返回的 source 并继续现有 `GeoSourceCard`。
 
@@ -430,3 +430,5 @@ git add src/bioagent/retrieval/__init__.py src/bioagent/retrieval/knowledge.py s
 git diff --cached --check
 git commit -m "feat(任务36): 完成GEO搜索审计与RAG扩展接口"
 ```
+
+Task 37 文档同步：Task 34/35 复选框依据提交 527f1cc、7635e6d、6cfb22b、41856c0 及 current-state.md 的红绿测试和门禁记录补齐；没有重做已有功能。

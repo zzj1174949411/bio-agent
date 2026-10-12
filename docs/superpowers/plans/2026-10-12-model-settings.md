@@ -11,11 +11,11 @@
 ### 任务 37：模型与 API 设置及当轮规划绑定
 
 **文件与职责：**
-- 修改 `src/bioagent/models/adapters.py`、`src/bioagent/models/store.py`：按固定快照创建客户端，凭据在请求边界解析。
+- 修改 `src/bioagent/llm/planner.py`、`src/bioagent/models/adapters.py`、`src/bioagent/models/store.py`：按固定快照创建客户端，凭据在请求边界解析。
 - 修改 `src/bioagent/workbench/turns.py`：PreparedChat 持有 Planner；上传和 GEO 回调传递服务端 Planner。
 - 修改 `src/bioagent/api/dependencies.py`、`src/bioagent/services/analysis.py`：规划依赖作用域，与旧 API 默认依赖隔离。
-- 修改 `frontend/src/App.tsx`、`frontend/src/features/models/ModelSettings.tsx`、`frontend/src/features/chat/Composer.tsx`、`frontend/src/styles.css`：独立设置页签、异步保存反馈、聊天选择持久化与失效提示。
-- 修改 `tests/integration/api/test_workbench_analysis.py`、`tests/unit/models/test_model_profiles.py`、`frontend/src/features/models/ModelSettings.test.tsx`、`frontend/e2e/workbench.spec.ts`：关键回归与固定浏览器流程。
+- 修改 `frontend/src/App.tsx`、`frontend/src/api/client.ts`、`frontend/src/features/models/ModelSettings.tsx`、`frontend/src/features/chat/Composer.tsx`、`frontend/src/styles.css`：独立设置页签、异步保存反馈、聊天选择持久化与失效提示。
+- 修改 `tests/integration/api/test_workbench_analysis.py`、`tests/unit/workbench/test_turn_service.py`、`frontend/src/features/models/ModelSettings.test.tsx`、`frontend/e2e/workbench.spec.ts`：关键回归与固定浏览器流程。
 - 修改 `README.md`、`docs/getting-started.md`、`docs/workbench.md` 和 GEO 搜索计划：同步页面配置、关键词搜索及已有任务证据。
 - 纳入交接的模型设置规格和 `docs/progress/current-state.md`；不暂存 `renv/activate.R`。
 
@@ -55,7 +55,7 @@ setProfiles((items) => [...items.filter((item) => item.id !== saved.id), saved])
 
 三个协议提供可读名称、URL 示例与 Ollama 无 Key 提示；探针仅宣称结构化输出验证。无模型或已删除选择提供设置入口。
 
-- [ ] **步骤 4：浏览器与回归门禁**
+- [x] **步骤 4：浏览器与回归门禁**
 
 固定 route fixture 覆盖进入设置、保存多个配置、返回聊天、独立选择、刷新/对话切换记忆、生成待审批计划，以及窄屏操作。运行：
 
@@ -71,6 +71,8 @@ uv run --offline pre-commit run --all-files
 
 预期全部退出 0。所有外部模型和 GEO 调用使用 Mock/本地 fixture；不读取真实 Key。
 
-- [ ] **步骤 5：文档、复核与提交**
+- [x] **步骤 5：文档、复核与提交**
 
 按实际结果更新当前进度、此计划复选框和旧任务 34/35 已有提交支持的复选框；用户入口说明以页面配置为主，环境配置明确可选只读。审阅变更、只暂存明确文件，执行 `git diff --cached --check` 后以 `feat(任务37): 添加模型设置并统一聊天与规划配置` 提交。运行 `git status --short --branch` 与 `git log -1 --oneline`，报告真实验证结果、未提交用户改动和限制，完成后停止。
+
+执行记录：后端关键红灯、前端重复保存红灯及临时移除 Planner 绑定的红灯均已验证。受影响后端 171 项通过；最终模型/Planner 聚焦 107 项通过，追加审批/readiness/失败规划复核 9 项通过。Vitest 33 项、Playwright 5 条、typecheck/build、Ruff、mypy（80 文件）、pre-commit 8 hooks 通过。规划文档提交 `dbf7877`；最后实施提交以 Git HEAD 为准。真实服务与系统凭据库端到端联调不在自动 Mock 验收范围。
