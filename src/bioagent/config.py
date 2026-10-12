@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     workbench_db: Path = Path("data/workbench.sqlite")
     knowledge_dir: Path | None = None
     knowledge_models_dir: Path = Path("data/knowledge-models")
+    knowledge_embedding_models_dir: Path = Path("data/embedding-models")
     knowledge_parse_timeout_seconds: float = Field(default=600, gt=0, allow_inf_nan=False)
     knowledge_memory_bytes: int = Field(default=4 * 1024**3, gt=0)
     skill_root: Path = Path(".bioagent/skills")

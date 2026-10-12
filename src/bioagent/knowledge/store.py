@@ -10,7 +10,7 @@ from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-from threading import RLock
+from threading import RLock, local
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -55,6 +55,7 @@ class KnowledgeStore:
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
+        self._transaction_local = local()
         with self._db() as db:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
@@ -86,17 +87,23 @@ class KnowledgeStore:
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
+            existing = getattr(self._transaction_local, "db", None)
+            if existing is not None:
+                yield existing
+                return
             self._path("catalog.sqlite")
             db = sqlite3.connect(self.root / "catalog.sqlite", timeout=10)
             db.row_factory = sqlite3.Row
             try:
                 db.execute("BEGIN IMMEDIATE")
+                self._transaction_local.db = db
                 yield db
                 db.commit()
             except BaseException:
                 db.rollback()
                 raise
             finally:
+                self._transaction_local.db = None
                 db.close()
 
     def _path(self, *parts: str) -> Path:
@@ -424,7 +431,11 @@ class KnowledgeStore:
         with self._db() as db:
             doc = self._one(db, "documents", document_id, "DOCUMENT_NOT_FOUND")
             self._one(db, "bases", doc["base_id"], "BASE_NOT_FOUND")
-            if doc["published_revision"] != revision_id or doc["status"] != "PARSED":
+            if doc["published_revision"] != revision_id or doc["status"] not in {
+                "PARSED",
+                "INDEXING",
+                "READY",
+            }:
                 raise KnowledgeError("REVISION_NOT_PUBLISHED")
             revision = self._one(db, "revisions", revision_id, "REVISION_NOT_PUBLISHED")
             folder = self._path("documents", document_id, revision_id)

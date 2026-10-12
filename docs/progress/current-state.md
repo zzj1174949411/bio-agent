@@ -6,15 +6,26 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–38 已实现。Task 38 实现提交 `955a6f0`，父会话已独立验收关键回归与真实离线 API 解析；解析终态为 PARSED，尚未建立检索索引。下一任务为 Task 39 本地混合检索及 search/ask API，按用户授权另开 GPT-6.1 聊天；Task 40 工作台集成在其验收后顺序推进。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–39 已实现。Task 38 实现提交 `955a6f0`，父会话已独立验收。Task 39 已完成本地 E5/Qdrant 混合检索、独立 READY 索引发布、版本化可信引用和配置模型问答 API，等待父会话独立验收；实现提交以本分支包含“任务39”的提交为准。Task 40 工作台集成须在该验收后顺序推进，本聊天未启动。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 下一任务为 Task 39。先阅读已批准 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`、已完成的 `docs/superpowers/plans/2026-10-12-literature-ingestion.md`、`docs/knowledge-ingestion.md` 和真实实验 `docs/research/2026-10-12-docling-experiment.md`，在父会话验收后制定 Task 39 实施计划。用户已确认本地混合检索、配置模型 API 问答和知识库 search/ask API；首版图片依据图注/OCR，视觉理解预留接口。必须验证已发布 parse revision，完整构建独立 index revision 后事务发布 READY，不能仅改名 PARSED。每个模块新聊天使用 GPT-6.1，按 38→39→40 顺序，任务间不并发修改同一工作区。
+4. 先由父会话独立验收 Task 39，再领取 Task 40。阅读已批准 `docs/superpowers/specs/2026-10-12-literature-rag-design.md`、`docs/superpowers/plans/2026-10-12-literature-retrieval-api.md`、`docs/knowledge-retrieval.md` 和真实实验 `docs/research/2026-10-12-retrieval-experiment.md`。工作台应调用已有知识库/index/search/ask API，保持独立 parse/index revision、指定 model profile、可信引用和取消/SSE 边界；图片只依据图注/OCR，`visual_semantics=not_performed`。每个模块按用户授权新开 GPT-6.1 聊天，38→39→40 顺序推进，不并发修改同一工作区。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task 39 交接（2026-10-12）
+
+- 实施计划及完成记录：`docs/superpowers/plans/2026-10-12-literature-retrieval-api.md`；API、准备命令和调用示例：`docs/knowledge-retrieval.md`。
+- 已固定 multilingual-e5-small revision/384 维/MIT/五个文件哈希与 optional 依赖；模型仅显式下载，运行时纯本地。分块保留原文、位置、完整表头/单位/脚注及有界相邻上下文；BM25 + dense RRF 仅检索指定库的当前 READY revision。
+- SQLite 事务发布独立索引；构建失败保留旧版本，取消/删除/parse 变更拒绝发布。进程 lease 在恢复前获取；Qdrant 反序列化前检查物理存储哈希，重启清理残留 collection。READY 继续支持 parsed/assets API。独立 LocalEvidence v2 不改变旧 HTTPS/Null 检索契约。
+- ask 提交时冻结指定配置，有限文本与系统规则分离；无证据不调用模型，引用必须属于实际检索集合且仍存活。答案通过完整引用验证后才分段 SSE；重建/删除使旧答案及重放失效。取消、超时和重启保留稳定终态。测试只用 Mock/内存凭据，不读取真实 Key。
+- 红灯已覆盖缺失实现、真实 Qdrant 非平凡向量持久化、长表表头/上下文边界、模型伪造文件 URL、重启残留 collection；随后修复并通过。最终定向回归 **80 passed (18.73 s)**，完整 API **89 passed (173.22 s)**；Ruff 通过，mypy **100 source files** 通过。pre-commit、暂存 diff 和提交后状态见实施计划执行记录。
+- 真实 API 验收：`uv run --extra rag --offline python scripts/verify_literature_retrieval.py --output data/task39/acceptance-final3` 成功。三份自制 PDF 真实 Docling→E5→Qdrant；中文正文/表格目标 rank 1，图片 rank 4（独立 caption rank 1）；重启所有命中一致，跨库隔离、重建/删除失效、Mock 问答与 SSE 通过。数据/模型/索引均 ignored，未提交。
+- 限制：仅三份短合成英文 PDF，图像命中对措辞敏感；跨页表格、双栏顺序和 OCR 继承 Task 38 限制。没有视觉推理、通用语义阈值或真实供应商问答质量验收。RSS 约 899 MiB 是验收末尾采样，不是峰值。详见实验记录，不把引用合法视为答案语义正确。
+- 保留用户唯一既有改动 `renv/activate.R`，SHA256 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`；不动根 runs，不 push/merge/PR，不启动 Task 40。既有 `.pytest-reg-final30/` ACL 使 Ruff/Git 扫描有访问警告，相关检查退出码为 0。
 
 ## 已完成
 

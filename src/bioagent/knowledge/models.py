@@ -81,7 +81,7 @@ class LocalReference(Record):
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-Status = Literal["QUEUED", "PARSING", "PARSED", "FAILED", "CANCELLED"]
+Status = Literal["QUEUED", "PARSING", "PARSED", "INDEXING", "READY", "FAILED", "CANCELLED"]
 
 
 class BaseRecord(Record):
