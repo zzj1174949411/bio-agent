@@ -1,19 +1,19 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-09-14
+**最后更新：** 2026-10-12
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–33 已全部完成；2026-09-14 又完成一次全项目运行审计，并修复生产静态资源、窄屏项目入口、项目选择、扩展页签、运行完成刷新和 MCP 配置编辑问题。真实模型 API/真实 GEO 公网下载仍按用户要求留待本地配置后联调；Task 15 的旧远端发布状态独立保留。
+**当前阶段：** Task 37 已制定计划并实现，正在完成最终验证与本地提交。基线为 `24374c9`；任务限定为模型设置入口和统一当轮调用，不新增统计范围。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 阅读下文“下一阶段设计与计划”；Task 16–33 均已完成，继续修改前先依据用户的新目标补充或更新规格与计划。
+4. 当前仅执行 Task 37，规格与实施计划为 `2026-10-12-model-settings-design.md` 和 `2026-10-12-model-settings.md`；提交后停止，不自动领取下一任务。Task 34/35 的旧复选框与工作台指南已按提交证据同步。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## 已完成
@@ -619,12 +619,21 @@ Task 13 的路由/统计/恢复测试和 Task 14 的统一门禁提供了基线�
 ## 新会话启动提示词
 
 ```text
-扩展计划任务 28–36 已完成。进入既有 .worktrees/bio-agent-mvp，确认
+扩展计划任务 28–36 已完成，用户现已授权任务 37。进入既有 .worktrees/bio-agent-mvp，确认
 agent/bio-agent-mvp 分支，按 AGENTS.md 读取设计/计划/进度及 Git 状态。
 随后读取 2026-09-08-extensions-design.md 和 2026-09-08-extensions.md。
 任务 28–33 已完成本地 Skill、MCP stdio/Streamable HTTP 客户端、工具 policy/schema/一次性批准、
 对话工具循环、扩展设置与调用确认卡、端到端恢复和使用文档；真实模型 API/账户联调由用户后续明确配置。
-GEO 搜索 Task 34–36 已实现受控检索、Agent/UI 衔接、选择 provenance 与 RAG 空接口；自动模型和 GEO 测试继续用 Mock，不读取真实 Key；后续新功能必须先获得明确授权。
+GEO 搜索 Task 34–36 已实现受控检索、Agent/UI 衔接、选择 provenance 与 RAG 空接口；自动模型和 GEO 测试继续用 Mock，不读取真实 Key。任务 37 规格为 2026-10-12-model-settings-design.md，使用 GPT-6.1 制定计划并实施，完成后停止。
 保持明确人工审批和原统计执行边界；不要回改已完成的任务 28–33。
 如需继续，先获得用户明确授权再做真实 API/账户联调；保留旧 PR Draft，不推送、不合并、不新建 worktree。
 ```
+
+## Task 37 模型设置与统一调用（最终门禁中）
+
+- 已读取权威资料、确认既有 worktree 和 `agent/bio-agent-mvp` / `24374c9`；保留父任务交接规格与进度。`renv/activate.R` 为用户原有空白改动，不恢复、不暂存、不提交；根目录 main 的 `runs/` 未操作。
+- 使用 writing-plans 制定单编号任务计划，沿用当前会话执行。模型设置移入“设置 → 模型与 API / Skills / MCP”，保存多个配置、编辑选择与聊天选择独立，对话选择通过既有 PATCH 持久化。异步保存禁重复，凭据成功返回值更新配置状态；失败重读真实配置并提示部分保存风险，不显示伪成功。
+- ModelAdapter 统一装配聊天与 Planner，PreparedChat 只在服务端内存持有同一客户端创建的 Planner；上传规划复用该 Planner，GEO READY 按原 turn 的固定 snapshot 在边界重新解析凭据。每次规划构建独立图，共享 checkpoint/执行依赖，客户端/凭据/闭包不进入状态或科研记录。审批恢复沿用保存的计划，不重选模型；旧无 profile API 与默认 readiness 保留。
+- 生产适配器补齐受限 `plan_analysis` 工具及选中 dataset ID 上下文；动作仍经强类型和数据集所属校验，不能批准或执行分析。GEO 配置删除/凭据缺失通过 `run.updated` 稳定失败事件显示，禁止回退环境模型。
+- TDD：最初后端新增用例为 **1 failed, 6 passed**，发现生产工具目录缺少 plan_analysis；前端为 **1 failed, 3 passed**，复现重复保存没有禁用。随后额外临时移除当轮 Planner 绑定，单条 Ollama 用例稳定红灯 **1 failed, 8 deselected**，表现为环境 Planner 导致 VALIDATION_FAILED；finally 已恢复文件。三个协议均用 Mock、系统凭据库用内存替代，无真实账户调用。
+- 验证中间结果：模型/工作台/上传/GEO 定向 **119 passed**；受影响 API+模型+工作台+GEO e2e **171 passed in 128.12s**；最终协议/审批/readiness 聚焦 **107 passed in 42.08s**。Vitest **16 files / 33 passed**；Playwright **5 passed (6.0s)**（含独立设置、对话记忆、删除恢复入口和窄屏）；typecheck/build、全仓 Ruff 与 mypy（80 source files）通过。最终 hooks 和暂存差异检查待记录。
