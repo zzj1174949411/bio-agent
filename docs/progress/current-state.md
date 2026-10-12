@@ -6,7 +6,7 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–38 已实现。Task 38 已完成本地 PDF 导入、离线 Docling 解析与受控资源 API，真实样本及独立审查通过；解析终态为 PARSED，尚未建立检索索引。下一任务为 Task 39 检索/API，由父会话验收后另行推进；Task 40 工作台集成保持后续顺序。本聊天止于 Task 38，不创建下一聊天。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–38 已实现。Task 38 实现提交 `955a6f0`，父会话已独立验收关键回归与真实离线 API 解析；解析终态为 PARSED，尚未建立检索索引。下一任务为 Task 39 本地混合检索及 search/ask API，按用户授权另开 GPT-6.1 聊天；Task 40 工作台集成在其验收后顺序推进。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
@@ -657,3 +657,4 @@ Task 38 已实现知识库/PDF/job/revision、离线 Docling 及受控资源 API
 - 质量限制与阻塞：无任务 38 阻塞。双栏样本左右行交错，跨页表格保留独立片段，图片 OCR 有空格丢失，图注/脚注可能关联缺失；保留完整原始结构并告警，视觉语义为 not_performed。资源监督为采样限制，非 native-code 操作系统沙盒；仅支持一个后端实例。真实账户调用、生产语料质量和 Task 39 embedding 实验仍未验收。
 - 安装/准备/使用见 `docs/knowledge-ingestion.md`，模型许可证/硬件/样本逐项结果见 `docs/research/2026-10-12-docling-experiment.md`。下一任务为 Task 39 检索/API；必须再核验 parse/source/assets，构建完整独立 index revision，再比较当前 parse/deleted 状态事务发布 READY。
 - 收尾：26 个任务文件明确暂存后，`uv run --offline pre-commit run --all-files` **8 hooks 全通过**，`git diff --cached --check` 退出 0；未暂存 renv、数据、权重、PDF、.env 或运行产物。默认沙盒写 worktree index.lock 被拒后，使用用户已授权的 Git 提交权限完成暂存。用户文件 `renv/activate.R` SHA256 仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，留作唯一预期未提交改动。
+- 父会话独立验收（2026-10-12，`955a6f0`）：审阅事务发布/取消/删除、受控资源完整性、离线 worker、可选依赖与 API 边界。聚焦集合 `uv run --extra rag --offline pytest tests/unit/knowledge tests/unit/retrieval tests/unit/domain/test_runs.py tests/integration/api/test_knowledge.py -q -p no:cacheprovider` 为 **39 passed in 7.31s**。独立重跑真实 API 脚本，产物在 ignored `data/task38/parent-acceptance-20261012/`：3 份自制 PDF 共 4 页全部 PARSED，digital/scan/cross-page 为 **13.046/12.516/12.312s**，峰值 RSS **1,111,699,456/1,174,261,760/1,174,597,632 bytes**；扫描 OCR、表头单位脚注、图片裁剪及删除失效断言全部通过，退出 0。`git show 955a6f0 --check` 退出 0，用户 renv 哈希未变。接受已明确记录的双栏阅读顺序和跨页表格质量限制，未发现阻止任务 39 的问题；授权进入下一模块，不能宣称完整 RAG 已完成。
