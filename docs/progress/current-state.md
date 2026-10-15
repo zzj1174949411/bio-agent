@@ -1,23 +1,24 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-10-12
+**最后更新：** 2026-10-15
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–41 已实现，38–40 整体复盘完成。任务 41 完成工作台滚动修复、单文件 50 MiB、一次可选择 1–100 份 PDF 的自动上传与反馈，本地验证通过，等待父会话独立验收。自动跟进仍暂停，不启动 42。真实模型 API/真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–41 已实现，38–40 整体复盘完成；任务 41 于 2026-10-15 通过父会话独立验收。用户批准文献 LLM Wiki + 原文 RAG 混合设计，按 42→43→44、每模块新 GPT-6.1 聊天实施，先启动任务 42 模型诊断与文献评测基线。真实模型故障尚未定位，真实质量评测尚未执行，不宣称混合提升。真实 GEO 公网验收和 Task 15 发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 任务 41 实施与真实验证见 `docs/superpowers/plans/2026-10-12-workbench-usability.md`，等待父会话验收，不领取 42。38–40 已独立验收和复盘，不重新执行 RAG 模块。使用方法见 `docs/knowledge-workbench.md`；图片仍仅图注/OCR，`visual_semantics=not_performed`。
+4. 当前只领取任务 42，先检查是否已存在对应聊天，避免重复启动。已批准设计 `docs/superpowers/specs/2026-10-15-literature-wiki-hybrid-design.md`，实施计划 `docs/superpowers/plans/2026-10-15-literature-evaluation-baseline.md`。前一模块提交并验收后才开始 43/44，完成三项后整体复盘。38–41 不重复实现；图片仍仅图注/OCR，`visual_semantics=not_performed`。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## Task 41 交接（2026-10-12）
 
+- 父会话独立验收（2026-10-15，`4643fd1`）：`uv run --offline pytest tests/unit/knowledge tests/integration/api/test_knowledge.py -q -p no:cacheprovider` **32 passed in 31.78s**；真实 Chromium usability 专项 **3 passed (8.6s)**，覆盖聊天/左右列独立滚动、设置/知识库可达、100份自动上传/失败重试与390/1000宽度。数据输出 ignored `data/task41/parent-20261015`，浏览器使用固定 API fixture，无供应商/用户文献调用。审阅共享限制、上传循环冻结目标/卸载隔离和桌面/窄屏布局；`git show 4643fd1 --check` 退出0，用户renv哈希未变。任务41验收通过；此结果不等于100篇真实解析或供应商模型质量验收。
 - 用户在 RAG 收尾后新报告整体滚动和 PDF 上传无原因禁用，明确授权本任务，并追加“单份 50 MiB，一次可选择 1–100 份”的需求。起点 `cb7ccba`，既有 worktree / `agent/bio-agent-mvp`；没有重新实施任务 38–40，不启动 42、不 push/merge。
 - 桌面 grid/flex 视口及收缩轨道约束使聊天、项目和结果各自滚动，标题/输入区保持可用；设置与知识库独立滚动。小于 1200px 恢复页面流，390/1000px 下资源、底部设置与文献按钮可达。基础知识库控件沿用现有样式，长文件名/消息换行。
 - 统一 `knowledge/limits.py`：单份 50 MiB、HTTP 每请求最多 4 份、总请求 201 MiB（含 multipart 余量）、UI 每次最多 100 份。上传路由、Store、Docling `max_file_size` 与请求中间件共享常量；前端读取 `/api/v1/knowledge/limits`，旧后端缺此接口时明确提示更新，不猜测上限。
