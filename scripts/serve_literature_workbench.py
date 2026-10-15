@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import uvicorn
+from literature_wiki_mock import MockWikiAdapter
 
 from bioagent.api.app import create_app
 from bioagent.config import Settings
@@ -90,7 +91,12 @@ def main():
         return PreparedChat(snapshot, stream, answer_model=MockModel())
 
     app = create_app(
-        settings, overrides={"secret_store": MemorySecrets(), "chat_model_factory": prepare}
+        settings,
+        overrides={
+            "secret_store": MemorySecrets(),
+            "chat_model_factory": prepare,
+            "model_adapter": MockWikiAdapter(),
+        },
     )
     holder["app"] = app
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")

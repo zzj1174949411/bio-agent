@@ -6,15 +6,30 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–42 已实现，任务42 `34c5c6e` 已通过父会话独立工程验收；38–40整体复盘完成，41已独立验收。用户批准42→43→44，每模块新GPT-6.1聊天；当前安排任务43的本地Wiki版本/增量构建/API与页面导航。真实模型历史故障尚未定位，正式质量基线为REAL_BASELINE_PENDING，Wiki/hybrid尚未实现，不宣称效果提升。真实GEO公网验收和Task15发布收尾独立保留。
+**当前阶段：** Task 16–43 已实现，任务43的Wiki版本/增量构建/API与页面导航已完成工程验证，等待父会话独立验收；任务42 `34c5c6e` 已独立工程验收，38–40整体复盘完成，41已独立验收。用户批准42→43→44，每模块新GPT-6.1聊天；本聊天只实施43，不开始44。真实模型历史故障尚未定位，正式质量基线为REAL_BASELINE_PENDING，hybrid尚未实现，不宣称Wiki语义质量或效果提升。真实GEO公网验收和Task15发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 当前只领取任务43，先检查已创建的对应聊天以防重复；依已批准 `docs/superpowers/specs/2026-10-15-literature-wiki-hybrid-design.md` 制定43具体计划再实施。42已独立工程验收，无需重复。43提交并验收后才开始44，完成42–44后整体复盘。图片仍仅图注/OCR，`visual_semantics=not_performed`；真实评测语料/调用预算未给出，不自动调用供应商。
+4. 先由父会话独立验收任务43（计划 `docs/superpowers/plans/2026-10-15-literature-wiki.md`、说明 `docs/knowledge-wiki.md`），不得重复实现43或在本聊天开始44。43验收后才安排新的GPT-6.1聊天实施44；完成42–44后整体复盘。42无需重复。图片仍仅图注/OCR，`visual_semantics=not_performed`；真实评测语料/调用预算未给出，不自动调用供应商。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task 43 文献 Wiki（2026-10-15）
+
+- 起点 `ee974ed`，既有 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`；按已批准 Wiki 设计使用 writing-plans 制定单编号任务计划，并按 executing-plans 在本聊天实现。不重复42，不开始44，不新开聊天/产品多Agent编排，不 push/merge。用户 `renv/activate.R` SHA256保持 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，根 runs未操作。
+- 新增独立Wiki强类型契约、SQLite任务/输入/实际调用/页面版本/依赖/head记录。显式preflight/build冻结READY原文source/parse/index及source epoch、模型/profile、提示词/schema/input hash。上传不调用模型；预检不读凭据。每条生成陈述回指实际发送主chunk的quote/hash及库/document/element/页码；归属和匹配不作为语义蕴含保证。
+- 完整chunk分段，长论文保留覆盖率和跳过/截断信息；论文页合并分段，综合按文献轮流选有界原文，页面/导出携带实际覆盖。每次系统+JSON输入有字节上限，冻结输入与发布页面各8MiB；输出返回后按字节拒收超限内容。调用前持久化预留，无隐式重试或自动模型切换；缺失usage为null/部分未知。沿用用户模型协议绑定max_tokens/num_predict，但Wiki profile协议尚未真实验证，不能承诺供应商token/费用上界，预检/UI/说明明确提示。
+- 无变化SKIPPED零调用；新未READY文献只标待更新，不重复重建相同READY内容。未受影响论文页复用，受影响论文与聚合页重建；模型/profile/提示词/schema变化全量重建，避免混合快照。完整验证后事务切换generation；中途/发布失败保留旧有效版本，不生成失败占位摘要。
+- 原始来源删除、parse/current/index/source/status变化与显式索引重建请求，在原事务内递归撤销当前/历史页面及聚合链接；在途索引排除出Wiki来源。source epoch阻止迟到构建发布；物理hash篡改在读取时持久撤销，恢复原始bytes也不复活旧陈述。STALE列表不返回陈述/引用/链接，页面/导出/预览拒绝。取消/重试/关闭/重启均有持久终态，重启不自动模型调用。
+- 新API和管理页提供预检、开始/停止/重试、状态、论文/概念方法/主题页面、链接、固定Markdown导出及原文结构/静态PNG/PDF下载。沿用本机Host/Origin/CSRF、进程owner lease和库/UUID归属；本机知识库仍共享，未新增多用户权限系统。模型内容不生成可执行指令、路径、HTML或任意链接，不改AGENTS.md、原RAG/普通聊天、统计/GEO审批。
+- 红灯：最初因Wiki模块不存在收集失败；长输入发布coverage缺失为1 failed，补齐页面/导出覆盖后通过。收尾专项先证明在途索引旧READY仍被选入（1 failed）及提示词变化仍复用旧论文页（1 failed），最小修正后最终聚焦全部通过。测试fixture导入/缺父临时目录属于环境/测试设置错误，未计为功能结果；默认uv缓存ACL失败使用已授权本地离线执行。
+- 最终命令 `uv run --offline pytest tests/unit/knowledge/test_wiki.py tests/unit/knowledge/test_retrieval.py tests/unit/knowledge/test_store.py tests/integration/api/test_wiki.py tests/integration/api/test_knowledge_retrieval.py -q -p no:cacheprovider --basetemp data/task43/final-verified --tb=short` 为 **48 passed in28.90s**。Ruff **All checks passed**（既有ACL warning），mypy **109 source files通过**。KnowledgeManager Vitest **4 passed**，前端typecheck/production build退出0；不跑无关Python/R统计套件。
+- 真实离线API验收 `uv run --extra rag --offline python scripts/verify_literature_wiki.py --output data/task43/acceptance-final-verified` 退出0：三份自制PDF真实Docling→E5→Qdrant，生成5页、首次5次Mock调用，选中短论文重建仅2次（长论文重建为3次，取决于实际分段），另两篇复用；原文quote核验、跨库拒绝、PNG、Markdown、SKIPPED、Mock原RAG、重启一致、索引重建和删除级联撤销均通过。产物仅ignored data，无用户PDF或Key/供应商调用。
+- 真实Chromium专项 **1 passed (32.3s)**，使用独立4183 API及生产静态UI，模型均内存Mock：预检零调用→显式构建→主题/论文链接→原文PNG→导出→重建级联失效→取消。首次窄屏断言误把既有流式布局当回归，已按任务41契约修正；随后实测390px出现403px横向溢出，定位长模型名选择框，约束父label后390px/scrollWidth390且overflow空，桌面独立滚动保持。验收截图/布局JSON在ignored data/task43/ui-acceptance；自建4183服务已关闭，用户8000未停止/重启。
+- 使用说明见 `docs/knowledge-wiki.md`。工程无未解决阻塞；真实语料、付费调用预算、Wiki语义质量、真实供应商协议/成本和RAG真实基线仍待验收，不能把Mock或合法引用当事实准确性。下一步仅父会话独立验收43，再安排44混合检索/聊天模式与三组真实质量比较。
+- 收尾明确暂存20个任务43文件；`uv run --offline pre-commit run --all-files` **8 hooks全通过**，`git diff --cached --check`退出0。未暂存renv、PDF、权重、Wiki内容、索引、数据、报告或Key。任务43实现提交后停止，不开始44；预期唯一未提交改动仍为用户renv/activate.R（上述SHA256）。提交号与最终Git状态见本任务最后commit及交接报告。
 
 ## Task 42 模型诊断与文献评测基线（2026-10-15）
 
