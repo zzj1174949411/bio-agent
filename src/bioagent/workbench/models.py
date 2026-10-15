@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
+from bioagent.models.diagnostics import ModelDiagnostic
+
 Title = Annotated[str, Field(min_length=1, max_length=200)]
 EventKind = Literal[
     "turn.started",
@@ -99,6 +101,7 @@ class Turn(TimedRecord):
     model_snapshot: TurnModelSnapshot | None = None
     run_id: UUID | None = None
     error_code: str | None = None
+    diagnostic: ModelDiagnostic | None = None
     profile_id: UUID | None = None
     requested_profile_id: UUID | None = None
     cancel_requested: bool = False

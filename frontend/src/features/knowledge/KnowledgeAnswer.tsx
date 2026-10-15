@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ApiClient } from "../../api/client";
 import type { EvidencePreview, KnowledgeTask } from "../../api/knowledge";
+import { modelFailure } from "../models/errors";
 
 const labels: Record<string, string> = { QUEUED: "知识问答排队", RETRIEVING: "检索开始", GENERATING: "依据命中证据生成回答", VALIDATING: "验证引用", COMPLETED: "引用验证完成", NO_EVIDENCE: "未找到可用证据，请先完成索引或调整问题", CANCELLED: "知识问答已取消", FAILED: "知识问答失败" };
 
@@ -44,7 +45,7 @@ export function KnowledgeAnswer({ api, conversationId, turnId }: { api: ApiClien
       <p className="knowledge-answer-text">{text}</p>
       {task?.citations.map((ref) => { const hit = task.evidence.find((item) => item.reference.chunk_id === ref.chunk_id); if (!hit) return null; return <article className="evidence" key={ref.chunk_id}><h3>{names[ref.document_id] ?? "本地文献"} · PDF 第 {ref.page} 页</h3><p>{hit.chunk.section.join(" › ")}</p><blockquote>{hit.chunk.text}</blockquote>{hit.chunk.context && <details><summary>相邻原文上下文</summary><p>{hit.chunk.context}</p></details>}<button onClick={() => void open(ref.chunk_id, false)}>打开 PDF 第 {ref.page} 页</button>{hit.chunk.kind === "table" && <button onClick={() => void open(ref.chunk_id, true)}>查看表格结构</button>}{hit.chunk.asset_id && <button onClick={() => void open(ref.chunk_id, true)}>查看裁剪图片</button>}{hit.chunk.kind === "picture" && <p className="hint">仅依据图注 / OCR；未进行视觉理解（not_performed），不能读取柱高或精确图表数值。</p>}</article>; })}
     </>}
-    {task?.status === "FAILED" && !revoked && <p role="alert">{task.error_code}；请检查配置或证据后重新发送。</p>}
+    {task?.status === "FAILED" && !revoked && <p role="alert">{modelFailure(task.error_code)}</p>}
     {preview && !revoked && !error && <div className="evidence-preview" role="dialog" aria-label="原文证据预览"><button onClick={() => setPreview(null)}>关闭预览</button><h3>PDF 第 {preview.value.page} 页 · 原文证据</h3>{preview.image ? <>{preview.value.element.table && <EvidenceTable table={preview.value.element.table} />}<p>{preview.value.element.text}</p><p>{preview.value.element.captions.join("\n")}</p><p>{preview.value.element.footnotes.join("\n")}</p><p>{preview.value.element.ocr_text}</p>{task?.evidence.find((hit) => hit.chunk.id === preview.chunk)?.chunk.asset_id && <img src={api.evidenceUrl(conversationId, turnId, preview.chunk, "image")} alt="论文图表裁剪" />}</> : <><a href={api.evidenceUrl(conversationId, turnId, preview.chunk, "pdf")} download="document.pdf">下载原始 PDF</a><img className="pdf-page" alt={`PDF 第 ${preview.value.page} 页`} src={api.evidenceUrl(conversationId, turnId, preview.chunk, "page")} onError={() => setError("PDF 页预览不可用，请检查本地解析依赖并重新打开。")} /></>}{preview.value.warnings.length > 0 && <p className="hint">OCR、双栏阅读顺序及跨页表格可能不完整，请对照 PDF 核查。</p>}</div>}
   </section>;
 }

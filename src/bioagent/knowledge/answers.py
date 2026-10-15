@@ -10,9 +10,17 @@ from uuid import UUID, uuid4
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from bioagent.knowledge.retrieval import RetrievalEngine
-from bioagent.knowledge.retrieval_models import AskEvent, AskRequest, AskTask, ModelAnswer
+from bioagent.knowledge.retrieval_models import (
+    AskEvent,
+    AskRequest,
+    AskTask,
+    EvaluationControls,
+    ModelAnswer,
+    SearchHit,
+)
 from bioagent.knowledge.store import KnowledgeError, _now
 from bioagent.models.adapters import ModelAdapter, error_code
+from bioagent.models.diagnostics import diagnose
 from bioagent.models.profiles import ModelSnapshot
 from bioagent.models.store import ModelProfileStore
 
@@ -27,7 +35,46 @@ visual understanding was not_performed. Do not infer exact chart values or treat
 Citation ownership validation is not proof that the answer correctly interprets the paper."""
 
 
+def _evidence(hit: SearchHit) -> dict[str, Any]:
+    return {
+        "chunk_id": str(hit.chunk.id),
+        "text": hit.chunk.text,
+        "context": hit.chunk.context,
+        "section": hit.chunk.section,
+        "page": hit.reference.page,
+        "kind": hit.chunk.kind,
+        "visual_semantics": "not_performed",
+    }
+
+
 class AnswerService:
+    def _check_evaluation(self, controls: EvaluationControls, scope: tuple[UUID, ...]) -> None:
+        if set(scope) != {source.base_id for source in controls.sources} or len(
+            {source.document_id for source in controls.sources}
+        ) != len(controls.sources):
+            raise KnowledgeError("EVALUATION_SNAPSHOT_MISMATCH")
+        for source in controls.sources:
+            try:
+                doc = self.engine.store.document(str(source.document_id))
+                if (
+                    any(
+                        doc[key] != str(value)
+                        for key, value in {
+                            "base_id": source.base_id,
+                            "source_sha256": source.source_sha256,
+                            "published_revision": source.parse_revision,
+                            "index_revision": source.index_revision,
+                        }.items()
+                    )
+                    or doc["status"] != "READY"
+                ):
+                    raise KnowledgeError("EVALUATION_SNAPSHOT_MISMATCH")
+            except KnowledgeError as error:
+                raise KnowledgeError("EVALUATION_SNAPSHOT_MISMATCH") from error
+        self.engine.check_snapshot(
+            [str(key) for key in scope], tuple(source.index_revision for source in controls.sources)
+        )
+
     def __init__(
         self, engine: RetrievalEngine, profiles: ModelProfileStore, adapter: ModelAdapter
     ) -> None:
@@ -67,6 +114,8 @@ class AnswerService:
         # A successful answer cannot continue to serve deleted or superseded evidence.
         if task.status == "COMPLETED":
             try:
+                if task.evaluation is not None:
+                    self._check_evaluation(task.evaluation, task.fixed_scope)
                 if task.fixed_revisions is not None:
                     self.engine.check_snapshot(
                         [str(key) for key in task.fixed_scope], task.fixed_revisions
@@ -137,6 +186,19 @@ class AnswerService:
         for base in request.knowledge_base_ids:
             self.engine.store.base(str(base))
         snapshot = snapshot or self.profiles.get(request.model_profile_id).snapshot()
+        if request.evaluation is not None:
+            controls = request.evaluation
+            # No arbitrary compatible endpoint or unknown/reasoning tokenizer can claim bounds.
+            if (
+                snapshot.provider != "openai_compatible"
+                or snapshot.base_url.rstrip("/") != "https://api.openai.com/v1"
+                or snapshot.model not in {"gpt-4o-2024-08-06", "gpt-4.1-2025-04-14"}
+            ):
+                raise KnowledgeError("EVALUATION_LIMITS_UNSUPPORTED")
+            if snapshot != controls.model_snapshot or model is not None:
+                raise KnowledgeError("EVALUATION_MODEL_MISMATCH")
+            self._check_evaluation(controls, request.knowledge_base_ids)
+            fixed = tuple(source.index_revision for source in controls.sources)
         if fixed is not None:
             self.engine.check_snapshot([str(key) for key in request.knowledge_base_ids], fixed)
         identity = uuid4()
@@ -152,6 +214,7 @@ class AnswerService:
             events_url=prefix + "/events",
             fixed_scope=request.knowledge_base_ids,
             fixed_revisions=fixed,
+            evaluation=request.evaluation,
         )
         with self.engine.store._db() as db:
             db.execute(
@@ -179,8 +242,11 @@ class AnswerService:
         self._event(identity, "status", {"status": status})
 
     async def _run(self, identity: str, request: AskRequest, prepared_model: Any = None) -> None:
+        stage = "retrieving"
         try:
             async with self._semaphore, asyncio.timeout(120):
+                if request.evaluation is not None:
+                    self._check_evaluation(request.evaluation, request.knowledge_base_ids)
                 self._status(identity, "RETRIEVING")
                 page = await asyncio.to_thread(
                     self.engine.search,
@@ -198,6 +264,24 @@ class AnswerService:
                     self._status(identity, "NO_EVIDENCE")
                     self._event(identity, "completed", {"status": "NO_EVIDENCE"})
                     return
+                if request.evaluation is not None:
+                    # Preserve complete chunks and their context; skip oversized chunks.
+                    kept: list[SearchHit] = []
+                    size = 0
+                    for hit in page.items:
+                        needed = len(
+                            json.dumps(
+                                [_evidence(item) for item in [*kept, hit]], ensure_ascii=False
+                            ).encode("utf-8")
+                        )
+                        if needed <= request.evaluation.context_max_bytes:
+                            kept.append(hit)
+                            size = needed
+                    page = page.model_copy(update={"items": tuple(kept)})
+                    if not kept:
+                        raise KnowledgeError("EVALUATION_CONTEXT_LIMIT")
+                    self._update(identity, context_bytes=size)
+                stage = "generating"
                 self._status(identity, "GENERATING", evidence=page.items)
                 task = self.get(identity)
                 model = prepared_model
@@ -205,34 +289,52 @@ class AnswerService:
                     model, _ = await asyncio.to_thread(
                         self.adapter.prepare, request.model_profile_id, task.snapshot
                     )
-                evidence = [
-                    {
-                        "chunk_id": str(hit.chunk.id),
-                        "text": hit.chunk.text,
-                        "context": hit.chunk.context,
-                        "section": hit.chunk.section,
-                        "page": hit.reference.page,
-                        "kind": hit.chunk.kind,
-                        "visual_semantics": "not_performed",
-                    }
-                    for hit in page.items
-                ]
+                evidence = [_evidence(hit) for hit in page.items]
                 for hit in page.items:
                     self.engine.validate(hit.reference, page.items)
                 # No tools, image payloads, original PDF, or whole-document upload.
-                response = await model.ainvoke(
-                    [
-                        SystemMessage(SYSTEM),
-                        HumanMessage(
-                            json.dumps(
-                                {"question": request.question, "evidence": evidence},
-                                ensure_ascii=False,
-                            )
-                        ),
-                    ]
-                )
+                messages = [
+                    SystemMessage(SYSTEM),
+                    HumanMessage(
+                        json.dumps(
+                            {"question": request.question, "evidence": evidence},
+                            ensure_ascii=False,
+                        )
+                    ),
+                ]
+                if request.evaluation is not None:
+                    controls = request.evaluation
+                    self._check_evaluation(controls, request.knowledge_base_ids)
+                    # Byte-level BPE emits at most one token per byte of text. Allow
+                    # 1024 extra tokens for roles/framing; no tools/images/reasoning.
+                    upper = (
+                        sum(len(str(message.content).encode("utf-8")) for message in messages)
+                        + 1024
+                    )
+                    self._update(identity, input_token_upper_bound=upper)
+                    if upper > controls.max_input_tokens:
+                        raise KnowledgeError("EVALUATION_INPUT_LIMIT")
+                    model = model.bind(
+                        max_tokens=controls.max_output_tokens,
+                        temperature=controls.temperature,
+                        seed=controls.seed,
+                    )
+                response = await model.ainvoke(messages)
+                usage = getattr(response, "usage_metadata", None)
+                if isinstance(usage, dict) and all(
+                    type(usage.get(key)) is int and usage[key] >= 0
+                    for key in ("input_tokens", "output_tokens", "total_tokens")
+                ):
+                    self._update(
+                        identity,
+                        usage={
+                            key: usage[key]
+                            for key in ("input_tokens", "output_tokens", "total_tokens")
+                        },
+                    )
                 if not isinstance(response.content, str):
                     raise KnowledgeError("MODEL_OUTPUT_INVALID")
+                stage = "validating"
                 self._status(identity, "VALIDATING")
                 try:
                     answer = ModelAnswer.model_validate_json(response.content)
@@ -247,6 +349,8 @@ class AnswerService:
                     refs.append(match.reference)
                 # Keep same lock order as retrieval: engine then knowledge transaction.
                 with self.engine._lock, self.engine.store._db():
+                    if request.evaluation is not None:
+                        self._check_evaluation(request.evaluation, request.knowledge_base_ids)
                     if task.fixed_revisions is not None:
                         self.engine.check_snapshot(
                             [str(key) for key in task.fixed_scope], task.fixed_revisions
@@ -267,5 +371,13 @@ class AnswerService:
                 self._event(identity, "cancelled", {"status": "CANCELLED"})
         except Exception as error:
             code = error.code if isinstance(error, KnowledgeError) else error_code(error)
-            self._update(identity, status="FAILED", error_code=code, answer=None, citations=())
-            self._event(identity, "failed", {"code": code})
+            diagnostic = diagnose(error, stage)  # type: ignore[arg-type]
+            self._update(
+                identity,
+                status="FAILED",
+                error_code=code,
+                diagnostic=diagnostic,
+                answer=None,
+                citations=(),
+            )
+            self._event(identity, "failed", {"code": code, "diagnostic": diagnostic.model_dump()})

@@ -6,15 +6,27 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–41 已实现，38–40 整体复盘完成；任务 41 于 2026-10-15 通过父会话独立验收。用户批准文献 LLM Wiki + 原文 RAG 混合设计，按 42→43→44、每模块新 GPT-6.1 聊天实施，先启动任务 42 模型诊断与文献评测基线。真实模型故障尚未定位，真实质量评测尚未执行，不宣称混合提升。真实 GEO 公网验收和 Task 15 发布收尾独立保留。
+**当前阶段：** Task 16–42 已实现，任务42模型诊断与文献评测工具通过本地定向验收，等待父会话独立验收；38–40 整体复盘完成，41已独立验收。用户批准42→43→44，每模块新GPT-6.1聊天；本聊天止于42，不启动43。真实模型历史故障尚未定位，正式质量基线为 REAL_BASELINE_PENDING，Wiki/hybrid尚未实现，不宣称效果提升。真实GEO公网验收和Task15发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 当前只领取任务 42，先检查是否已存在对应聊天，避免重复启动。已批准设计 `docs/superpowers/specs/2026-10-15-literature-wiki-hybrid-design.md`，实施计划 `docs/superpowers/plans/2026-10-15-literature-evaluation-baseline.md`。前一模块提交并验收后才开始 43/44，完成三项后整体复盘。38–41 不重复实现；图片仍仅图注/OCR，`visual_semantics=not_performed`。
+4. 先独立验收任务42提交及下方真实结果，再由父会话安排任务43；不能重复执行42或自行启动下一聊天。已批准设计 `docs/superpowers/specs/2026-10-15-literature-wiki-hybrid-design.md`，42计划 `docs/superpowers/plans/2026-10-15-literature-evaluation-baseline.md`。前一模块提交并验收后才开始43/44，完成三项后整体复盘。38–41不重复实现；图片仍仅图注/OCR，`visual_semantics=not_performed`。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task 42 模型诊断与文献评测基线（2026-10-15）
+
+- 起点b139e60，既有worktree/agent/bio-agent-mvp。未重复验收41；保留用户renv原改动和根runs，不push/merge、不调用真实Key/模型/用户PDF，不停止或重启用户8000服务。原始四次DeepSeek失败没有异常证据，仍不能判断余额、模型名、网络或动作解析；只修复代码已证明的语义折叠。
+- 统一错误码区分连接/超时/认证/402/404/限流/协议/5xx/内部与动作/输出校验；精确固定MODEL_ACTION_INVALID保持动作语义，任意异常字符串不能成为错误码。新增diagnostic默认None兼容旧turn/Ask/probe，仅阶段、允许列表类别、HTTP status与受限opaque ID；不存原始消息、响应体、Key、URL、提示词、聊天正文、traceback或路径。前端共享解释不猜测历史原因。
+- literature-eval.v1冻结语料source SHA256与parse/index、题目split/category/人工参考证据、生成配置。正式60题六类各10，开发15/保留45；重复ID/文本、跨split重复、证据所属/revision不符拒绝。示例仅两题合成契约，UUID/hash占位，不是专家标注。生成请求无参考答案，wiki_build_input仅corpus无任何题目；wiki/hybrid明确MODE_NOT_IMPLEMENTED。
+- CLI默认dry-run零API访问。live显式profile及三项预算，通过本机bootstrap/cookie/Origin/CSRF复用Ask。Ask可选evaluation参数在提交/检索/生成/发布/历史核验冻结来源与模型，统计审批不变。仅两个官方固定OpenAI文本模型可约束预算，DeepSeek/Ollama/自定义兼容配置评测live以EVALUATION_LIMITS_UNSUPPORTED在模型调用前拒绝；不修改它们的普通聊天配置。固定temp0/seed42/prompt版本，完整evidence JSON字节上限，实际消息UTF8 bytes+1024作为保守token上界，绑定max_tokens且无SDK自动重试；每题完整预算预留、失败/超时/usage缺失不退还，usage未知不算零。
+- 输出模式/快照/版本/实现hash、逐题状态/答案/证据/耗时/usage，完整分母在bootstrap前持久化；提交前保存中断未知状态及预算，不自动恢复重试。盲评packet与参考sheet无模型模式，manager-key单独保管；空CSV评分不当0，未跑题禁止评分，失败正确率不能为1。汇总逐类分子/分母，配对胜平负/差值/固定seed bootstrap区间，未配齐明确provisional。
+- 红灯：首次新增分类/脱敏/契约为7 failed（另23沙盒临时目录权限error，不能算功能结果）；转为可用离线执行后37 passed/2 missing-contract failed。Ask预算/快照红灯4 failed/1 passed；runner暴露checkpoint停止分母漏写；自检完整上下文JSON红灯1 failed。独立只读审查发现本机API拒绝误分类与中断checkpoint丢分母两个P2，分别红灯1 failed和2 failed后最小修复；复核确认两个P2关闭，无新问题。
+- 最终定向命令覆盖models profiles、API profiles、evaluation、retrieval/Ask、turn service、workbench knowledge与knowledge retrieval API：**118 passed in25.65s**。最终Ruff **All checks passed**；mypy **105 source files通过**。Vitest **19 files/40 tests passed（2.53s）**，typecheck/production build退出0。沙盒Vitest初次TEMP ENOENT属于环境失败，重跑取得上述有效结果；uv默认缓存/pytest临时目录权限失败也单独记录，最终测试使用可用权限且全为离线Mock。
+- 示例dry-run：**NOT_RUN=1、REAL_BASELINE_PENDING**（默认development），未访问API；hybrid CLI明确MODE_NOT_IMPLEMENTED并非零退出。所有Mock分数仅测工具，不作为语义准确率。使用说明docs/knowledge-evaluation.md，人工协议evals/literature/README.md。真实基线阻塞项只为用户尚未指定授权语料和调用/token预算、供应商实际可用性尚未验证；不阻止后续独立Wiki工程，但44效果验收不能跳过。
+- 收尾明确暂存27个任务文件后，pre-commit **8 hooks全通过**，`git diff --cached --check`退出0（完整聚焦命令见任务42计划执行记录）。用户renv SHA256仍为A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A且未暂存；未提交数据、PDF、索引、模型权重、Key或运行报告。任务42提交后停止，下一步仅父会话独立验收与安排43。
 
 ## Task 41 交接（2026-10-12）
 

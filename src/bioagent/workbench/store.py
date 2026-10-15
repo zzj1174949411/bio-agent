@@ -13,6 +13,7 @@ from threading import RLock
 from typing import Literal, Self
 from uuid import UUID, uuid4
 
+from bioagent.models.diagnostics import ModelDiagnostic
 from bioagent.workbench.models import (
     Conversation,
     Event,
@@ -673,13 +674,20 @@ class WorkbenchStore:
             self._finish_message(db, turn)
             return self._change_turn(db, turn, TurnStatus.COMPLETED)
 
-    def fail_turn(self, turn_id: UUID, code: str) -> Turn:
+    def fail_turn(
+        self, turn_id: UUID, code: str, *, diagnostic: ModelDiagnostic | None = None
+    ) -> Turn:
         with self._transaction() as db:
             turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
             if turn.status not in _TRANSITIONS:
                 return turn
             return self._change_turn(
-                db, turn, TurnStatus.FAILED, error_code=code, pending_input=None
+                db,
+                turn,
+                TurnStatus.FAILED,
+                error_code=code,
+                pending_input=None,
+                diagnostic=diagnostic,
             )
 
     def cancel_turn(self, turn_id: UUID) -> Turn:

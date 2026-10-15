@@ -164,6 +164,9 @@ def create_app(
             "EVIDENCE_STALE": 409,
             "ASK_NOT_FOUND": 404,
             "ASK_QUEUE_FULL": 429,
+            "EVALUATION_LIMITS_UNSUPPORTED": 422,
+            "EVALUATION_SNAPSHOT_MISMATCH": 409,
+            "EVALUATION_MODEL_MISMATCH": 409,
             "PREVIEW_UNAVAILABLE": 503,
         }
         code = error.code if error.code in codes else "KNOWLEDGE_UNAVAILABLE"

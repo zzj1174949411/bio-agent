@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field, field_validator
 
 from bioagent.knowledge.models import Location, Record
+from bioagent.models.diagnostics import ModelDiagnostic
 from bioagent.models.profiles import ModelSnapshot
 
 
@@ -106,10 +107,30 @@ class IndexState(Record):
     latest_job: IndexJob | None
 
 
+class EvaluationSource(Record):
+    base_id: UUID
+    document_id: UUID
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    parse_revision: UUID
+    index_revision: UUID
+
+
+class EvaluationControls(Record):
+    sources: tuple[EvaluationSource, ...] = Field(min_length=1, max_length=100)
+    model_snapshot: ModelSnapshot
+    max_input_tokens: int = Field(ge=1, le=200000, strict=True)
+    max_output_tokens: int = Field(ge=1, le=16000, strict=True)
+    context_max_bytes: int = Field(ge=1, le=100000, strict=True)
+    temperature: Literal[0] = 0
+    seed: Literal[42] = 42
+    prompt_version: Literal["rag-answer.v1"] = "rag-answer.v1"
+
+
 class AskRequest(Record):
     question: str = Field(min_length=1, max_length=4096)
     knowledge_base_ids: tuple[UUID, ...] = Field(min_length=1, max_length=16)
     model_profile_id: UUID
+    evaluation: EvaluationControls | None = None
 
     @field_validator("question")
     @classmethod
@@ -147,6 +168,11 @@ class AskTask(Record):
     answer: str | None = None
     citations: tuple[LocalEvidence, ...] = ()
     error_code: str | None = None
+    diagnostic: ModelDiagnostic | None = None
+    usage: dict[str, int] | None = None
+    input_token_upper_bound: int | None = None
+    context_bytes: int | None = None
+    evaluation: EvaluationControls | None = None
     created_at: str
     updated_at: str
     status_url: str

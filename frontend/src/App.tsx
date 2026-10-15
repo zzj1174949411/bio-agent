@@ -6,6 +6,7 @@ import { ClarificationCard } from "./features/chat/ClarificationCard";
 import { ChatTimeline } from "./features/chat/ChatTimeline";
 import { ProjectSidebar } from "./features/projects/ProjectSidebar";
 import { ModelSettings } from "./features/models/ModelSettings";
+import { modelFailure as turnFailure } from "./features/models/errors";
 import { ResourcePanel } from "./components/ResourcePanel";
 import { ApprovalCard } from "./features/analysis/ApprovalCard";
 import { SkillSettings, type SkillView } from "./features/extensions/SkillSettings";
@@ -13,8 +14,6 @@ import { McpSettings, type McpDraft } from "./features/extensions/McpSettings";
 
 import { KnowledgeManager } from "./features/knowledge/KnowledgeManager";
 import type { KnowledgeBase } from "./api/knowledge";
-
-const turnFailure = (code?: string | null) => code === "MODEL_AUTH_FAILED" ? "运行失败：MODEL_AUTH_FAILED（API Key 无效、未保存或无权访问该模型）" : `运行失败：${code || "UNKNOWN_ERROR"}`;
 
 export function App({ api: suppliedApi }: { api?: ApiClient }) {
   const defaultApi = useMemo(() => new ApiClient(), []); const api = suppliedApi ?? defaultApi;
@@ -59,7 +58,7 @@ export function App({ api: suppliedApi }: { api?: ApiClient }) {
               return [...current, { id, role, turn_id: typeof event.payload.turn_id === "string" ? event.payload.turn_id : undefined, knowledge_ask_id: typeof event.payload.knowledge_ask_id === "string" ? event.payload.knowledge_ask_id : null, content: text, partial: event.kind === "message.delta", dataset_ids: [] }];
             });
           }
-          if (event.kind === "run.updated" && typeof event.payload.error_code === "string") setError(`GEO 规划失败：${event.payload.error_code}，请检查模型配置后重新发起规划。`);
+          if (event.kind === "run.updated" && typeof event.payload.error_code === "string") setError(`GEO 规划失败：${turnFailure(event.payload.error_code)}`);
           if (event.kind === "geo.source") {
             const sourceId = event.payload.source_id;
             if (typeof sourceId === "string") void api.geoSource(sourceId).then(setGeoSource).catch(() => setError("无法读取 GEO 来源。"));
