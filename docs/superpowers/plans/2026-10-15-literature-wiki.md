@@ -42,6 +42,7 @@ assert all(c.quote in sent[c.chunk_id].text for p in pages for s in p.statements
 
 ## 执行记录
 
+- 父会话独立验收：实现 `a940ccb`，Wiki单元/API **13 passed (17.88s)**，真实本地API脚本复跑退出0（三PDF、5次Mock初建/2次增量、重启及撤销通过），输出 `data/task43/parent-acceptance-20261015`。独立审阅关键边界并查看既有真实浏览器记录、原文与390px截图；未重复浏览器全套。真实供应商与语义质量仍未验收；可安排44，不能宣称准确率提升。
 - 唯一编号43在原worktree/分支执行；初始红灯为缺Wiki模块。补充长输入页面coverage、在途索引排除、提示词/schema复用快照的红灯后最小修正。没有供应商调用、Key读取、用户PDF或多Agent产品功能。
 - 最终聚焦命令使用 `--basetemp data/task43/final-verified --tb=short`：48 passed in28.90s；Ruff通过、mypy109 source files通过；前端typecheck/build通过，KnowledgeManager Vitest4 passed。
 - 真实API命令输出 `data/task43/acceptance-final-verified`：三PDF、5页、首次5次Mock，短论文增量2次；quote/跨库/预览/导出/原RAG/撤销/重启通过。PDF、权重、索引、Wiki和报告均ignored。

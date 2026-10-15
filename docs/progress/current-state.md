@@ -6,18 +6,19 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–43 已实现，任务43的Wiki版本/增量构建/API与页面导航已完成工程验证，等待父会话独立验收；任务42 `34c5c6e` 已独立工程验收，38–40整体复盘完成，41已独立验收。用户批准42→43→44，每模块新GPT-6.1聊天；本聊天只实施43，不开始44。真实模型历史故障尚未定位，正式质量基线为REAL_BASELINE_PENDING，hybrid尚未实现，不宣称Wiki语义质量或效果提升。真实GEO公网验收和Task15发布收尾独立保留。
+**当前阶段：** Task 16–43 已实现，43 `a940ccb` 已通过父会话独立工程验收；42 `34c5c6e` 已独立验收，38–40整体复盘完成，41已独立验收。用户批准42→43→44，每模块新GPT-6.1聊天；当前安排最后模块44的混合检索、聊天模式及三组效果比较。真实模型历史故障尚未定位，正式质量基线为REAL_BASELINE_PENDING，hybrid尚未实现，不宣称Wiki语义质量或效果提升。真实GEO公网验收和Task15发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 先由父会话独立验收任务43（计划 `docs/superpowers/plans/2026-10-15-literature-wiki.md`、说明 `docs/knowledge-wiki.md`），不得重复实现43或在本聊天开始44。43验收后才安排新的GPT-6.1聊天实施44；完成42–44后整体复盘。42无需重复。图片仍仅图注/OCR，`visual_semantics=not_performed`；真实评测语料/调用预算未给出，不自动调用供应商。
+4. 当前只领取任务44，先核对已创建的对应聊天以防重复；依已批准 `docs/superpowers/specs/2026-10-15-literature-wiki-hybrid-design.md` 制定44具体计划再实施。42/43已独立工程验收，不重复实现。完成42–44后整体复盘并停止，不自动启动45。图片仍仅图注/OCR，`visual_semantics=not_performed`；真实试跑语料/模型/调用预算已向用户询问，未答复不自动调用供应商，不影响独立工程开发。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## Task 43 文献 Wiki（2026-10-15）
 
+- 父会话独立工程验收（`a940ccb`）：审阅来源quote/hash匹配、原文/模型快照、输入覆盖、调用预留、原子发布/复用、source epoch及SQL触发器级联撤销、跨库API和UI卸载隔离。新跑Wiki单元与API专项 **13 passed in17.88s**；独立真实Docling/E5/Qdrant脚本输出 ignored `data/task43/parent-acceptance-20261015`，退出0，三份自制PDF、首次5次Mock/增量2次、重启一致、重建及删除级联撤销通过。查看子会话真实浏览器记录和PDF原文/390px页面截图，layout-390为scrollWidth390/overflow空；未重复整个浏览器套件，未宣称本轮重跑该UI。`git show a940ccb --check`退出0。工程验收通过可进入44；真实供应商协议/费用/Wiki语义均仍未验证，不能把Mock摘要当效果。
 - 起点 `ee974ed`，既有 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`；按已批准 Wiki 设计使用 writing-plans 制定单编号任务计划，并按 executing-plans 在本聊天实现。不重复42，不开始44，不新开聊天/产品多Agent编排，不 push/merge。用户 `renv/activate.R` SHA256保持 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，根 runs未操作。
 - 新增独立Wiki强类型契约、SQLite任务/输入/实际调用/页面版本/依赖/head记录。显式preflight/build冻结READY原文source/parse/index及source epoch、模型/profile、提示词/schema/input hash。上传不调用模型；预检不读凭据。每条生成陈述回指实际发送主chunk的quote/hash及库/document/element/页码；归属和匹配不作为语义蕴含保证。
 - 完整chunk分段，长论文保留覆盖率和跳过/截断信息；论文页合并分段，综合按文献轮流选有界原文，页面/导出携带实际覆盖。每次系统+JSON输入有字节上限，冻结输入与发布页面各8MiB；输出返回后按字节拒收超限内容。调用前持久化预留，无隐式重试或自动模型切换；缺失usage为null/部分未知。沿用用户模型协议绑定max_tokens/num_predict，但Wiki profile协议尚未真实验证，不能承诺供应商token/费用上界，预检/UI/说明明确提示。
