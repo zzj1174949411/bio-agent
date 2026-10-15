@@ -6,18 +6,19 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–42 已实现，任务42模型诊断与文献评测工具通过本地定向验收，等待父会话独立验收；38–40 整体复盘完成，41已独立验收。用户批准42→43→44，每模块新GPT-6.1聊天；本聊天止于42，不启动43。真实模型历史故障尚未定位，正式质量基线为 REAL_BASELINE_PENDING，Wiki/hybrid尚未实现，不宣称效果提升。真实GEO公网验收和Task15发布收尾独立保留。
+**当前阶段：** Task 16–42 已实现，任务42 `34c5c6e` 已通过父会话独立工程验收；38–40整体复盘完成，41已独立验收。用户批准42→43→44，每模块新GPT-6.1聊天；当前安排任务43的本地Wiki版本/增量构建/API与页面导航。真实模型历史故障尚未定位，正式质量基线为REAL_BASELINE_PENDING，Wiki/hybrid尚未实现，不宣称效果提升。真实GEO公网验收和Task15发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 先独立验收任务42提交及下方真实结果，再由父会话安排任务43；不能重复执行42或自行启动下一聊天。已批准设计 `docs/superpowers/specs/2026-10-15-literature-wiki-hybrid-design.md`，42计划 `docs/superpowers/plans/2026-10-15-literature-evaluation-baseline.md`。前一模块提交并验收后才开始43/44，完成三项后整体复盘。38–41不重复实现；图片仍仅图注/OCR，`visual_semantics=not_performed`。
+4. 当前只领取任务43，先检查已创建的对应聊天以防重复；依已批准 `docs/superpowers/specs/2026-10-15-literature-wiki-hybrid-design.md` 制定43具体计划再实施。42已独立工程验收，无需重复。43提交并验收后才开始44，完成42–44后整体复盘。图片仍仅图注/OCR，`visual_semantics=not_performed`；真实评测语料/调用预算未给出，不自动调用供应商。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## Task 42 模型诊断与文献评测基线（2026-10-15）
 
+- 父会话独立工程验收（`34c5c6e`）：审阅错误分类/诊断脱敏、旧记录默认字段、Ask语料与模型快照、预算预留/未知调用停止、保留集隔离、盲评/失败分母与配对一致性。新运行 `uv run --offline pytest tests/unit/models/test_model_profiles.py tests/unit/knowledge/test_evaluation.py tests/unit/knowledge/test_retrieval.py -q -p no:cacheprovider --basetemp data/task42/parent-20261015 --tb=short` 为 **71 passed in13.35s**；独立CLI dry-run输出 ignored `data/task42/parent-dry-run`，NOT_RUN=1/REAL_BASELINE_PENDING且无API调用；`git show 34c5c6e --check`退出0，renv哈希保持。工程验收通过，可进入43；历史真实供应商故障仍未定位，实际语义基线未跑。受控live目前仅支持两款固定官方OpenAI模型，用户现有DeepSeek不能使用此评测路径；后续实际评测前必须明确支持能力/预算，不能静默换模型或假装该路径已联调。
 - 起点b139e60，既有worktree/agent/bio-agent-mvp。未重复验收41；保留用户renv原改动和根runs，不push/merge、不调用真实Key/模型/用户PDF，不停止或重启用户8000服务。原始四次DeepSeek失败没有异常证据，仍不能判断余额、模型名、网络或动作解析；只修复代码已证明的语义折叠。
 - 统一错误码区分连接/超时/认证/402/404/限流/协议/5xx/内部与动作/输出校验；精确固定MODEL_ACTION_INVALID保持动作语义，任意异常字符串不能成为错误码。新增diagnostic默认None兼容旧turn/Ask/probe，仅阶段、允许列表类别、HTTP status与受限opaque ID；不存原始消息、响应体、Key、URL、提示词、聊天正文、traceback或路径。前端共享解释不猜测历史原因。
 - literature-eval.v1冻结语料source SHA256与parse/index、题目split/category/人工参考证据、生成配置。正式60题六类各10，开发15/保留45；重复ID/文本、跨split重复、证据所属/revision不符拒绝。示例仅两题合成契约，UUID/hash占位，不是专家标注。生成请求无参考答案，wiki_build_input仅corpus无任何题目；wiki/hybrid明确MODE_NOT_IMPLEMENTED。
