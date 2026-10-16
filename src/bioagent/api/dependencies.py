@@ -412,7 +412,10 @@ def build_dependencies(
 
     knowledge_store = KnowledgeStore(settings.knowledge_dir or settings.data_dir / "knowledge")
     retrieval_engine = RetrievalEngine(knowledge_store, settings.knowledge_embedding_models_dir)
-    answer_service = AnswerService(retrieval_engine, model_profiles, model_adapter)
+    wiki_service = WikiService(retrieval_engine, model_profiles, model_adapter)
+    answer_service = AnswerService(
+        retrieval_engine, model_profiles, model_adapter, wiki=wiki_service
+    )
     container = DependencyContainer(
         settings=settings,
         dataset_repository=dataset_repository,
@@ -449,7 +452,7 @@ def build_dependencies(
         ),
         retrieval_engine=retrieval_engine,
         answer_service=answer_service,
-        wiki_service=WikiService(retrieval_engine, model_profiles, model_adapter),
+        wiki_service=wiki_service,
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service

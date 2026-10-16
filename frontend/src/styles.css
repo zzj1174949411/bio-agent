@@ -105,6 +105,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .knowledge-manager form, .knowledge-toolbar, .knowledge-selection { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin: 1rem 0; }
 .knowledge-manager label { display: flex; flex-direction: column; gap: .35rem; }
 .knowledge-selection label { display: inline-flex; align-items: center; gap: .3rem; }
+.knowledge-selection select { min-width: 0; max-width: 100%; }
 .knowledge-selection small { flex-basis: 100%; }
 .knowledge-readiness, .knowledge-document, .knowledge-answer, .evidence { border: 1px solid #d6ddd8; border-radius: .5rem; padding: .8rem; margin: .7rem 0; overflow-wrap: anywhere; }
 .knowledge-document h2, .evidence h3 { font-size: 1rem; }

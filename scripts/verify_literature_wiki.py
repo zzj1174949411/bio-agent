@@ -12,7 +12,7 @@ from bioagent.api.app import create_app
 from bioagent.config import Settings
 
 
-def verify(root: Path) -> None:
+def verify(root: Path, inspect=None) -> None:
     root.mkdir(parents=True, exist_ok=True)
     settings = Settings(
         _env_file=None,
@@ -124,6 +124,9 @@ def verify(root: Path) -> None:
             {"QUEUED", "RETRIEVING", "GENERATING", "VALIDATING"},
         )
         assert answer["status"] == "COMPLETED" and answer["citations"]
+        if inspect is not None:
+            inspect(client, app, base, profile, pages, docs)
+            return  # Caller owns mutation/revocation assertions for its independent acceptance.
         output.update(
             {
                 "base_id": base,

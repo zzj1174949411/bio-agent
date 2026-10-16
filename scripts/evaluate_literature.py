@@ -37,6 +37,7 @@ def main() -> None:
     parser.add_argument("--model-profile-id", type=UUID)
     parser.add_argument("--max-calls", type=int)
     parser.add_argument("--max-input-tokens", type=int)
+    parser.add_argument("--max-input-bytes", type=int)
     parser.add_argument("--max-output-tokens", type=int)
     parser.add_argument("--api-url", default="http://127.0.0.1:8000")
     parser.add_argument("--split", choices=["development", "heldout", "all"], default="development")
@@ -44,8 +45,6 @@ def main() -> None:
     parser.add_argument("--scores")
     parser.add_argument("--key")
     args = parser.parse_args()
-    if args.command == "run" and args.mode != "rag":
-        parser.error("MODE_NOT_IMPLEMENTED: wiki/hybrid are not implemented in task 42")
     output = Path(args.output)
     try:
         if args.command == "run":
@@ -58,14 +57,21 @@ def main() -> None:
                     for value in [
                         args.model_profile_id,
                         args.max_calls,
-                        args.max_input_tokens,
                         args.max_output_tokens,
                     ]
                 ):
-                    parser.error("live requires --model-profile-id and all three explicit budgets")
+                    parser.error(
+                        "live requires --model-profile-id, --max-calls, --max-output-tokens"
+                    )
+                if args.max_input_tokens is None and args.max_input_bytes is None:
+                    parser.error(
+                        "live requires an explicit input budget "
+                        "(--max-input-bytes or --max-input-tokens)"
+                    )
                 budget = LiveBudget(
                     max_calls=args.max_calls,
                     max_input_tokens=args.max_input_tokens,
+                    max_input_bytes=args.max_input_bytes,
                     max_output_tokens=args.max_output_tokens,
                 )
             report = run_evaluation(

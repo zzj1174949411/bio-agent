@@ -1,20 +1,36 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-10-15
+**最后更新：** 2026-10-16
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–43 已实现，43 `a940ccb` 已通过父会话独立工程验收；42 `34c5c6e` 已独立验收，38–40整体复盘完成，41已独立验收。用户批准42→43→44，每模块新GPT-6.1聊天；当前安排最后模块44的混合检索、聊天模式及三组效果比较。真实模型历史故障尚未定位，正式质量基线为REAL_BASELINE_PENDING，hybrid尚未实现，不宣称Wiki语义质量或效果提升。真实GEO公网验收和Task15发布收尾独立保留。
+**当前阶段：** Task 16–44 已实现；44为ENGINEERING_COMPLETE，待父会话独立验收后停止，不启动45。42/43分别以34c5c6e/a940ccb通过独立工程验收，42–44整体复盘已写。真实小试跑最小DeepSeek探测成功，首个Wiki请求连接失败，按未知传输停止：全局2次、输入23454 bytes，三组各10题NOT_RUN，REAL_COMPARISON_PENDING。不能宣称混合更准或历史MODEL_UNAVAILABLE已修复。真实GEO公网验收与Task15发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 当前只领取任务44，先核对已创建的对应聊天以防重复；依已批准 `docs/superpowers/specs/2026-10-15-literature-wiki-hybrid-design.md` 制定44具体计划再实施。42/43已独立工程验收，不重复实现。完成42–44后整体复盘并停止，不自动启动45。图片仍仅图注/OCR，`visual_semantics=not_performed`；真实试跑语料/模型/调用预算已向用户询问，未答复不自动调用供应商，不影响独立工程开发。
+4. 任务44工程收尾后停止，仅父会话独立验收；不自动启动45或重跑付费试验。真实试跑已获用户直接授权，但global-ledger.stopped=true，2次包含一笔未知传输；不得重置台账、换目录或自动重试。完整60题未授权。图片仍仅图注/OCR，`visual_semantics=not_performed`。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task 44 Wiki+原文混合检索与评测（2026-10-16）
+
+- 起点a33685b，指定worktree/agent分支；先writing-plans、再executing-plans执行唯一44。子代理分别负责工作台UI、评测和语料准备，未增加产品多Agent编排。初始红灯缺hybrid模块；不重复42/43、不push/merge、不开始45。
+- CURRENT Wiki用BM25/本地E5独立检索，页面/同库链接补找原文，与原文检索轮流合并去重；纯wiki不调用正文search。上下文独立原文/派生预算，完整chunk和声明选入，按实际原文筛掉无法回源的Wiki陈述，记录retrieved/sent数量、字节及chunk/page IDs。正常无Wiki显式回退原文，实验禁止回退；rag默认，Wiki不算独立研究，引用合法不当语义正确。
+- 对话持久rag/hybrid模式；提交冻结模式、库、原文revision、Wiki generation/page集合和模型。模型action无mode/scope/path权限；新增来源不扩展在途轮次。读取/生成/预览/SSE重新校验。source epoch让失败/取消重建也永久撤销旧答案，补红灯1 failed/4 passed后修复；重启中断清空原文与派生上下文。旧记录字段默认兼容，普通聊天/GEO/分析审批保留。
+- 独立审查修复两处：Wiki未随实际原文裁剪声明（红灯1 failed/3 passed），普通回退仍保留Wiki引入原文（改为重新仅用原文候选）。DeepSeek SDK真实HTTP Mock先复现None字段仍被序列化，再去掉seed/max_completion_tokens字段，保留官方extra_body.max_tokens及thinking disabled；不改用户配置、不承诺未知token/费用上界。实现hash含混合、Wiki、快照契约和受控供应商源码。
+- 三模式评测保持相同hash/模型/上下文/题目；增加10题pilot（全development），保留正式60题六类各10与15/45隔离。Wiki成本/覆盖/版本记录；参考不进入构建/生成，评价不写回Wiki。盲评移除模式/检索分数，未填评分null，失败/取消/NOT_RUN全分母，配对拒绝成功前缀。无Wiki的dry-run仍保留分母并标MISSING，live失败关闭。
+- 最终真实离线API命令 `uv run --extra rag --offline python scripts/verify_literature_hybrid.py --output data/task44/acceptance-final` 退出0：三份自制PDF真实Docling/E5/Qdrant/Wiki存储，LLM仅内存Mock。三种上下文实际不同、纯wiki无正文search、回源、取消、Wiki单独撤销、原文重建/删除与SSE撤销全部通过。产物仅ignored。
+- 后端最终命令含hybrid/pilot预算/retrieval/wiki/evaluation、三个API专项及turn_service：**99 passed in43.45s**。前端最终 **19 files/42 tests passed in53.01s**，typecheck/build退出0。Ruff All checks passed，mypy112 source files通过，pre-commit全仓8 hooks通过；最终暂存检查见本任务提交记录。未跑无关Python/R统计套件。
+- 真实生产UI+独立4184服务第一次及最终均 **1 passed(1.5m)**，验证三PDF/Wiki初建、rag/hybrid、回源PNG、切换/刷新/取消、重建后历史/预览/SSE撤销与1280/390px布局；已查看最终原文/窄屏截图。中间复跑遇默认5s图像等待失败，trace显示PNG请求尚未完成而非已返回错误；等待对齐renderer15s+校验启动边界，仍要求真实PNG完整加载且可见。随后遥测监听在刷新后读取已销毁response body使测试提前退出，修正监听导航竞态后最终成功；产品代码不因这两项测试修正改变。自建4184验收服务收尾关闭，用户8000未操作。
+- 用户已直接确认向DeepSeek发送三篇选定论文（HDCTI、单细胞差异分析假发现、MASLD→MASH，48页）的有界摘录，10题/三组/全局50次、输出2000、消息输入单次32000/累计1600000 bytes。独立隔离库重新解析索引；人工参考含19元素/29支持子串，两表格题查看PDF。跨chunk参考先红灯再精确完整覆盖重映射；不使用Mock替代真实论文。
+- 真实结果：`data/task44/real-pilot/global-ledger.json` 为 **2次、23454输入bytes、stopped=true**。第1次最小探测成功（14输入/5输出/19总token）；第2次Wiki首段23426 bytes、输出限额2000，MODEL_CONNECTION_FAILED，diagnostic=connection、HTTP/request ID均null、usage未知。此笔按可能计费保留，不退款、不重试。Wiki发布失败，无真实答案；rag/wiki/hybrid均10个NOT_RUN，共30完整分母。REAL_COMPARISON_PENDING，无准确率、无独立盲评结果；最小探测不能证明大输入/完整协议或历史故障根因已修复。
+- 构建预检原需13调用（探测+构建最多20，预留30问）：三篇覆盖90/508、92/2331、104/1378 chunks，均truncated，页面输入范围分别1–4、1–6、1–3；因第1构建请求失败，这些只是计划覆盖，不能说已完成摘要。所有原文、Wiki输入/索引/台账/答案/参考均ignored，无Key入Git。
+- 使用/启动/API见 `docs/knowledge-hybrid.md`，三组工具见 `docs/knowledge-evaluation.md`，整体复盘见 `docs/reviews/2026-10-15-tasks42-44.md`。唯一应保留的未提交用户文件是renv/activate.R，SHA256仍A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A；根runs未操作。
+- 收尾明确暂存37个任务44文件，`git diff --cached --check`退出0，暂存后 `uv run --offline pre-commit run --all-files` 8 hooks再次全部通过。未暂存renv、PDF、Wiki内容、权重、索引、台账/参考/答案、运行数据或Key。任务44提交后停止，实际commit及最终状态以Git记录为准。
 
 ## Task 43 文献 Wiki（2026-10-15）
 

@@ -7,8 +7,36 @@ from uuid import UUID
 from pydantic import Field, field_validator
 
 from bioagent.knowledge.models import Location, Record
+from bioagent.knowledge.snapshots import WikiSnapshot as WikiSnapshot
 from bioagent.models.diagnostics import ModelDiagnostic
 from bioagent.models.profiles import ModelSnapshot
+
+KnowledgeMode = Literal["rag", "wiki", "hybrid"]
+
+
+class WikiNavigation(Record):
+    base_id: UUID
+    generation: UUID
+    page_id: UUID
+    title: str
+    statements: tuple[str, ...]
+    source_chunk_ids: tuple[UUID, ...]
+    ai_generated: Literal[True] = True
+    human_reviewed: Literal[False] = False
+    independent_study: Literal[False] = False
+
+
+class ContextAudit(Record):
+    original_retrieved: int = 0
+    wiki_retrieved: int = 0
+    linked_original_retrieved: int = 0
+    original_sent: int = 0
+    wiki_sent: int = 0
+    original_bytes: int = 0
+    wiki_bytes: int = 0
+    context_bytes: int = 0
+    sent_chunk_ids: tuple[UUID, ...] = ()
+    sent_page_ids: tuple[UUID, ...] = ()
 
 
 class Chunk(Record):
@@ -43,6 +71,7 @@ class SearchRequest(Record):
     query: str = Field(min_length=1, max_length=4096)
     knowledge_base_ids: tuple[UUID, ...] = Field(min_length=1, max_length=16)
     top_k: int = Field(default=6, ge=1, le=20, strict=True)
+    mode: KnowledgeMode = "rag"
 
     @field_validator("query")
     @classmethod
@@ -75,6 +104,11 @@ class SearchResponse(Record):
     code: Literal["OK", "NO_EVIDENCE"]
     items: tuple[SearchHit, ...] = ()
     retrieval: RetrievalInfo
+    requested_mode: KnowledgeMode = "rag"
+    actual_mode: KnowledgeMode = "rag"
+    fallback_reason: str | None = None
+    wiki_navigation: tuple[WikiNavigation, ...] = ()
+    audit: ContextAudit | None = None
 
 
 class RetrievalReadiness(Record):
@@ -118,12 +152,14 @@ class EvaluationSource(Record):
 class EvaluationControls(Record):
     sources: tuple[EvaluationSource, ...] = Field(min_length=1, max_length=100)
     model_snapshot: ModelSnapshot
-    max_input_tokens: int = Field(ge=1, le=200000, strict=True)
+    max_input_tokens: int | None = Field(default=None, ge=1, le=200000, strict=True)
+    max_input_bytes: int | None = Field(default=None, ge=1, le=32000, strict=True)
     max_output_tokens: int = Field(ge=1, le=16000, strict=True)
     context_max_bytes: int = Field(ge=1, le=100000, strict=True)
     temperature: Literal[0] = 0
     seed: Literal[42] = 42
     prompt_version: Literal["rag-answer.v1"] = "rag-answer.v1"
+    wiki_snapshots: tuple[WikiSnapshot, ...] = ()
 
 
 class AskRequest(Record):
@@ -131,6 +167,7 @@ class AskRequest(Record):
     knowledge_base_ids: tuple[UUID, ...] = Field(min_length=1, max_length=16)
     model_profile_id: UUID
     evaluation: EvaluationControls | None = None
+    mode: KnowledgeMode = "rag"
 
     @field_validator("question")
     @classmethod
@@ -171,6 +208,7 @@ class AskTask(Record):
     diagnostic: ModelDiagnostic | None = None
     usage: dict[str, int] | None = None
     input_token_upper_bound: int | None = None
+    input_bytes: int | None = None
     context_bytes: int | None = None
     evaluation: EvaluationControls | None = None
     created_at: str
@@ -180,6 +218,13 @@ class AskTask(Record):
     visual_semantics: Literal["not_performed"] = "not_performed"
     fixed_scope: tuple[UUID, ...] = ()
     fixed_revisions: tuple[UUID, ...] | None = None
+    requested_mode: KnowledgeMode = "rag"
+    actual_mode: KnowledgeMode = "rag"
+    fallback_reason: str | None = None
+    wiki_snapshot: tuple[WikiSnapshot, ...] = ()
+    wiki_navigation: tuple[WikiNavigation, ...] = ()
+    audit: ContextAudit | None = None
+    source_epochs: dict[str, int] | None = None
 
 
 class AskEvent(Record):

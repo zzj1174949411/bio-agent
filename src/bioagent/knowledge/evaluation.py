@@ -21,7 +21,14 @@ import httpx
 from pydantic import Field, model_validator
 
 from bioagent.knowledge.models import Record
-from bioagent.knowledge.retrieval_models import AskTask, EvaluationSource, LocalEvidence
+from bioagent.knowledge.retrieval_models import (
+    AskTask,
+    EvaluationSource,
+    LocalEvidence,
+    ModelAnswer,
+    WikiSnapshot,
+)
+from bioagent.knowledge.wiki_models import WikiJob
 
 Category = Literal[
     "single_fact",
@@ -65,17 +72,20 @@ class GenerationConfig(Record):
     seed: Literal[42] = 42
     prompt_version: Literal["rag-answer.v1"] = "rag-answer.v1"
     context_max_bytes: int = Field(default=24000, ge=1, le=100000, strict=True)
-    input_tokens_per_question: int = Field(default=32000, ge=1, le=200000, strict=True)
+    input_tokens_per_question: int | None = Field(default=32000, ge=1, le=200000, strict=True)
+    input_bytes_per_question: int | None = Field(default=None, ge=1, le=32000, strict=True)
     output_tokens_per_question: int = Field(default=2000, ge=1, le=16000, strict=True)
 
 
 class EvaluationDataset(Record):
     schema_version: Literal["literature-eval.v1"] = "literature-eval.v1"
     dataset_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
-    kind: Literal["synthetic_example", "formal"]
+    kind: Literal["synthetic_example", "pilot", "formal"]
     corpus: tuple[EvaluationSource, ...] = Field(min_length=1, max_length=100)
     generation: GenerationConfig
     questions: tuple[EvaluationQuestion, ...] = Field(min_length=1, max_length=1000)
+    wiki_snapshots: tuple[WikiSnapshot, ...] = ()
+    wiki_build: tuple[WikiJob, ...] | None = None
 
     @model_validator(mode="after")
     def consistent(self) -> EvaluationDataset:
@@ -107,6 +117,26 @@ class EvaluationDataset(Record):
             or Counter(q.split for q in self.questions) != {"development": 15, "heldout": 45}
         ):
             raise ValueError("FORMAL_REQUIRES_60_SIX_CATEGORIES_15_45")
+        if self.kind == "pilot" and (
+            len(self.questions) != 10 or any(q.split != "development" for q in self.questions)
+        ):
+            raise ValueError("PILOT_REQUIRES_TEN_DEVELOPMENT_QUESTIONS")
+        bases = {source.base_id for source in self.corpus}
+        if self.wiki_snapshots and (
+            {s.base_id for s in self.wiki_snapshots} != bases
+            or len(self.wiki_snapshots) != len(bases)
+        ):
+            raise ValueError("WIKI_SCOPE_MISMATCH")
+        for job in self.wiki_build or ():
+            if job.status != "COMPLETED" or any(
+                source not in self.corpus for source in job.sources
+            ):
+                raise ValueError("WIKI_BUILD_SNAPSHOT_MISMATCH")
+            if not any(
+                s.base_id == job.base_id and s.generation == job.generation
+                for s in self.wiki_snapshots
+            ):
+                raise ValueError("WIKI_BUILD_GENERATION_MISMATCH")
         return self
 
     def generation_questions(self) -> list[dict[str, str]]:
@@ -119,8 +149,15 @@ class EvaluationDataset(Record):
 
 class LiveBudget(Record):
     max_calls: int = Field(ge=1, strict=True)
-    max_input_tokens: int = Field(ge=1, strict=True)
+    max_input_tokens: int | None = Field(default=None, ge=1, strict=True)
+    max_input_bytes: int | None = Field(default=None, ge=1, strict=True)
     max_output_tokens: int = Field(ge=1, strict=True)
+
+    @model_validator(mode="after")
+    def input_bound_required(self) -> LiveBudget:
+        if self.max_input_tokens is None and self.max_input_bytes is None:
+            raise ValueError("LIVE_INPUT_BUDGET_REQUIRED")
+        return self
 
 
 def protocol_hash(dataset: EvaluationDataset) -> str:
@@ -177,9 +214,14 @@ def run_evaluation(
     timeout_seconds: float = 150,
     checkpoint: Path | None = None,
 ) -> dict[str, Any]:
-    if mode != "rag":
+    if mode not in {"rag", "wiki", "hybrid"}:
         raise ValueError("MODE_NOT_IMPLEMENTED")
     dataset = EvaluationDataset.model_validate(data)
+    missing_wiki = (
+        not dataset.wiki_snapshots or any(s.generation is None for s in dataset.wiki_snapshots)
+    )
+    if live and mode != "rag" and missing_wiki:
+        raise ValueError("EVALUATION_WIKI_SNAPSHOT_REQUIRED")
     if live and (budget is None or model_profile_id is None):
         raise ValueError("LIVE_BUDGET_REQUIRED")
     parsed = urlsplit(api_url)
@@ -204,31 +246,55 @@ def run_evaluation(
         "execution": "live" if live else "dry-run",
         "quality_status": "HUMAN_REVIEW_PENDING" if live else "REAL_BASELINE_PENDING",
         "corpus": [s.model_dump(mode="json") for s in dataset.corpus],
+        "wiki_snapshots": [s.model_dump(mode="json") for s in dataset.wiki_snapshots],
+        "wiki_build": (
+            [job.model_dump(mode="json") for job in dataset.wiki_build]
+            if dataset.wiki_build is not None
+            else None
+        ),
         "generation": dataset.generation.model_dump(),
         "budget": budget.model_dump() if budget else None,
         "model_profile_id": str(model_profile_id) if model_profile_id else None,
         "model_snapshot": None,
+        "provider_controls": None,
         "results": [],
         "reserved": {"calls": 0, "input_tokens": 0, "output_tokens": 0},
     }
+    if dataset.generation.input_bytes_per_question is not None:
+        report["reserved"]["input_bytes"] = 0
+    if dataset.generation.input_tokens_per_question is None:
+        report["reserved"]["input_tokens"] = None
     root = Path(__file__).parents[1]
     files = [
         Path(__file__),
         root / "knowledge/answers.py",
         root / "knowledge/retrieval.py",
         root / "knowledge/retrieval_models.py",
+        root / "knowledge/snapshots.py",
         root / "models/adapters.py",
+        root / "models/evaluation_limits.py",
+        Path(__file__).parents[3] / "scripts/evaluate_literature.py",
+        *sorted((root / "knowledge").glob("wiki*.py")),
+        *sorted((root / "knowledge").glob("hybrid*.py")),
     ]
     report["implementation_sha256"] = hashlib.sha256(
-        b"".join(path.read_bytes() for path in files)
+        b"".join(path.name.encode() + b"\0" + path.read_bytes() for path in files)
+    ).hexdigest()
+    report["answer_schema_sha256"] = hashlib.sha256(
+        json.dumps(ModelAnswer.model_json_schema(), sort_keys=True).encode()
     ).hexdigest()
     report["software_versions"] = {
         name: importlib.metadata.version(name)
         for name in ("bio-agent", "httpx", "pydantic", "langchain-openai")
     }
     questions = [q for q in dataset.questions if split == "all" or q.split == split]
+    if not questions:
+        raise ValueError("EVALUATION_SPLIT_EMPTY")
     report["question_ids"] = [q.id for q in questions]
     if not live:
+        report["wiki_snapshot_status"] = "MISSING" if missing_wiki else "LOCKED"
+        if mode != "rag" and missing_wiki:
+            report["quality_status"] = "REAL_COMPARISON_PENDING"
         report["results"] = [
             {"question_id": q.id, "category": q.category, "status": "NOT_RUN", "reason": "DRY_RUN"}
             for q in questions
@@ -277,6 +343,26 @@ def run_evaluation(
             {key: profile[key] for key in ModelSnapshot.model_fields}
         )
         report["model_snapshot"] = snapshot.model_dump(mode="json")
+        report["provider_controls"] = {
+            "input_bound": (
+                "application_message_utf8_bytes"
+                if snapshot.provider == "deepseek"
+                else "message_utf8_bytes_plus_1024_token_upper_bound"
+            ),
+            "output_parameter": (
+                "max_tokens" if snapshot.provider == "deepseek" else "max_completion_tokens"
+            ),
+            "thinking": "disabled" if snapshot.provider == "deepseek" else "not_applicable",
+            "seed_sent": None if snapshot.provider == "deepseek" else 42,
+            "sdk_max_retries": 0,
+            "model_id_rewritten": False,
+            "monetary_upper_bound": None,
+        }
+        config = dataset.generation
+        if (budget.max_input_bytes is not None) != (config.input_bytes_per_question is not None):
+            raise ValueError("LIVE_INPUT_BUDGET_MISMATCH")
+        if (budget.max_input_tokens is not None) != (config.input_tokens_per_question is not None):
+            raise ValueError("LIVE_INPUT_BUDGET_MISMATCH")
         stopped = False
         stop_reason = "BUDGET_STOP"
         for q, row in zip(questions, report["results"], strict=True):
@@ -284,8 +370,18 @@ def run_evaluation(
             config = dataset.generation
             if stopped or (
                 reserved["calls"] + 1 > budget.max_calls
-                or reserved["input_tokens"] + config.input_tokens_per_question
-                > budget.max_input_tokens
+                or (
+                    budget.max_input_tokens is not None
+                    and config.input_tokens_per_question is not None
+                    and reserved["input_tokens"] + config.input_tokens_per_question
+                    > budget.max_input_tokens
+                )
+                or (
+                    budget.max_input_bytes is not None
+                    and config.input_bytes_per_question is not None
+                    and reserved["input_bytes"] + config.input_bytes_per_question
+                    > budget.max_input_bytes
+                )
                 or reserved["output_tokens"] + config.output_tokens_per_question
                 > budget.max_output_tokens
             ):
@@ -293,7 +389,10 @@ def run_evaluation(
                 row["reason"] = stop_reason
                 continue
             reserved["calls"] += 1
-            reserved["input_tokens"] += config.input_tokens_per_question
+            if config.input_tokens_per_question is not None:
+                reserved["input_tokens"] += config.input_tokens_per_question
+            if config.input_bytes_per_question is not None:
+                reserved["input_bytes"] += config.input_bytes_per_question
             reserved["output_tokens"] += config.output_tokens_per_question
             start = time.monotonic()
             ask_id = None
@@ -305,15 +404,18 @@ def run_evaluation(
                     "question": q.question,
                     "knowledge_base_ids": sorted({str(s.base_id) for s in dataset.corpus}),
                     "model_profile_id": str(model_profile_id),
+                    "mode": mode,
                     "evaluation": {
                         "sources": report["corpus"],
                         "model_snapshot": report["model_snapshot"],
                         "max_input_tokens": config.input_tokens_per_question,
+                        "max_input_bytes": config.input_bytes_per_question,
                         "max_output_tokens": config.output_tokens_per_question,
                         "context_max_bytes": config.context_max_bytes,
                         "temperature": config.temperature,
                         "seed": config.seed,
                         "prompt_version": config.prompt_version,
+                        "wiki_snapshots": report["wiki_snapshots"],
                     },
                 }
                 task = AskTask.model_validate(
@@ -339,11 +441,35 @@ def run_evaluation(
                     evidence=[hit.model_dump(mode="json") for hit in task.evidence],
                     usage=task.usage,
                     input_token_upper_bound=task.input_token_upper_bound,
+                    input_bytes=task.input_bytes,
                     context_bytes=task.context_bytes,
                     diagnostic=task.diagnostic.model_dump() if task.diagnostic else None,
                     ask_id=str(ask_id),
+                    requested_mode=task.requested_mode,
+                    actual_mode=task.actual_mode,
+                    fallback_reason=task.fallback_reason,
+                    wiki_snapshot=[s.model_dump(mode="json") for s in task.wiki_snapshot],
+                    audit=task.audit.model_dump(mode="json") if task.audit else None,
                 )
-                if task.error_code and task.error_code.startswith("EVALUATION_"):
+                if task.actual_mode != mode or task.fallback_reason is not None:
+                    row.update(status="FAILED", reason="EVALUATION_MODE_MISMATCH", answer=None)
+                    stopped = True
+                    stop_reason = "PREVIOUS_FAILURE"
+                if task.error_code and (
+                    task.error_code.startswith("EVALUATION_")
+                    or task.error_code
+                    in {
+                        "MODEL_TIMEOUT",
+                        "MODEL_CONNECTION_FAILED",
+                        "MODEL_AUTH_FAILED",
+                        "MODEL_PAYMENT_REQUIRED",
+                        "MODEL_NOT_FOUND",
+                        "MODEL_RATE_LIMITED",
+                        "MODEL_PROTOCOL_UNSUPPORTED",
+                        "MODEL_SERVER_ERROR",
+                        "MODEL_HTTP_ERROR",
+                    }
+                ):
                     stopped = True
                     stop_reason = "PREVIOUS_FAILURE"
             except (httpx.HTTPError, TimeoutError, ValueError) as error:
@@ -408,7 +534,11 @@ def export_blind(dataset: EvaluationDataset, reports: list[dict[str, Any]], outp
                     "answer": row.get("answer"),
                     "status": row["status"],
                     "citations": row.get("citations", []),
-                    "evidence": row.get("evidence", []),
+                    # Retrieval scores and route metadata can identify the arm.
+                    "evidence": [
+                        {field: hit[field] for field in ("reference", "chunk") if field in hit}
+                        for hit in row.get("evidence", [])
+                    ],
                 }
             )
             key.append(
@@ -523,6 +653,10 @@ def paired_summary(
         "dataset_kind",
         "implementation_sha256",
         "software_versions",
+        "wiki_snapshots",
+        "wiki_build",
+        "answer_schema_sha256",
+        "provider_controls",
     ):
         if left[key] != right[key]:
             raise ValueError("PAIRED_PROTOCOL_MISMATCH")
@@ -553,6 +687,9 @@ def paired_summary(
         "tie": sum(v == 0 for v in differences),
         "right_loss": sum(v < 0 for v in differences),
         "mean_difference_scored": sum(differences) / len(differences) if differences else None,
+        "mean_difference_all": (
+            sum(differences) / len(ids) if len(differences) == len(ids) and ids else None
+        ),
         "bootstrap_95_interval_scored": interval,
         "provisional": len(differences) != len(ids),
     }

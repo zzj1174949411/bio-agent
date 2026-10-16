@@ -28,15 +28,24 @@ def test_contract_rejects_duplicate_split_and_stale_evidence():
         EvaluationDataset.model_validate(stale)
 
 
-def test_live_requires_positive_budgets_and_rejects_other_modes():
+def test_live_requires_positive_budgets_and_hybrid_requires_frozen_wiki():
     from bioagent.knowledge.evaluation import LiveBudget, run_evaluation
 
     with pytest.raises(ValidationError):
         LiveBudget(max_calls=0, max_input_tokens=100, max_output_tokens=100)
     with pytest.raises(ValueError, match="LIVE_BUDGET_REQUIRED"):
         run_evaluation(example(), live=True)
-    with pytest.raises(ValueError, match="MODE_NOT_IMPLEMENTED"):
-        run_evaluation(example(), mode="hybrid")
+    with pytest.raises(ValueError, match="EVALUATION_WIKI_SNAPSHOT_REQUIRED"):
+        run_evaluation(example(), mode="hybrid", live=True)
+
+
+def test_missing_wiki_dry_run_keeps_full_denominator_without_api():
+    from bioagent.knowledge.evaluation import run_evaluation
+
+    report = run_evaluation(example(), mode="wiki", split="all")
+    assert report["counts"] == {"NOT_RUN": 2}
+    assert report["wiki_snapshot_status"] == "MISSING"
+    assert report["quality_status"] == "REAL_COMPARISON_PENDING"
 
 
 def test_dry_run_never_touches_api_and_wiki_input_has_no_questions():
@@ -196,3 +205,205 @@ def test_blind_blank_scores_and_pairs_cannot_be_reported_as_zero(tmp_path):
     truncated = {**report, "results": report["results"][:1]}
     with pytest.raises(ValueError, match="QUESTION_SET"):
         export_blind(data, [truncated], tmp_path / "partial")
+
+
+@pytest.mark.parametrize("mode", ["rag", "wiki", "hybrid"])
+def test_three_modes_lock_wiki_and_keep_full_dry_run_denominator(mode):
+    from bioagent.knowledge.evaluation import run_evaluation
+
+    data = example()
+    data["wiki_snapshots"] = [
+        {
+            "base_id": data["corpus"][0]["base_id"],
+            "generation": "00000000-0000-0000-0000-000000000077",
+            "page_ids": [],
+        }
+    ]
+    report = run_evaluation(data, mode=mode, split="all")
+    assert report["counts"] == {"NOT_RUN": 2}
+    assert report["mode"] == mode
+    assert report["wiki_snapshots"] == data["wiki_snapshots"]
+    assert report["wiki_build"] is None
+
+
+def test_pilot_is_ten_development_questions_and_never_formal():
+    from bioagent.knowledge.evaluation import EvaluationDataset
+
+    data = example()
+    data["kind"] = "pilot"
+    data["questions"] = [
+        {
+            **copy.deepcopy(data["questions"][0]),
+            "id": f"pilot_{i}",
+            "question": f"Pilot question {i}",
+            "split": "development",
+        }
+        for i in range(10)
+    ]
+    assert EvaluationDataset.model_validate(data).kind == "pilot"
+    data["questions"][0]["split"] = "heldout"
+    with pytest.raises(ValidationError, match="PILOT"):
+        EvaluationDataset.model_validate(data)
+
+
+def test_deepseek_bound_wire_payload_uses_official_output_parameter():
+    from uuid import uuid4
+
+    import httpx
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from langchain_openai import ChatOpenAI
+
+    from bioagent.knowledge.retrieval_models import EvaluationControls
+    from bioagent.models.evaluation_limits import bind_evaluation, validate_snapshot
+    from bioagent.models.profiles import ModelSnapshot
+
+    snapshot = ModelSnapshot(
+        provider="deepseek",
+        model="deepseek-v4-flash",
+        base_url="https://api.deepseek.com",
+        revision=1,
+        thinking="disabled",
+        structured_method="function_calling",
+    )
+    controls = EvaluationControls(
+        sources=example()["corpus"],
+        model_snapshot=snapshot,
+        max_input_tokens=None,
+        max_input_bytes=32000,
+        max_output_tokens=2000,
+        context_max_bytes=24000,
+    )
+    captured = []
+
+    def transport(request):
+        captured.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": str(uuid4()),
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "{}"},
+                    }
+                ],
+                "model": snapshot.model,
+                "created": 0,
+                "object": "chat.completion",
+            },
+        )
+
+    model = ChatOpenAI(
+        model=snapshot.model,
+        api_key="synthetic-test-key",
+        base_url=snapshot.base_url,
+        max_retries=0,
+        http_client=httpx.Client(transport=httpx.MockTransport(transport)),
+    )
+    validate_snapshot(snapshot, controls)
+    bound, size, upper = bind_evaluation(
+        model, snapshot, controls, [SystemMessage("system"), HumanMessage("question")]
+    )
+    assert size == len(b"systemquestion") and upper is None
+    bound.invoke([SystemMessage("system"), HumanMessage("question")])
+    assert captured[0]["max_tokens"] == 2000
+    assert captured[0]["thinking"] == {"type": "disabled"}
+    assert "max_completion_tokens" not in captured[0]
+    assert "seed" not in captured[0]
+    with pytest.raises(ValueError, match="INPUT_LIMIT"):
+        bind_evaluation(model, snapshot, controls, [HumanMessage("a" * 32001)])
+    with pytest.raises(ValueError, match="LIMITS_UNSUPPORTED"):
+        validate_snapshot(snapshot.model_copy(update={"model": "unknown"}), controls)
+
+
+@pytest.mark.parametrize("mode", ["wiki", "hybrid"])
+def test_live_mode_is_transmitted_and_fallback_rejected(mode):
+    from uuid import uuid4
+
+    import httpx
+
+    from bioagent.knowledge.evaluation import LiveBudget, run_evaluation
+
+    data = example()
+    data["wiki_snapshots"] = [
+        {"base_id": data["corpus"][0]["base_id"], "generation": str(uuid4()), "page_ids": []}
+    ]
+    profile_id = uuid4()
+    snapshot = dict(
+        provider="openai_compatible",
+        model="gpt-4o-2024-08-06",
+        base_url="https://api.openai.com/v1",
+        revision=1,
+        thinking="default",
+        structured_method="function_calling",
+    )
+    calls = []
+
+    def api(request):
+        if request.url.path.endswith("bootstrap"):
+            return httpx.Response(200, json={"csrf_token": "synthetic"})
+        if request.url.path.endswith("model-profiles"):
+            return httpx.Response(200, json={"items": [{"id": str(profile_id), **snapshot}]})
+        body = json.loads(request.content)
+        assert body["mode"] == mode
+        assert body["evaluation"]["wiki_snapshots"] == data["wiki_snapshots"]
+        assert "reference_claims" not in json.dumps(body)
+        calls.append(body)
+        return httpx.Response(
+            202,
+            json=dict(
+                id=str(uuid4()),
+                status="COMPLETED",
+                model_profile_id=str(profile_id),
+                snapshot=snapshot,
+                created_at="fixture",
+                updated_at="fixture",
+                status_url="ignored",
+                events_url="ignored",
+                requested_mode=mode,
+                actual_mode="rag",
+                fallback_reason="WIKI_UNAVAILABLE",
+                answer="Fallback answer",
+            ),
+        )
+
+    with httpx.Client(
+        base_url="http://localhost:8000", transport=httpx.MockTransport(api)
+    ) as client:
+        report = run_evaluation(
+            data,
+            mode=mode,
+            live=True,
+            client=client,
+            model_profile_id=profile_id,
+            split="all",
+            budget=LiveBudget(max_calls=2, max_input_tokens=64000, max_output_tokens=4000),
+        )
+    assert len(calls) == 1
+    assert report["counts"] == {"FAILED": 1, "NOT_RUN": 1}
+    assert report["results"][0]["reason"] == "EVALUATION_MODE_MISMATCH"
+    assert report["results"][0]["answer"] is None
+
+
+def test_blind_discards_retrieval_route_scores_and_pair_locks_generation(tmp_path):
+    from bioagent.knowledge.evaluation import (
+        EvaluationDataset,
+        export_blind,
+        paired_summary,
+        run_evaluation,
+    )
+
+    data = example()
+    report = run_evaluation(data, split="all")
+    report["execution"] = "live"
+    report["results"][0]["evidence"] = [
+        {"reference": {}, "chunk": {}, "score": 99, "keyword_score": 2, "actual_mode": "hybrid"}
+    ]
+    export_blind(EvaluationDataset.model_validate(data), [report], tmp_path)
+    packet = json.loads((tmp_path / "blind-packet.json").read_text(encoding="utf-8"))
+    evidence = next(row["evidence"] for row in packet["items"] if row["evidence"])
+    assert evidence == [{"reference": {}, "chunk": {}}]
+    changed = {**report, "wiki_snapshots": [{"generation": "different"}]}
+    with pytest.raises(ValueError, match="PROTOCOL"):
+        paired_summary(report, changed, {}, {})
