@@ -28,6 +28,7 @@
 - 最终台账49/50次、584607消息输入bytes，最大单次23975 bytes，输出限额始终≤2000。48响应/1旧MODEL_CONNECTION_FAILED；48次已知usage小计173271输入/15655输出/188926总token，旧第2次usage和总费用仍未知，不按零计。无新的传输故障、无在途预留；stopped=false表示本次正常结束，默认非空目录仍拒绝重跑，不追加剩余1次。
 - 三组同题、同语料/模型/Wiki快照、实现与schema hash已只读核验；均live且没有fallback，完整30分母：rag10 COMPLETED，wiki9 COMPLETED/1 FAILED，hybrid10 COMPLETED。Wiki pilot_04模型拒绝从缺失Table2摘录编造数字，返回空citations，违反当前ModelAnswer至少一条引用契约而报MODEL_OUTPUT_INVALID；不重试、不删题、不当正确答案计入。blind-packet/reference-sheet/scores/manager-key已生成，评分仍空，HUMAN_BLIND_REVIEW_PENDING。
 - 实测每题平均耗时rag6.62s、wiki101.94s、hybrid74.89s（含检索/校验，非仅供应商延迟），Wiki/混合本地链路明显慢；本轮不扩大到性能改造。只读审计与简要结果保存在ignored operator-audit.json/operator-summary.md。最终文档和提交检查见本任务fix提交；不push/merge，不改用户8000服务或renv。
+- 用户追问“效果呢”后只读复核30条答案及锁定参考，初评见ignored `data/task44/real-pilot/preliminary-effect-review.md`，没有新增调用，正式scores仍空。混合补全超图基础事实，但QC参数及GLMM耗时反而漏答，尚无稳定优势；表格±三组均未答出，无答案剂量题三组均拒答。实际audit证明固定top6交替合并将RAG第06题第6条QC流程片段、09题第4条13.5小时段落挤出，context分别6350/8175 bytes，未耗尽24000预算。跨文献综合更流畅也不代表引用充分（缺MASLD支持段）。这是参与实现的代理初评，非独立专家盲评；不生成准确率/显著性，不修改实现或启动下一任务。
 
 ## Task 44 Wiki+原文混合检索与评测（2026-10-16，初次记录）
 
