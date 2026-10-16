@@ -6,15 +6,24 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–44 已实现；44故障修复与真实三组30问已运行结束，不启动45。原44提交46a0b59，42/43分别以34c5c6e/a940ccb通过独立工程验收。脚本连接复用问题已修复，保留原失败与未知usage，原预算共49/50次、584607输入bytes；恢复后无新连接失败。RAG10完成、Wiki9完成/1失败、hybrid10完成。盲评材料已导出，HUMAN_BLIND_REVIEW_PENDING，不宣称混合更准或历史故障唯一根因已确定。真实GEO公网验收与Task15发布收尾独立保留。
+**当前阶段：** Task 16–44 已实现；任务42–44独立工程验收与整体复盘结束，停止推进，不启动45。44实现46a0b59、故障修复3a27695、初评记录7e6eb58；父会话新跑35项聚焦回归及真实本地链路通过，复核真实三组三十题与台账。原预算共49/50次、584607输入bytes，RAG10完成、Wiki9完成/1失败、hybrid10完成；混合未显示稳定优势且更慢，继续保留RAG默认。正式专家盲评仍HUMAN_BLIND_REVIEW_PENDING，不能宣称准确率提升或历史MODEL_UNAVAILABLE唯一根因已确定。真实GEO公网验收与Task15发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 任务44故障跟进收尾后停止，不自动启动45或重跑付费试验。用户已明确授权同一台账/原50总预算恢复；不得重置台账、换目录或自动重试。再次未知传输立即停止，完整60题未授权。图片仍仅图注/OCR，`visual_semantics=not_performed`。
+4. 任务44已收尾，自动跟进停止；没有自动领取的下一任务。不启动45或重跑付费试验，不消耗剩余1次额度，不重置台账或换目录绕过限额。正式专家盲评待人工，完整60题未授权。图片仍仅图注/OCR，`visual_semantics=not_performed`。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task 44 父会话独立验收与收尾（2026-10-16）
+
+- 独立审阅46a0b59/3a27695/7e6eb58及混合上下文筛选、快照/source epoch撤销、工作台动作所属、模型调用上限与评测分母。未发现阻止工程交付的新缺陷；质量与性能限制保留，工程通过不等于效果达标。
+- 新跑 `uv run --offline pytest tests/unit/knowledge/test_hybrid.py tests/unit/knowledge/test_evaluation.py tests/unit/knowledge/test_pilot_budget.py tests/integration/api/test_workbench_knowledge.py -q -p no:cacheprovider --basetemp data/task44/parent-check-20261016-b --tb=short`：**35 passed in19.42s**。首次误填不存在test_pilot.py为0 tests，纠正路径后采用上述有效结果。
+- 新跑 `uv run --extra rag --offline python scripts/verify_literature_hybrid.py --output data/task44/parent-local-20261016-b` 退出0：3份自制PDF真实Docling/E5/Qdrant/Wiki存储，纯Wiki无正文search、取消、Wiki单独撤销、原文重建/删除通过；LLM仅Mock，不作语义质量证据。查看既有真实生产UI验收result.json及原文PNG/390px撤销截图，恢复、取消、撤销和SSE回放撤销均true；本次未重跑浏览器，不冒称新UI测试。
+- 父会话通读三组30条答案与锁定参考，另核对06/09实际原文及sent_chunk_ids：混合确实排除了RAG第6条3000 HVGs/Harmony上下文和第4条13.5小时段落，实际6350/8175 bytes均未达24000上限。支持固定top6交替合并挤出相关原文这一局部诊断；不把所有缺答归于它。超图事实有改善，QC/GLMM耗时退步，表格±三组均缺答，跨论文解释不等于引用充分；无稳定整体优势。此为父会话工程代理复核，知道模式和开发过程，不是独立专家盲评，不填写正式scores或准确率。
+- 只读核验三组protocol/implementation/model/generation/corpus/question_ids一致，完整30题且无回退。台账49次保留1次旧未知传输；48笔已知usage合计188926 token，未知项不按零计，总费用未知。父会话未调用供应商，不消耗剩余1次。正式60题/保留集/专家盲评未完成；仅获授权的小样本运行完成。
+- 42–44整体复盘见 `docs/reviews/2026-10-15-tasks42-44.md`，使用见 `docs/knowledge-hybrid.md`。保留默认RAG；后续优化需另有任务，不扩展45。`git show --check`检查三个44提交通过，`uv run --offline pre-commit run --all-files`八项hooks通过，三个文档diff检查通过。提交仅本次三个文档，保留renv既有SHA256及根runs，不push/merge；最终暂存检查与提交号以Git为准。
 
 ## Task 44 故障修复跟进（2026-10-16）
 
