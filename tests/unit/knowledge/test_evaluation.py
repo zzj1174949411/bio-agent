@@ -311,6 +311,11 @@ def test_deepseek_bound_wire_payload_uses_official_output_parameter():
     assert captured[0]["thinking"] == {"type": "disabled"}
     assert "max_completion_tokens" not in captured[0]
     assert "seed" not in captured[0]
+    from bioagent.models.evaluation_limits import bind_output_limit
+
+    bind_output_limit(model, snapshot, 2000, json_mode=True).invoke([HumanMessage("Return JSON")])
+    assert captured[-1]["response_format"] == {"type": "json_object"}
+    assert captured[-1]["max_tokens"] == 2000
     with pytest.raises(ValueError, match="INPUT_LIMIT"):
         bind_evaluation(model, snapshot, controls, [HumanMessage("a" * 32001)])
     with pytest.raises(ValueError, match="LIMITS_UNSUPPORTED"):

@@ -19,6 +19,7 @@ class BuildRequest(Record):
     output_max_bytes: int = Field(default=24000, ge=1000, le=64000, strict=True)
     output_token_limit: int = Field(default=2048, ge=128, le=8192, strict=True)
     max_segments_per_document: int = Field(default=8, ge=1, le=32, strict=True)
+    min_context_chars: int = Field(default=0, ge=0, le=512, strict=True)
     preflight_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
@@ -26,6 +27,7 @@ class Coverage(Record):
     document_id: UUID
     total_chunks: int
     included_chunks: int
+    filtered_short_chunks: int = Field(default=0, ge=0)
     total_text_bytes: int
     included_text_bytes: int
     total_pages: int
@@ -155,6 +157,7 @@ class WikiJob(Record):
     synthesis_total_chunks: int
     source_epochs: dict[str, int]
     calls: int = 0
+    discarded_navigation_links: int = Field(default=0, ge=0)
     usage: dict[str, int] | None = None
     usage_complete: bool = True
     error_code: str | None = None

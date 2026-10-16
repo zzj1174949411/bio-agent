@@ -82,6 +82,16 @@ pair 检查完整题集及同协议、实现/依赖/答案 schema、模型、gen
 
 ## 本次有限真实试跑（2026-10-16）
 
-三篇真实论文48页重新解析/索引和10题人工参考已锁定。全局台账2次：最小DeepSeek探测成功，首个Wiki构建请求MODEL_CONNECTION_FAILED，usage/是否计费未知；总输入消息23454 bytes，stopped=true，未重试。Wiki没有发布，三组各10题NOT_RUN，完整30分母保留，REAL_COMPARISON_PENDING。没有真实准确率或盲评结果。完整60题仍未授权，不可换目录或重置台账重跑。
+故障修复后，用户再次明确授权沿用原50次总预算继续。`scripts/run_literature_pilot.py --live --resume-after-fix` 是人工授权后的恢复入口；沿用同一输出目录，追加恢复事件，保留所有旧调用和未知usage，不清零计数。有在途 `RESERVED_UNKNOWN` 时拒绝恢复。默认仍拒绝非空目录，未知传输失败立即停止，没有自动重试或模型切换。
+
+探测与后端 Wiki/Ask 共用 TestClient 的后端事件循环，避免 SDK 缓存的异步 keep-alive 连接跨已关闭事件循环复用。本地 HTTP/1.1 假服务器与假Key可复现旧错误，新回归连续两次调用成功；旧真实失败未保存底层异常，因此不能追溯断言其唯一原因。
+
+Wiki 的 DeepSeek 请求使用 JSON object 输出模式、简短声明提示词和原2000输出token上限，`finish_reason=length` 明确报 `WIKI_OUTPUT_TRUNCATED`，不发布残缺JSON。模型导航链接仅为候选，服务端丢弃未提供链接并计数；引用仍必须逐条匹配实际输入的chunk ID、hash和精确quote。成功响应的有界文本与finish_reason保存在ignored目录用于诊断，不保存原始供应商错误体或凭据。
+
+本次构建显式设置 `min_context_chars=80`，跳过短于80字符的非表格片段，保留完整表格；不改变原文索引或RAG输入。`filtered_short_chunks` 记录每篇过滤数量，coverage仍以全部原文为分母；这是有限子集构建，不能称全论文覆盖。脚本按剩余全局额度缩减构建段数，始终预留30次问答。
+
+最终恢复运行退出0：Wiki成功构建，三组30问均已运行，RAG10完成、Wiki9完成/1失败、hybrid10完成。Wiki失败题因数据缺失而拒答并返回空引用，不满足当前答案契约，保留为FAILED，不重跑。全局49次、584607输入bytes，最大单次23975；48次已知usage小计188926 token，旧第2次仍未知，总费用未知。恢复后没有新连接失败。盲评材料位于ignored `data/task44/real-pilot/blind`，HUMAN_BLIND_REVIEW_PENDING，无准确率或提升结论。三组平均每题6.62/101.94/74.89秒，包含本地检索和证据校验，不能视为供应商延迟。
+
+初次试跑记录（修复前）：三篇真实论文48页重新解析/索引和10题人工参考已锁定。全局台账2次：最小DeepSeek探测成功，首个Wiki构建请求MODEL_CONNECTION_FAILED，usage/是否计费未知；总输入消息23454 bytes，停止后未自动重试。该次Wiki没有发布，三组各10题NOT_RUN，完整30分母保留。此记录保留为历史，不覆盖后续已授权恢复结果。完整60题仍未授权，不可换目录或重置台账重跑。
 
 尚无Wiki时dry-run可验证计划并返回完整NOT_RUN与wiki_snapshot_status=MISSING；这不会调用模型或正文检索，也不伪造generation。live Wiki/hybrid仍要求真实冻结generation并拒绝缺失/回退。

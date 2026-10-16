@@ -5,10 +5,10 @@ No raw provider errors or credentials are printed. No automatic retries or model
 """
 
 import argparse
-import asyncio
 import hashlib
 import json
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 from uuid import UUID
@@ -55,6 +55,31 @@ class Ledger:
     def save(self):
         write_report(self.data, self.path)
 
+    def resume_after_fix(self):
+        """Only a human-authorized CLI continuation; never reset counters or unknown usage."""
+        with self.lock:
+            if any(c["status"] == "RESERVED_UNKNOWN" for c in self.data["calls"]):
+                raise KnowledgeError("PILOT_UNKNOWN_INFLIGHT")
+            if not self.data["calls"] or not self.data["stopped"]:
+                raise KnowledgeError("PILOT_NOT_STOPPED")
+            self.data.setdefault("resume_events", []).append(
+                {
+                    "at": datetime.now(UTC).isoformat(),
+                    "calls_before": len(self.data["calls"]),
+                    "input_bytes_before": sum(c["input_bytes"] for c in self.data["calls"]),
+                    "previous_stopped": True,
+                    "reason": "explicit continuation after validated repair",
+                }
+            )
+            self.data["stopped"] = False
+            self.save()
+
+    def stop(self, reason):
+        with self.lock:
+            self.data["stopped"] = True
+            self.data["last_stop_reason"] = reason
+            self.save()
+
     def reserve(self, messages, limit):
         content = "\n".join(str(m.content) for m in messages)
         size = sum(len(str(m.content).encode()) for m in messages)
@@ -81,10 +106,10 @@ class Ledger:
             self.save()  # Reserve before invocation; failures and crashes never refund.
             return number
 
-    def finish(self, number, status, usage=None):
+    def finish(self, number, status, usage=None, finish_reason=None):
         with self.lock:
             row = self.data["calls"][number - 1]
-            row.update(status=status, usage=usage)
+            row.update(status=status, usage=usage, finish_reason=finish_reason)
             if status != "RESPONSE_RECEIVED":
                 self.data["stopped"] = True
             self.save()
@@ -105,7 +130,18 @@ class BudgetedModel:
         except Exception as error:
             self.ledger.finish(number, error_code(error))
             raise
-        self.ledger.finish(number, "RESPONSE_RECEIVED", getattr(response, "usage_metadata", None))
+        metadata = getattr(response, "response_metadata", {})
+        reason = metadata.get("finish_reason") if isinstance(metadata, dict) else None
+        reason = reason if reason in {"stop", "length", "tool_calls", "content_filter"} else None
+        self.ledger.finish(
+            number, "RESPONSE_RECEIVED", getattr(response, "usage_metadata", None), reason
+        )
+        content = getattr(response, "content", None)
+        if isinstance(content, str) and len(content.encode()) <= 64000:
+            write_report(
+                {"content": content, "finish_reason": reason},
+                self.ledger.path.parent / "model-responses" / f"call-{number}.json",
+            )
         return response
 
 
@@ -116,6 +152,23 @@ class BudgetedAdapter:
     def prepare(self, identity, fixed):
         model, snapshot = self.adapter.prepare(identity, fixed)
         return BudgetedModel(model, self.ledger), snapshot
+
+
+def run_probe(client, model):
+    """Keep SDK cached async connections on the same loop as backend Wiki/Ask calls."""
+    if client.portal is None:
+        raise KnowledgeError("PILOT_BACKEND_NOT_RUNNING")
+    return client.portal.call(
+        model.ainvoke,
+        [SystemMessage("Return only JSON."), HumanMessage('{"ok":true}')],
+    )
+
+
+def build_limits(ledger, documents):
+    capacity = min(19, 50 - len(ledger.data["calls"]) - 30)
+    if capacity < documents + 1:
+        raise KnowledgeError("PILOT_QUERY_BUDGET_RESERVED")
+    return {"max_calls": capacity, "max_segments_per_document": min(4, (capacity - 1) // documents)}
 
 
 def reference_chunks(chunks, reference):
@@ -150,7 +203,9 @@ def run(args):
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=True)
     ledger = Ledger(root / "global-ledger.json")
-    if ledger.data["calls"]:
+    if args.resume_after_fix and not args.live:
+        raise KnowledgeError("PILOT_LIVE_RESUME_REQUIRED")
+    if ledger.data["calls"] and not args.resume_after_fix:
         raise KnowledgeError("PILOT_ALREADY_STARTED")  # No automatic resume/retry.
     ledger.save()
     sources = json.loads(args.sources.read_text(encoding="utf-8"))
@@ -331,22 +386,23 @@ def run(args):
                         context_max_bytes=24000,
                     ),
                 )
+                if args.resume_after_fix:
+                    ledger.resume_after_fix()
                 model, snapshot = adapter.prepare(profile.id, profile.snapshot())
                 model = bind_output_limit(model, snapshot, 128)
-                asyncio.run(
-                    model.ainvoke([SystemMessage("Return only JSON."), HumanMessage('{"ok":true}')])
-                )
+                run_probe(client, model)
             except Exception as error:
                 stop_reason = error_code(error)
+                ledger.stop(stop_reason)
                 summary.update(status="PROBE_FAILED", error_code=stop_reason)
             if stop_reason is None:
                 wiki = prefix + f"/bases/{base}/wiki"
                 request = {
                     "model_profile_id": str(profile.id),
-                    "max_calls": 19,
                     "input_max_bytes": 24000,
                     "output_token_limit": 2000,
-                    "max_segments_per_document": 4,
+                    "min_context_chars": 80,
+                    **build_limits(ledger, len(corpus)),
                 }
                 pre = client.post(wiki + "/preflight", json=request)
                 pre.raise_for_status()
@@ -365,6 +421,7 @@ def run(args):
                 write_report(job, root / "wiki-build.json")
                 if job["status"] != "COMPLETED":
                     stop_reason = job["error_code"] or "WIKI_BUILD_FAILED"
+                    ledger.stop(stop_reason)
                     summary.update(status="WIKI_BUILD_FAILED", error_code=stop_reason)
                 else:
                     dataset.update(
@@ -414,6 +471,11 @@ def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true")
+    parser.add_argument(
+        "--resume-after-fix",
+        action="store_true",
+        help="Requires new explicit human authorization; preserves original ledger/budget.",
+    )
     parser.add_argument("--sources", type=Path, required=True)
     parser.add_argument("--questions", type=Path, required=True)
     parser.add_argument("--profile-db", type=Path, required=True)

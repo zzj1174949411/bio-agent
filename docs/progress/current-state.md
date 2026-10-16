@@ -6,17 +6,30 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–44 已实现；44为ENGINEERING_COMPLETE，待父会话独立验收后停止，不启动45。42/43分别以34c5c6e/a940ccb通过独立工程验收，42–44整体复盘已写。真实小试跑最小DeepSeek探测成功，首个Wiki请求连接失败，按未知传输停止：全局2次、输入23454 bytes，三组各10题NOT_RUN，REAL_COMPARISON_PENDING。不能宣称混合更准或历史MODEL_UNAVAILABLE已修复。真实GEO公网验收与Task15发布收尾独立保留。
+**当前阶段：** Task 16–44 已实现；44故障修复与真实三组30问已运行结束，不启动45。原44提交46a0b59，42/43分别以34c5c6e/a940ccb通过独立工程验收。脚本连接复用问题已修复，保留原失败与未知usage，原预算共49/50次、584607输入bytes；恢复后无新连接失败。RAG10完成、Wiki9完成/1失败、hybrid10完成。盲评材料已导出，HUMAN_BLIND_REVIEW_PENDING，不宣称混合更准或历史故障唯一根因已确定。真实GEO公网验收与Task15发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 任务44工程收尾后停止，仅父会话独立验收；不自动启动45或重跑付费试验。真实试跑已获用户直接授权，但global-ledger.stopped=true，2次包含一笔未知传输；不得重置台账、换目录或自动重试。完整60题未授权。图片仍仅图注/OCR，`visual_semantics=not_performed`。
+4. 任务44故障跟进收尾后停止，不自动启动45或重跑付费试验。用户已明确授权同一台账/原50总预算恢复；不得重置台账、换目录或自动重试。再次未知传输立即停止，完整60题未授权。图片仍仅图注/OCR，`visual_semantics=not_performed`。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
-## Task 44 Wiki+原文混合检索与评测（2026-10-16）
+## Task 44 故障修复跟进（2026-10-16）
+
+- 基于46a0b59，保持原分支/worktree，仅处理用户“为什么、怎么办、怎么解决”及明确继续授权，不领取45。使用systematic-debugging，所有新守卫先本地红灯后实现；没有新的子代理或产品多Agent功能。
+- 本地HTTP/1.1 keep-alive假服务器复现：asyncio.run首探测成功，随后TestClient后端使用SDK按endpoint/timeout缓存的异步客户端时报Event loop is closed。探测改走现有backend portal，同一循环连续调用回归成功。真实第2次未记录底层异常，不能回填唯一根因。
+- 人工恢复追加事件，保留旧calls/bytes/usage未知；存在RESERVED_UNKNOWN拒绝恢复。所有调用前持久预留，仍50次、单次32000/累计1600000消息bytes、输出2000token、未知传输停止、无自动重试/换模型。用户答“继续，沿用原50次总预算”。
+- 恢复后连接正常，但先遇输出JSON校验、未提供导航链接、短标签混引。第4次输出2000token，截断仅为推断（旧响应缺finish_reason）；现增加DeepSeek JSON object、简短声明提示词和明确length拒绝发布。导航只接受服务端已提供候选，丢弃计数，不影响原文引用约束。第11次ID/hash匹配而两条quote不匹配实际text，严格拒绝未发布。
+- Wiki输入新增可选min_context_chars，默认0兼容；本次80，跳过非表格短标签、完整保留表格，不改RAG原文索引。coverage以全部原文为分母并记录filtered_short_chunks。剩余额度动态缩段并预留30问，成功响应有界内容/finish_reason写ignored，原始异常体和Key不落日志。
+- 本地相关回归114 passed in39.42s；过滤专项先1 failed/14 passed，后38 passed in19.95s。Ruff通过，mypy112 source files通过，8项pre-commit通过。初次广回归误用不存在路径为0 tests/退出1，纠正后取得有效114通过；全工作区diff检查包含用户renv既有空白，最终以明确任务文件的cached检查为准，不修改renv。
+- 真实恢复已退出0，同一data/task44/real-pilot。成功Wiki用7次、54530输入/4017输出token；coverage分别30/508、30/2331、29/1378 chunks，过滤307/2141/1102短块，均truncated。综合输入17/89 chunks，导航丢弃0；有限覆盖不代表全篇结论。
+- 最终台账49/50次、584607消息输入bytes，最大单次23975 bytes，输出限额始终≤2000。48响应/1旧MODEL_CONNECTION_FAILED；48次已知usage小计173271输入/15655输出/188926总token，旧第2次usage和总费用仍未知，不按零计。无新的传输故障、无在途预留；stopped=false表示本次正常结束，默认非空目录仍拒绝重跑，不追加剩余1次。
+- 三组同题、同语料/模型/Wiki快照、实现与schema hash已只读核验；均live且没有fallback，完整30分母：rag10 COMPLETED，wiki9 COMPLETED/1 FAILED，hybrid10 COMPLETED。Wiki pilot_04模型拒绝从缺失Table2摘录编造数字，返回空citations，违反当前ModelAnswer至少一条引用契约而报MODEL_OUTPUT_INVALID；不重试、不删题、不当正确答案计入。blind-packet/reference-sheet/scores/manager-key已生成，评分仍空，HUMAN_BLIND_REVIEW_PENDING。
+- 实测每题平均耗时rag6.62s、wiki101.94s、hybrid74.89s（含检索/校验，非仅供应商延迟），Wiki/混合本地链路明显慢；本轮不扩大到性能改造。只读审计与简要结果保存在ignored operator-audit.json/operator-summary.md。最终文档和提交检查见本任务fix提交；不push/merge，不改用户8000服务或renv。
+
+## Task 44 Wiki+原文混合检索与评测（2026-10-16，初次记录）
 
 - 起点a33685b，指定worktree/agent分支；先writing-plans、再executing-plans执行唯一44。子代理分别负责工作台UI、评测和语料准备，未增加产品多Agent编排。初始红灯缺hybrid模块；不重复42/43、不push/merge、不开始45。
 - CURRENT Wiki用BM25/本地E5独立检索，页面/同库链接补找原文，与原文检索轮流合并去重；纯wiki不调用正文search。上下文独立原文/派生预算，完整chunk和声明选入，按实际原文筛掉无法回源的Wiki陈述，记录retrieved/sent数量、字节及chunk/page IDs。正常无Wiki显式回退原文，实验禁止回退；rag默认，Wiki不算独立研究，引用合法不当语义正确。

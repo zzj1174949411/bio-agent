@@ -38,17 +38,25 @@ def validate_snapshot(snapshot: ModelSnapshot, controls: EvaluationControls) -> 
 
 
 def bind_output_limit(
-    model: Any, snapshot: ModelSnapshot, limit: int, *, temperature: int = 0
+    model: Any,
+    snapshot: ModelSnapshot,
+    limit: int,
+    *,
+    temperature: int = 0,
+    json_mode: bool = False,
 ) -> Any:
     if snapshot.provider == "deepseek":
         # ChatOpenAI renames max_tokens to max_completion_tokens. The OpenAI SDK
         # merges extra_body into the final JSON; this keeps DeepSeek's real field.
         # Omit unsupported options entirely: binding None sends JSON null rather
         # than deleting a field. ModelAdapter constructs fresh default clients.
-        return model.bind(
-            temperature=temperature,
-            extra_body={"thinking": {"type": "disabled"}, "max_tokens": limit},
-        )
+        options: dict[str, Any] = {
+            "temperature": temperature,
+            "extra_body": {"thinking": {"type": "disabled"}, "max_tokens": limit},
+        }
+        if json_mode:
+            options["response_format"] = {"type": "json_object"}
+        return model.bind(**options)
     return model.bind(max_tokens=limit, temperature=temperature, seed=42)
 
 

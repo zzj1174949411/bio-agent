@@ -46,6 +46,16 @@ New papers never automatically override old findings. Cover only the supplied su
 Images provide captions/OCR only; visual_semantics=not_performed. No chart-value inference.
 AI generated, not human reviewed; citation matching is not proof of semantic entailment."""
 
+SYSTEM += """
+Fit the complete JSON inside the output-token limit. Use concise English prose.
+Paper: at most 3 statements. Synthesis: exactly one concept and one topic page,
+at most 2 statements per page. Each claim and conditions at most 160 characters.
+Use ONE citation per statement with an EXACT quote at most 100 characters.
+Select only the key supported findings; do not enumerate every input chunk.
+Never omit essential study limitations to imply certainty; mark unknown when absent.
+Close every JSON object/array. No Markdown fences or text outside JSON."""
+SYSTEM += "\nPaper links MUST be []; synthesis links use ONLY supplied page_keys."
+
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -150,7 +160,12 @@ class WikiService:
             ]
             segments: list[list[dict[str, Any]]] = [[]]
             included = []
-            for chunk in fragments:
+            eligible = [
+                chunk
+                for chunk in fragments
+                if chunk.kind == "table" or len(chunk.text.strip()) >= request.min_context_chars
+            ]
+            for chunk in eligible:
                 item = {
                     "chunk_id": str(chunk.id),
                     "text": chunk.text,
@@ -204,6 +219,7 @@ class WikiService:
                     document_id=source.document_id,
                     total_chunks=len(fragments),
                     included_chunks=len(included),
+                    filtered_short_chunks=len(fragments) - len(eligible),
                     total_text_bytes=sum(size(c) for c in fragments),
                     included_text_bytes=sum(size(c) for c in included),
                     total_pages=parsed["page_count"],
@@ -507,6 +523,9 @@ class WikiService:
             usage=totals,
             usage_complete=known and previous_usage_complete,
         )
+        metadata = getattr(response, "response_metadata", {})
+        if isinstance(metadata, dict) and metadata.get("finish_reason") == "length":
+            raise KnowledgeError("WIKI_OUTPUT_TRUNCATED")
         if (
             not isinstance(response.content, str)
             or len(response.content.encode()) > job.request.output_max_bytes
@@ -630,7 +649,9 @@ class WikiService:
                         self.adapter.prepare, job.request.model_profile_id, job.snapshot
                     )
                 model = (
-                    bind_output_limit(model, job.snapshot, job.request.output_token_limit)
+                    bind_output_limit(
+                        model, job.snapshot, job.request.output_token_limit, json_mode=True
+                    )
                     if job.snapshot.provider == "deepseek"
                     else model.bind(
                         **(
@@ -680,9 +701,18 @@ class WikiService:
                             len(draft.pages) != 1
                             or draft.pages[0].key != key
                             or draft.pages[0].kind != "paper"
-                            or draft.pages[0].links
                         ):
                             raise KnowledgeError("WIKI_GRAPH_INVALID")
+                        if draft.pages[0].links:
+                            current = self._running(job)
+                            self.catalog.save(
+                                current,
+                                discarded_navigation_links=current.discarded_navigation_links
+                                + len(draft.pages[0].links),
+                            )
+                            draft = draft.model_copy(
+                                update={"pages": (draft.pages[0].model_copy(update={"links": ()}),)}
+                            )
                         paper.extend(self._convert(job, draft, evidence, actual))
                     pages.append(
                         paper[0].model_copy(
@@ -699,10 +729,25 @@ class WikiService:
                 if not evidence:
                     raise KnowledgeError("WIKI_INPUT_COVERAGE_EMPTY")
                 draft = await self._call(job, model, self._payload("synthesis", evidence, "", keys))
-                if {p.kind for p in draft.pages} != {"concept", "topic"} or any(
-                    not set(p.links) <= set(keys) for p in draft.pages
-                ):
+                if {p.kind for p in draft.pages} != {"concept", "topic"}:
                     raise KnowledgeError("WIKI_GRAPH_INVALID")
+                discarded = sum(sum(link not in keys for link in p.links) for p in draft.pages)
+                if discarded:
+                    current = self._running(job)
+                    self.catalog.save(
+                        current,
+                        discarded_navigation_links=current.discarded_navigation_links + discarded,
+                    )
+                draft = draft.model_copy(
+                    update={
+                        "pages": tuple(
+                            p.model_copy(
+                                update={"links": tuple(link for link in p.links if link in keys)}
+                            )
+                            for p in draft.pages
+                        )
+                    }
+                )
                 # Aggregate pages depend on the complete paper navigation set, even
                 # when only part fits synthesis context. This is server-derived.
                 pages.extend(

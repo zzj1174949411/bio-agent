@@ -242,6 +242,70 @@ def test_budget_coverage_cancel_restart_and_source_hash(wiki_engine):
     asyncio.run(scenario())
 
 
+def test_truncated_provider_json_is_explicit_and_never_publishes(wiki_engine):
+    service, doc, profile = service_for(wiki_engine)
+
+    class Truncated(MockWiki):
+        async def ainvoke(self, messages):
+            return SimpleNamespace(
+                content='{"pages":[',
+                response_metadata={"finish_reason": "length"},
+                usage_metadata={"input_tokens": 10, "output_tokens": 2000, "total_tokens": 2010},
+            )
+
+    async def scenario():
+        job = await build(service, doc["base_id"], profile, Truncated())
+        assert job.error_code == "WIKI_OUTPUT_TRUNCATED"
+        assert job.calls == 1 and job.usage["output_tokens"] == 2000
+        assert not service.pages(doc["base_id"]).items
+
+    asyncio.run(scenario())
+
+
+def test_paper_navigation_candidates_are_filtered_without_trusting_model_links(wiki_engine):
+    service, doc, profile = service_for(wiki_engine)
+
+    class NavigationCandidates(MockWiki):
+        async def ainvoke(self, messages):
+            response = await super().ainvoke(messages)
+            data = json.loads(messages[-1].content)
+            draft = json.loads(response.content)
+            if data["stage"] == "paper":
+                draft["pages"][0]["links"] = ["concept:unpublished", "paper:foreign"]
+            else:
+                for page in draft["pages"]:
+                    page["links"].append("topic:unpublished")
+            response.content = json.dumps(draft)
+            return response
+
+    async def scenario():
+        job = await build(service, doc["base_id"], profile, NavigationCandidates())
+        assert job.status == "COMPLETED"
+        assert job.discarded_navigation_links == 4
+        assert not next(p for p in service.pages(doc["base_id"]).items if p.kind == "paper").links
+        assert not any(
+            "unpublished" in link or "foreign" in link
+            for p in service.pages(doc["base_id"]).items
+            for link in p.links
+        )
+
+    asyncio.run(scenario())
+
+
+def test_wiki_can_filter_tiny_labels_with_explicit_coverage_and_keep_tables(wiki_engine):
+    service, doc, profile = service_for(wiki_engine)
+    request = BuildRequest(model_profile_id=profile, min_context_chars=80)
+    _, batches, coverage, _ = service._inputs(doc["base_id"], request)
+    selected = [item for segments in batches.values() for segment in segments for item in segment]
+    assert selected and all(
+        len(item["text"].strip()) >= 80
+        or item["reference"]["element_id"].startswith("#/table")
+        for item in selected
+    )
+    assert coverage[0].filtered_short_chunks == 2
+    assert coverage[0].included_chunks < coverage[0].total_chunks
+
+
 def test_long_input_incremental_and_published_coverage(wiki_engine):
     service, doc, profile = service_for(wiki_engine)
     base = doc["base_id"]

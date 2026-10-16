@@ -37,4 +37,13 @@
 
 ## 停止条件
 
+### 任务44故障修复跟进（2026-10-16）
+
+用户询问如何解决真实连接失败，授权故障调查与修复，不领取45。旧台账2次/stopped保留，不自动重发。调查本地SDK缓存和脚本探测/后端调用的事件循环差异；用本机HTTP/1.1假服务器、假Key复现“首探测成功、跨循环后续APIConnectionError→RuntimeError/Event loop is closed”。先加入连续两次调用的回归红灯，再将探测移入TestClient现有后端portal。验证4项预算/参考/keep-alive回归、静态和hooks，记录结论及历史底层异常缺失的限制，任务44编号fix提交。真实复验必须另有明确继续授权，沿用原50总预算与台账，不能清零旧失败或换目录绕过停止。
+
+- [x] 追加人工恢复台账与未知在途拒绝回归；旧失败和usage未知原样保留，用户已明确答“继续，沿用原50次总预算”。
+- [x] 输出截断、模型导航候选和孤立短标签过滤先红后绿；保持输出2000与逐条精确原文引用检查。DeepSeek JSON模式使用实际SDK HTTP Mock验证。
+- [x] 相关回归 `uv run --offline pytest tests/unit/knowledge tests/integration/api/test_wiki.py tests/integration/api/test_knowledge_retrieval.py tests/integration/api/test_workbench_knowledge.py tests/unit/workbench/test_turn_service.py -q -p no:cacheprovider --basetemp data/task44/repair-regression --tb=short`：114 passed in39.42s。首次广回归误写不存在test_evaluation.py，0 tests/退出1，纠正路径后得到有效结果。Ruff通过，mypy112 source files通过。
+- [x] 同台账受控恢复退出0：49/50调用、584607消息bytes；Wiki成功，rag10完成/wiki9完成1失败/hybrid10完成，30问全分母，盲评材料已导出但未评分。保留旧未知usage，恢复后没有新连接失败，不追加剩余1次，不启动45。最终文档、8 hooks及暂存检查后编号fix提交。
+
 用户已答“你觉得ok就行，模型有什么用什么，你直接决定”，授权自行选择现有配置与3–5篇真实论文、10题三组试跑。全部探测、Wiki构建、问答、失败与未知请求共最多50次，单次输出最多2000 token；应用消息内容每次最多32000 UTF-8 bytes、累计1600000 bytes，不将字节上限说成供应商token/费用保证。预留30次问答，构建和探测最多20次。全局台账先持久预留，不自动重试；未知传输失败停止后续调用。后端正常解析系统凭据，代理不打印或转交Key。完整60题未授权。真实质量仍需独立盲评，不把合法引用或Mock当语义准确率；不要求hybrid胜出。任何范围扩展到45、视觉理解、图数据库或统计执行均停止。保留用户renv原哈希和根runs，不push/merge。
