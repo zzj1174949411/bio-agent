@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from bioagent.knowledge.chunks import source_map
 from bioagent.knowledge.retrieval import RetrievalEngine, _bm25
 from bioagent.knowledge.retrieval_models import (
     ContextAudit,
@@ -23,7 +24,7 @@ from bioagent.knowledge.wiki_models import Statement, WikiPage
 
 
 def evidence(hit: SearchHit) -> dict[str, Any]:
-    return {
+    item = {
         "chunk_id": str(hit.chunk.id),
         "text": hit.chunk.text,
         "context": hit.chunk.context,
@@ -32,6 +33,11 @@ def evidence(hit: SearchHit) -> dict[str, Any]:
         "kind": hit.chunk.kind,
         "visual_semantics": "not_performed",
     }
+    if hit.chunk.sources:
+        item["sources"] = source_map(hit.chunk)
+        item["navigation_anchor_only"] = True
+        item["token_overflow"] = hit.chunk.token_overflow
+    return item
 
 
 def context_payload(
@@ -211,7 +217,14 @@ class HybridRetriever:
         linked = self._linked(ranked, candidates, top_k) if ranked else ()
         navigation: tuple[WikiNavigation, ...] = ()
         # Navigation cannot consume the budget reserved for complete original chunks.
-        wiki_limit = context_max_bytes // 4
+        reserved: tuple[SearchHit, ...] = ()
+        for hit in original.items:
+            if _bytes(context_payload((*reserved, hit), ())) <= context_max_bytes:
+                reserved = (*reserved, hit)
+        wiki_limit = min(
+            context_max_bytes // 4,
+            max(0, context_max_bytes - _bytes(context_payload(reserved, ())) - 32),
+        )
         for page in ranked:
             chosen: list[Statement] = []
             item = None
@@ -238,21 +251,15 @@ class HybridRetriever:
             if strict or mode == "wiki":
                 raise KnowledgeError("WIKI_CONTEXT_LIMIT")
             actual, fallback, linked = "rag", "WIKI_CONTEXT_LIMIT", ()
-        # Round robin gives Wiki-linked original chunks a chance to enter the real context.
+        # Keep the original ranking, then supplement with distinct Wiki sources.
+        # top_k limits retrieval candidates, not the union's final evidence count.
         ordered: dict[UUID, SearchHit] = {}
-        for offset in range(max(len(original.items), len(linked))):
-            for items in (original.items, linked):
-                if offset < len(items):
-                    ordered.setdefault(items[offset].chunk.id, items[offset])
+        for hit in (*original.items, *linked):
+            ordered.setdefault(hit.chunk.id, hit)
         kept: tuple[SearchHit, ...] = ()
-        original_limit = context_max_bytes * 3 // 4 if navigation else context_max_bytes
         for hit in ordered.values():
             selected_hits = (*kept, hit)
-            if (
-                len(selected_hits) <= top_k
-                and _bytes([evidence(h) for h in selected_hits]) <= original_limit
-                and _bytes(context_payload(selected_hits, navigation)) <= context_max_bytes
-            ):
+            if _bytes(context_payload(selected_hits, navigation)) <= context_max_bytes:
                 kept = selected_hits
         if strict and ordered and not kept:
             raise KnowledgeError("EVALUATION_CONTEXT_LIMIT")
@@ -303,6 +310,14 @@ class HybridRetriever:
             context_bytes=_bytes(context_payload(kept, navigation)),
             sent_chunk_ids=tuple(h.chunk.id for h in kept),
             sent_page_ids=tuple(n.page_id for n in navigation),
+            original_search_sent=sum(
+                h.chunk.id in {o.chunk.id for o in original.items} for h in kept
+            ),
+            linked_only_sent=sum(
+                h.chunk.id not in {o.chunk.id for o in original.items} for h in kept
+            ),
+            duplicate_candidates=len(original.items) + len(linked) - len(ordered),
+            selection_version="original-first-budget-v2",
         )
         self.check(frozen, navigation)
         response = original.model_copy(

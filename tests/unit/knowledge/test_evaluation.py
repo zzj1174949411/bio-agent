@@ -1,9 +1,52 @@
 import copy
+import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+
+
+def test_local_interval_scoring_cannot_count_unsent_neighbor_or_fuzzy_letters():
+    path = Path("scripts/compare_literature_retrieval.py")
+    spec = importlib.util.spec_from_file_location("local_comparison", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    text = "x" * 110 + "13.5 h per cell type"
+    element = {"id": "neighbor", "text": text, "locations": [{"page": 2}]}
+    sources = [{"source_document_id": "original", "sha256": "locked"}]
+    docs = [{"id": "doc", "source_sha256": "locked"}]
+    note = {
+        "references": [
+            {
+                "source_document_id": "original",
+                "element_id": "neighbor",
+                "page": 2,
+                "quote": "13.5 h per cell type",
+            }
+        ]
+    }
+    chunk = SimpleNamespace(
+        sources=(),
+        element_id="anchor",
+        context_element_ids=("neighbor",),
+        text="unrelated",
+        context=text,
+    )
+    hit = SimpleNamespace(chunk=chunk, reference=SimpleNamespace(document_id="doc"))
+    result = SimpleNamespace(page=SimpleNamespace(items=(hit,)))
+    details = module.coverage(note, result, docs, {"doc": {"elements": [element]}}, sources)
+    assert details[0]["mapped"] and not details[0]["covered"]
+    original = {
+        "text": "a measured fact.",
+        "captions": [],
+        "ocr_text": "",
+        "footnotes": [],
+        "kind": "text",
+    }
+    altered = SimpleNamespace(text="a measured inserted fact.", part=0)
+    assert module.legacy_intervals(altered, original) == []
 
 
 def example():

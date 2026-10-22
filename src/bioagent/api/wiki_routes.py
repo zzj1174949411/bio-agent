@@ -88,10 +88,16 @@ def _citation(base: UUID, page_id: UUID, chunk: UUID, deps: DependencyContainer)
 def evidence(base_id: UUID, page_id: UUID, chunk_id: UUID, deps: Deps) -> dict[str, Any]:
     ref = _citation(base_id, page_id, chunk_id, deps).reference
     parsed = deps.knowledge_service.store.parsed(str(ref.document_id), str(ref.parse_revision))
+    chunk = deps.retrieval_engine.validate(ref)
     return {
         "element": next(e for e in parsed["elements"] if e["id"] == ref.element_id),
         "warnings": parsed["warnings"],
         "page": ref.page,
+        "navigation_anchor_only": bool(chunk.sources),
+        "source_spans": [s.model_dump(mode="json") for s in chunk.sources],
+        "elements": [
+            e for e in parsed["elements"] if e["id"] in {s.element_id for s in chunk.sources}
+        ],
     }
 
 

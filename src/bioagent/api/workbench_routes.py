@@ -174,7 +174,18 @@ def evidence_preview(
     ref = hit.reference
     parsed = deps.knowledge_service.store.parsed(str(ref.document_id), str(ref.parse_revision))
     element = next(item for item in parsed["elements"] if item["id"] == ref.element_id)
-    return {"element": element, "warnings": parsed["warnings"], "page": ref.page}
+    return {
+        "element": element,
+        "warnings": parsed["warnings"],
+        "page": ref.page,
+        "navigation_anchor_only": bool(hit.chunk.sources),
+        "source_spans": [s.model_dump(mode="json") for s in hit.chunk.sources],
+        "elements": [
+            item
+            for item in parsed["elements"]
+            if item["id"] in {s.element_id for s in hit.chunk.sources}
+        ],
+    }
 
 
 @router.get("/conversations/{conversation_id}/turns/{turn_id}/evidence/{chunk_id}/{resource}")

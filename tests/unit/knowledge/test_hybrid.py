@@ -14,6 +14,42 @@ prepared = fixtures.prepared
 engine = fixtures.wiki_engine
 
 
+def test_hybrid_keeps_all_six_originals_before_adding_distinct_wiki_sources(engine, monkeypatch):
+    from uuid import uuid4
+
+    wiki, doc, profile = fixtures.service_for(engine)
+
+    async def scenario():
+        await fixtures.build(wiki, doc["base_id"], profile, fixtures.MockWiki())
+        router = HybridRetriever(wiki.engine, wiki)
+        scope = [doc["base_id"]]
+        response = wiki.engine.search("Methods", scope)
+        template = response.items[0]
+        originals = tuple(
+            template.model_copy(
+                update={
+                    "chunk": template.chunk.model_copy(
+                        update={"id": uuid4(), "text": f"Original ranked paragraph {i}."}
+                    )
+                }
+            )
+            for i in range(6)
+        )
+        monkeypatch.setattr(
+            wiki.engine, "search", lambda *a, **k: response.model_copy(update={"items": originals})
+        )
+        result = router.retrieve(
+            "Methods", scope, "hybrid", wiki.engine.snapshot(scope), router.snapshot(scope), 24000
+        )
+        sent = {h.chunk.id for h in result.page.items}
+        assert {h.chunk.id for h in originals} <= sent
+        assert result.navigation and len(sent) > 6
+        assert result.audit.context_bytes <= 24000
+        assert result.audit.wiki_bytes <= 6000
+
+    asyncio.run(scenario())
+
+
 def test_hybrid_routes_budget_and_wiki_ablation_never_searches(engine, monkeypatch):
     wiki, doc, profile = fixtures.service_for(engine)
 
@@ -146,6 +182,8 @@ def test_navigation_omits_statements_whose_original_was_not_sent(engine, monkeyp
             wiki.engine, "search", lambda *a, **k: response.model_copy(update={"items": (first,)})
         )
         router = HybridRetriever(wiki.engine, wiki)
+        # This guard concerns missing actual originals, independent of candidate top_k.
+        monkeypatch.setattr(router, "_linked", lambda *a, **k: ())
         result = router.retrieve(
             "Methods",
             scope,

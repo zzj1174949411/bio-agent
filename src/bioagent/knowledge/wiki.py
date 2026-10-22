@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from bioagent.knowledge.chunks import source_map
 from bioagent.knowledge.retrieval import RetrievalEngine
 from bioagent.knowledge.retrieval_models import Chunk, EvaluationSource, LocalEvidence
 from bioagent.knowledge.store import KnowledgeError, _now
@@ -185,6 +186,8 @@ class WikiService:
                         content_sha256=chunk.content_sha256,
                     ).model_dump(mode="json"),
                 }
+                if chunk.sources:
+                    item.update(sources=source_map(chunk), navigation_anchor_only=True)
                 if (
                     len(
                         _json(
@@ -814,6 +817,7 @@ class WikiService:
                 lines += ["Candidate disagreement; check original studies."]
             for citation in statement.citations:
                 ref = citation.reference
+                chunk = self._validate_citation(citation)
                 lines += [
                     "",
                     f"> {escape(citation.quote)}",
@@ -821,4 +825,14 @@ class WikiService:
                     f"element {escape(ref.element_id)}; chunk {ref.chunk_id}; "
                     f"SHA256 {ref.content_sha256}",
                 ]
+                if chunk.sources:
+                    lines += ["Element/page above are navigation anchors. Exact excerpt sources:"]
+                    for source in chunk.sources:
+                        lines += [
+                            f"element {escape(source.element_id)}; "
+                            f"pages {','.join(str(loc.page) for loc in source.locations)}; "
+                            f"{source.field}[{source.field_index}] "
+                            f"chars {source.start}:{source.end}; "
+                            f"element SHA256 {source.source_sha256}"
+                        ]
         return "\n".join(lines).encode()

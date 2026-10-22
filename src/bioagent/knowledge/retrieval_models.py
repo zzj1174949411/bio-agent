@@ -37,6 +37,25 @@ class ContextAudit(Record):
     context_bytes: int = 0
     sent_chunk_ids: tuple[UUID, ...] = ()
     sent_page_ids: tuple[UUID, ...] = ()
+    original_search_sent: int = 0
+    linked_only_sent: int = 0
+    duplicate_candidates: int = 0
+    selection_version: str = "round-robin-topk-v1"
+
+
+class SourceSpan(Record):
+    """An exact slice of one parsed element field, not a claim about entailment."""
+
+    element_id: str
+    field: Literal["text", "ocr_text", "captions", "footnotes", "table_cells"]
+    field_index: int = Field(default=0, ge=0)
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    text: str = Field(min_length=1)
+    chunk_start: int = Field(ge=0)
+    chunk_end: int = Field(gt=0)
+    locations: tuple[Location, ...] = Field(min_length=1)
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class Chunk(Record):
@@ -53,6 +72,12 @@ class Chunk(Record):
     part: int
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     visual_semantics: Literal["not_performed"] = "not_performed"
+    # element_id/locations[0] remain a compatible navigation anchor only.
+    # Merged excerpts are attributed to ALL exact source slices below.
+    sources: tuple[SourceSpan, ...] = ()
+    chunking_algorithm: str = "element-char1200-v1"
+    token_count: int | None = None
+    token_overflow: bool = False
 
 
 class LocalEvidence(Record):
@@ -98,6 +123,7 @@ class RetrievalInfo(Record):
     index_revisions: tuple[UUID, ...]
     scope: tuple[UUID, ...]
     semantic_truth_verified: Literal[False] = False
+    chunking_algorithms: tuple[str, ...] = ()
 
 
 class SearchResponse(Record):
@@ -133,6 +159,7 @@ class IndexJob(Record):
     error_code: str | None = None
     created_at: str
     updated_at: str
+    chunking_algorithm: str = "element-char1200-v1"
 
 
 class IndexState(Record):
