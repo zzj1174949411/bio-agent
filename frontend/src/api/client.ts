@@ -52,7 +52,21 @@ export class ApiClient {
     return this.request(`/runs/${runId}/plan`);
   }
   run(runId: string): Promise<Record<string, unknown>> { return this.request(`/runs/${runId}`); }
-  artifacts(runId: string): Promise<{ run_id: string; artifacts: Array<{ artifact_id: string; sha256: string }> }> { return this.request(`/runs/${runId}/artifacts`); }
+  artifacts(runId: string): Promise<{ run_id: string; artifacts: Array<{ artifact_id: string; sha256: string; name?: string; media_type?: string }> }> { return this.request(`/runs/${runId}/artifacts`); }
+  async readArtifact(url: string, signal: AbortSignal): Promise<{ blob: Blob; type: string }> {
+    if (!/^\/api\/v1\/runs\/[\w-]+\/artifacts\/[^/?#]+$/.test(url)) throw new Error("非受控文件地址");
+    const response = await fetch(url, { signal });
+    if (!response.ok || !response.body) throw new Error("文件不可用或完整性核验失败");
+    const limit = 8 * 1024 * 1024;
+    if (Number(response.headers.get("content-length")) > limit) { await response.body.cancel(); throw new Error("文件超过 8 MiB 预览上限，请下载核查"); }
+    const reader = response.body.getReader(); const parts: Uint8Array<ArrayBuffer>[] = []; let size = 0;
+    try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength;
+      if (size > limit) throw new Error("文件超过 8 MiB 预览上限，请下载核查");
+      parts.push(new Uint8Array(part.value));
+    } } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+    const type = response.headers.get("content-type")?.split(";")[0] ?? "application/octet-stream";
+    return { blob: new Blob(parts, { type }), type };
+  }
   artifactUrl(runId: string, artifactId: string): string { return `${this.base}/runs/${runId}/artifacts/${encodeURIComponent(artifactId)}`; }
   datasetValidation(datasetId: string): Promise<Record<string, unknown>> { return this.request(`/datasets/${encodeURIComponent(datasetId)}/validation`); }
   async uploadDataset(counts: File, metadata: File): Promise<{ dataset_id: string }> {
