@@ -1,20 +1,32 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-10-16
+**最后更新：** 2026-10-22
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 16–44 已实现；任务42–44独立工程验收与整体复盘结束，停止推进，不启动45。44实现46a0b59、故障修复3a27695、初评记录7e6eb58；父会话新跑35项聚焦回归及真实本地链路通过，复核真实三组三十题与台账。原预算共49/50次、584607输入bytes，RAG10完成、Wiki9完成/1失败、hybrid10完成；混合未显示稳定优势且更慢，继续保留RAG默认。正式专家盲评仍HUMAN_BLIND_REVIEW_PENDING，不能宣称准确率提升或历史MODEL_UNAVAILABLE唯一根因已确定。真实GEO公网验收与Task15发布收尾独立保留。
+**当前阶段：** 已提交基线为Task16–44；Task45文献分块改动存在于工作区、尚未提交。Task46表达矩阵工作台设计与原型已通过本地交互检查，等待用户审阅；正式功能实施需以本次审阅反馈为准。暂不做FASTQ比对/定量，保留已有GEO矩阵入口，新增方向为单矩阵上传与自动metadata、任务/结果工作区。
+
+**任务44历史验收：** 44实现46a0b59、故障修复3a27695、初评记录7e6eb58；父会话新跑35项聚焦回归及真实本地链路通过，复核真实三组三十题与台账。原预算共49/50次、584607输入bytes，RAG10完成、Wiki9完成/1失败、hybrid10完成；混合未显示稳定优势且更慢，继续保留RAG默认。正式专家盲评仍HUMAN_BLIND_REVIEW_PENDING，不能宣称准确率提升或历史MODEL_UNAVAILABLE唯一根因已确定。真实GEO公网验收与Task15发布收尾独立保留。
 
 ## 恢复工作时先做什么
+
+**2026-10-22 新授权优先：** 用户明确要求修改，并进一步说明从表达矩阵开始、支持检索下载研究提供的矩阵、暂不做FASTQ、设计后先看界面原型。Task46已调整为表达矩阵工作台设计与交互原型；规格/计划为`2026-10-22-expression-workbench-design.md` / `2026-10-22-expression-prototype.md`。本次只实施46，不改生产API/统计/React。试作FASTQ代码/测试和旧规格/计划均已撤回；其ignored合成验收数据不代表现有产品功能。保留全部Task45及renv改动，不读取Key、不重跑旧付费试验、不操作根目录runs。
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 任务44已收尾，自动跟进停止；没有自动领取的下一任务。不启动45或重跑付费试验，不消耗剩余1次额度，不重置台账或换目录绕过限额。正式专家盲评待人工，完整60题未授权。图片仍仅图注/OCR，`visual_semantics=not_performed`。
+4. 当前领取Task46设计与原型，先完成本次原型审阅；不覆盖Task45文件，不自动领取正式界面/分析实现任务。不重跑付费试验、不消耗剩余1次额度，不重置台账或换目录绕过限额。正式专家盲评待人工，完整60题未授权。图片仍仅图注/OCR，`visual_semantics=not_performed`。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task46 表达矩阵工作台设计与原型（2026-10-22）
+
+- 用户最初要求全流程，随后明确从表达矩阵开始、不做FASTQ比对/定量，并要求先设计和看原型。试作的FASTQ模块/测试/旧文档已撤回；现有生产API、R、React没有本聊天新增实现。Task45工作区文件、renv和根runs保留。
+- 设计见`docs/superpowers/specs/2026-10-22-expression-workbench-design.md`，唯一任务计划见`docs/superpowers/plans/2026-10-22-expression-prototype.md`。两种布局“分析工作台”和“对话工作台”共用上传矩阵/查找公开矩阵、样本确认、方案批准、模拟运行和结果工作区。Raw counts与TPM/log分支明确区分；后者只演示探索分析，不进入DESeq2。
+- 原型位于本聊天持久目录`C:/Users/zake/.codex/visualizations/2026/10/21/01a15dea-96b3-7780-a47c-9147872280c7/expression-workbench.html`。本地render退出0，Chromium检查脚本`verify-expression-workbench.mjs`最终退出0：14项交互检查通过、pageErrors=[]。390px浏览器内容视口358px、scrollWidth358px；已查看桌面、来源选择、对话布局与窄屏截图。所有研究、矩阵、图表和问答都是合成演示，无下载、Key或真实计算。
+- 中间原型缺陷和修复见计划记录；曾忘记render的`--force`导致退出2，纠正后重建成功。未运行无关生产统计/模型测试。下一步先收集用户对原型布局和操作的反馈，再写矩阵入口/自动metadata的正式实施计划；不自动启动FASTQ或新增统计方法。文档hooks、cached检查和提交结果以本任务Git收尾为准。
+- 收尾仅暂存设计、原型计划和本进度三个文件。`pre-commit run --all-files`八项hooks全部通过；默认缓存SQLite只读失败属于环境问题，已使用授权本地执行取得真实通过结果。`git diff --cached --check`退出0，提交号以Git为准；保留Task45与renv未提交状态，不push/merge。
 
 ## Task 44 父会话独立验收与收尾（2026-10-16）
 
