@@ -45,6 +45,40 @@ def test_terminal_states_cannot_be_revived() -> None:
     assert not can_transition("UNKNOWN", "FAILED")
 
 
+def test_stream_read_timeout_persists_failed_source(tmp_path):
+    import httpx
+
+    from bioagent.geo.client import GeoClient
+    from bioagent.geo.transport import GeoTransport
+
+    class Body(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b"^SERIES = GSE123\n"
+            raise TimeoutError("synthetic read timeout")
+
+    transport = GeoTransport(
+        resolver=lambda _: ["8.8.8.8"],
+        connector=lambda method, url, addresses, headers, timeout: httpx.Response(
+            200, stream=Body(), request=httpx.Request(method, url)
+        ),
+        rate_limiter=None,
+    )
+    service = GeoImportService(
+        GeoRepository(tmp_path / "sources"), GeoClient(transport), object(), object()
+    )
+    try:
+        source = service.create_source("GSE123")
+        for _ in range(100):
+            source = service.get_source(source["id"])
+            if source["status"] != "DISCOVERING":
+                break
+            sleep(0.01)
+        assert source["status"] == "FAILED", source
+        assert source["error_code"] == "DOWNLOAD_TIMEOUT"
+    finally:
+        service.close()
+
+
 def test_compressed_supplement_retains_inner_suffix_for_mapping(tmp_path):
     import gzip
 

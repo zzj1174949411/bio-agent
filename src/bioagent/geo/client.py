@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 from collections.abc import Iterable
@@ -21,7 +22,7 @@ from bioagent.geo.models import (
     GeoSample,
     GeoSource,
 )
-from bioagent.geo.transport import GeoTransport
+from bioagent.geo.transport import GeoTransport, GeoTransportError
 
 _ACCESSION = re.compile(r"GSE[1-9][0-9]*")
 _MAX_METADATA_BYTES = 10 * 1024 * 1024
@@ -133,10 +134,15 @@ def _read_metadata(response: httpx.Response) -> bytes:
         except ValueError as error:
             raise GeoDiscoveryError("GEO_METADATA_TOO_LARGE") from error
     body = bytearray()
-    for block in response.iter_bytes():
-        if len(body) + len(block) > _MAX_METADATA_BYTES:
-            raise GeoDiscoveryError("GEO_METADATA_TOO_LARGE")
-        body.extend(block)
+    try:
+        for block in response.iter_bytes():
+            if len(body) + len(block) > _MAX_METADATA_BYTES:
+                raise GeoDiscoveryError("GEO_METADATA_TOO_LARGE")
+            body.extend(block)
+    except (httpx.TimeoutException, TimeoutError) as error:
+        raise GeoTransportError("DOWNLOAD_TIMEOUT") from error
+    except (httpx.HTTPError, OSError, http.client.HTTPException) as error:
+        raise GeoTransportError("DOWNLOAD_NETWORK_ERROR") from error
     return bytes(body)
 
 

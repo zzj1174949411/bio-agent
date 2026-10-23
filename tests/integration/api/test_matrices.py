@@ -1,4 +1,6 @@
 import sys
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -8,7 +10,30 @@ from bioagent.services.datasets import DatasetImportError
 from bioagent.services.matrices import MatrixConfirmation, MatrixService
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "e2e"))
-from test_matrix_workflow import Planner, confirmation, make_app, setup  # noqa: E402
+from test_matrix_workflow import Planner, confirmation, setup  # noqa: E402
+from test_matrix_workflow import make_app as make_workflow_app  # noqa: E402
+
+
+def make_app(tmp_path):
+    """Keep API behavior tests independent of spawn startup speed on Windows.
+
+    Production and shared e2e defaults stay unchanged. The dedicated parse
+    deadline test below constructs its own 0.001-second limits.
+    """
+    app = make_workflow_app(tmp_path)
+    original_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with original_lifespan(application) as state:
+            deps = application.state.dependencies
+            deps.parse_timeout_seconds = 30.0
+            importer = deps.dataset_import_service
+            importer.upload_limits = replace(importer.upload_limits, parse_timeout_seconds=30.0)
+            yield state
+
+    app.router.lifespan_context = lifespan
+    return app
 
 
 def test_matrix_preview_confirmation_and_restart(tmp_path):
@@ -207,3 +232,204 @@ def test_parse_worker_has_real_timeout(tmp_path):
     )
     with pytest.raises(DatasetImportError, match="MATRIX_PARSE_TIMEOUT"):
         service.upload("chat", b"gene,A\ng1,1\n", ".csv")
+
+
+def test_upload_parsing_keeps_health_and_cancel_responsive(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from uuid import UUID, uuid4
+
+    from bioagent.workbench.models import TurnStatus
+
+    entered, release = Event(), Event()
+
+    def slow_rows(*args, **kwargs):
+        entered.set()
+        assert release.wait(10)
+        return [["gene", "A", "B", "C", "D"], ["g1", "1", "2", "3", "4"]]
+
+    monkeypatch.setattr(MatrixService, "rows", slow_rows)
+    app = make_app(tmp_path)
+    with TestClient(app, base_url="http://localhost") as client, ThreadPoolExecutor(3) as pool:
+        prefix = setup(client)
+        chat = UUID(prefix.split("/")[-2])
+        turn = app.state.dependencies.workbench.begin_turn(chat, uuid4(), "slow upload", None)
+        app.state.dependencies.workbench.update_turn(turn.id, TurnStatus.RUNNING)
+        uploading = pool.submit(client.post, prefix, files={"file": ("m.csv", b"ignored")})
+        try:
+            assert entered.wait(5)
+            health = pool.submit(client.get, "/health")
+            cancel = pool.submit(client.post, f"/api/v1/workbench/turns/{turn.id}/cancel")
+            assert health.result(timeout=1).status_code == 200
+            assert cancel.result(timeout=1).json()["status"] == "CANCELLED"
+            assert not uploading.done()
+        finally:
+            release.set()
+        assert uploading.result(timeout=5).status_code == 201
+
+
+def test_cancel_during_matrix_planning_discards_late_approval(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from uuid import UUID
+
+    entered, release = Event(), Event()
+    original = Planner.plan
+
+    def delayed(self, **kwargs):
+        entered.set()
+        assert release.wait(15)
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(Planner, "plan", delayed)
+    app = make_app(tmp_path)
+    with TestClient(app, base_url="http://localhost") as client, ThreadPoolExecutor(1) as pool:
+        prefix = setup(client)
+        raw = (Path(__file__).parents[2] / "fixtures/counts_deseq2.csv").read_bytes()
+        draft = client.post(prefix, files={"file": ("m.csv", raw)}).json()
+        confirming = pool.submit(
+            client.post, prefix + "/" + draft["id"] + "/confirm", json=confirmation()
+        )
+        try:
+            assert entered.wait(30), (
+                confirming.result().text if confirming.done() else "planner not reached"
+            )
+            turn = app.state.dependencies.workbench.active_turn(UUID(prefix.split("/")[-2]))
+            assert turn is not None
+            cancelled = client.post(f"/api/v1/workbench/turns/{turn.id}/cancel")
+            assert cancelled.json()["status"] == "CANCELLED"
+        finally:
+            release.set()
+        assert confirming.result(timeout=10).status_code == 200
+        record = client.get(prefix).json()
+        assert record["status"] == "CANCELLED", record
+        saved_turn = client.get(f"/api/v1/workbench/turns/{turn.id}").json()
+        assert saved_turn["status"] == "CANCELLED" and saved_turn["run_id"] is None
+        messages = app.state.dependencies.workbench.list_messages(turn.conversation_id).items
+        assert not any("请核对" in m.content for m in messages if m.turn_id == turn.id)
+        run_ids = [p.name for p in (tmp_path / "runs").iterdir() if p.is_dir()]
+        assert len(run_ids) == 1
+        late_run = run_ids[0]
+        assert client.get(f"/api/v1/runs/{late_run}").json()["status"] == "CANCELLED"
+        assert (
+            client.post(
+                f"/api/v1/runs/{late_run}/approval", json={"action": "approve", "plan_revision": 1}
+            ).status_code
+            == 409
+        )
+        assert not list((tmp_path / "runs" / late_run / "attempts").glob("*"))
+        cookies = dict(client.cookies)
+    with TestClient(make_app(tmp_path), base_url="http://localhost") as client:
+        client.cookies.update(cookies)
+        client.headers["X-CSRF-Token"] = client.get("/api/v1/workbench/bootstrap").json()[
+            "csrf_token"
+        ]
+        assert client.get(prefix).json()["status"] == "CANCELLED"
+        assert client.get(f"/api/v1/runs/{late_run}").json()["status"] == "CANCELLED"
+        assert (
+            client.post(
+                f"/api/v1/runs/{late_run}/approval", json={"action": "approve", "plan_revision": 1}
+            ).status_code
+            == 409
+        )
+
+
+def test_matrix_publication_serializes_cancel_at_the_index_write(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from time import monotonic, sleep
+    from uuid import UUID
+
+    entered, release, cancelling = Event(), Event(), Event()
+    app = make_app(tmp_path)
+    with TestClient(app, base_url="http://localhost") as client, ThreadPoolExecutor(2) as pool:
+        prefix = setup(client)
+        deps = app.state.dependencies
+        original = deps.run_repository.write
+
+        def paused_write(run_id, state):
+            if state["status"] == "AWAITING_APPROVAL":
+                entered.set()
+                assert release.wait(10)
+            return original(run_id, state)
+
+        monkeypatch.setattr(deps.run_repository, "write", paused_write)
+        raw = (Path(__file__).parents[2] / "fixtures/counts_deseq2.csv").read_bytes()
+        draft = client.post(prefix, files={"file": ("m.csv", raw)}).json()
+        confirming = pool.submit(
+            client.post, prefix + "/" + draft["id"] + "/confirm", json=confirmation()
+        )
+
+        def cancel():
+            cancelling.set()
+            return deps.workbench.cancel_turn(UUID(turn_id))
+
+        try:
+            # Get the turn before publication takes its transaction lock.
+            with MatrixService(tmp_path / "data/matrices.sqlite").db() as db:
+                import json
+
+                deadline = monotonic() + 30
+                while True:
+                    row = db.execute(
+                        "SELECT record FROM matrices WHERE id=?", (draft["id"],)
+                    ).fetchone()
+                    record = json.loads(row[0])
+                    if record.get("turn_id") or monotonic() > deadline:
+                        break
+                    sleep(0.02)
+            turn_id = record["turn_id"]
+            assert entered.wait(30)
+            cancellation = pool.submit(cancel)
+            assert cancelling.wait(2)
+            assert not cancellation.done()
+            with pytest.raises(TimeoutError):
+                cancellation.result(timeout=0.1)
+        finally:
+            release.set()
+        result = confirming.result(timeout=10)
+        assert result.status_code == 200 and result.json()["status"] == "CONFIRMED"
+        assert cancellation.result(timeout=5).status.value == "CANCELLED"
+
+
+def test_matrix_publication_failure_revokes_public_approval(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    with TestClient(app, base_url="http://localhost", raise_server_exceptions=False) as client:
+        prefix = setup(client)
+        deps = app.state.dependencies
+        raw = (Path(__file__).parents[2] / "fixtures/counts_deseq2.csv").read_bytes()
+        uploaded = client.post(prefix, files={"file": ("m.csv", raw)})
+        assert uploaded.status_code == 201, (uploaded.status_code, uploaded.text)
+        draft = uploaded.json()
+        original = deps.workbench._insert_message
+        injected = []
+
+        def broken(db, message):
+            if "请核对并批准" in message.content:
+                injected.append(message.turn_id)
+                raise RuntimeError("synthetic approval publication failure")
+            return original(db, message)
+
+        monkeypatch.setattr(deps.workbench, "_insert_message", broken)
+        response = client.post(prefix + "/" + draft["id"] + "/confirm", json=confirmation())
+        diagnostic = f"confirmation status={response.status_code}; body={response.text}"
+        assert len(injected) == 1, f"publication fault was not reached exactly once; {diagnostic}"
+        assert response.status_code == 500, diagnostic
+        record_response = client.get(prefix)
+        assert record_response.status_code == 200, (
+            record_response.status_code, record_response.text
+        )
+        record = record_response.json()
+        assert record["status"] == "FAILED", (record, diagnostic)
+        assert record["error_code"] == "MATRIX_PLANNING_FAILED", (record, diagnostic)
+        assert record["turn_id"] == str(injected[0]), (record, diagnostic)
+        run_ids = [p.name for p in (tmp_path / "runs").iterdir() if p.is_dir()]
+        assert len(run_ids) == 1, (run_ids, diagnostic)
+        run_id = run_ids[0]
+        assert client.get(f"/api/v1/runs/{run_id}").json()["status"] == "CANCELLED"
+        assert (
+            client.post(
+                f"/api/v1/runs/{run_id}/approval", json={"action": "approve", "plan_revision": 1}
+            ).status_code
+            == 409
+        )

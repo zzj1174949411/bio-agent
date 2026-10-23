@@ -262,6 +262,15 @@ def verify_run(client, app, run, output):
     return manifest, table
 
 
+def verify_result_summary(table, alpha, summary):
+    """Reconcile HTTP counts with the existing R/report padj <= alpha contract."""
+    significant = table["padj"].le(alpha)
+    assert summary["genes"] == len(table)
+    assert summary["adjusted_p_available"] == int(table["padj"].notna().sum())
+    assert summary["significant_up"] == int((significant & (table["log2FoldChange"] > 0)).sum())
+    assert summary["significant_down"] == int((significant & (table["log2FoldChange"] < 0)).sum())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -351,15 +360,7 @@ def main():
             assert manifest["input_hashes"]["counts"] == record["counts_sha256"]
             assert manifest["input_hashes"]["metadata"] == record["metadata_sha256"]
             summary = checked(client.get(prefix + "/" + draft["id"] + "/results"))
-            significant = table["padj"] < manifest["alpha"]
-            assert summary["genes"] == len(table)
-            assert summary["adjusted_p_available"] == int(table["padj"].notna().sum())
-            assert summary["significant_up"] == int(
-                (significant & (table["log2FoldChange"] > 0)).sum()
-            )
-            assert summary["significant_down"] == int(
-                (significant & (table["log2FoldChange"] < 0)).sum()
-            )
+            verify_result_summary(table, manifest["alpha"], summary)
             geo_run = None
             if geo:
                 # READY already created an approval-gated plan through resume_geo_ready.

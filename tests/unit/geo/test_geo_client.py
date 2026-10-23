@@ -1,3 +1,4 @@
+import http.client
 import json
 from pathlib import Path
 
@@ -216,3 +217,43 @@ def test_streaming_metadata_limit_stops_reading_and_closes(monkeypatch, declared
         GeoClient(transport).discover("GSE12345")
     assert body.closed
     assert body.read_count == (0 if declared else 2)
+
+
+@pytest.mark.parametrize("phase", ["soft", "catalog"])
+@pytest.mark.parametrize(
+    "error", [TimeoutError, OSError, httpx.ReadError, httpx.ReadTimeout, http.client.IncompleteRead]
+)
+def test_metadata_body_read_failures_are_stable_and_closed(phase, error):
+    from bioagent.geo.transport import GeoTransport, GeoTransportError
+
+    class BrokenBody(httpx.SyncByteStream):
+        closed = False
+
+        def __iter__(self):
+            yield b"partial body"
+            if error is http.client.IncompleteRead:
+                raise error(b"synthetic private transport detail")
+            raise error("synthetic private transport detail")
+
+        def close(self):
+            self.closed = True
+
+    body = BrokenBody()
+
+    def connector(method, url, addresses, headers, timeout):
+        request = httpx.Request(method, url)
+        if phase == "catalog" and request.url.host == "www.ncbi.nlm.nih.gov":
+            return httpx.Response(200, content=(FIXTURES / "family.soft").read_bytes())
+        return httpx.Response(200, stream=body, request=request)
+
+    transport = GeoTransport(resolver=lambda _: ["8.8.8.8"], connector=connector, rate_limiter=None)
+    with pytest.raises(GeoTransportError) as caught:
+        GeoClient(transport).discover("GSE12345")
+    expected = (
+        "DOWNLOAD_TIMEOUT"
+        if error in {TimeoutError, httpx.ReadTimeout}
+        else "DOWNLOAD_NETWORK_ERROR"
+    )
+    assert caught.value.code == expected
+    assert "private" not in str(caught.value)
+    assert body.closed

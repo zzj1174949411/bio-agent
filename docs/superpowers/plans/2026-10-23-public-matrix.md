@@ -38,3 +38,14 @@
 完整联网真实验收命令使用新输出`data/task49/final-verification`，退出0；GEO READY自动run和单文件run各审批后真实R一次，20047行统计三列在rtol1e-8/atol1e-10一致。只去除4样本全零7132行，输入hash/来源保留，最终QC WARN和报告数量均核验。离线默认模式输出`data/task49/offline-final`，退出0/R一次/同结果hash；无GEO当次联网声明。
 
 最终187项离线pytest为102.90s；R全testthat为21 tests/44 passed expectations/0失败；专用浏览器真实数据route fixture两项5.0s，截图及四类实际图均已查看。Windows一次os.replace权限失败已记录、单项6.47s复验及最终整套通过。Ruff、mypy114源文件、前端typecheck及8hooks通过，最后明确暂存20文件、cached检查退出0后提交；提交号以Git为准。没有未记录的科学过滤、真实LLM/Key、依赖升级、push/merge或用户服务操作；renv哈希保持原值。
+
+## 父会话并行审查闭环（仍属 Task49）
+
+用户明确授权增加并行聊天。三路按界面、统计/来源、接口/事务只读审查，父窗口核实七项问题后分配互斥文件修复；父窗口是唯一 Git 暂存和提交者，不创建 Task50。具体红绿及失败复验见 `docs/reviews/2026-10-23-task49-parent.md`。
+
+追加修复文件：`frontend/src/features/chat/MatrixImport.tsx` 与组件测试；`src/bioagent/tools/deseq2.py`、runner 测试、公开验收脚本及其单元测试、新增 `tests/integration/api/test_matrix_summary_boundary.py`；`src/bioagent/api/matrix_routes.py`、`src/bioagent/geo/client.py`、`src/bioagent/services/analysis.py`、`src/bioagent/workbench/store.py` 及矩阵/GEO 回归。父窗口维护本计划、进度、来源说明与独立验收记录，不暂存 renv 或运行产物。
+
+- [x] 核对官方原始数据、样本设计，独立完成真实 GEO/单文件双路径 R、登记产物 hash、实际图表和报告验收。
+- [x] 修复上传替换/转置一致性、阈值等号及 NA 描述、GEO 正文异常、上传并发、取消与发布互斥；复核真实缓存 R 结果 hash 不变。
+- [x] 独立串行复验全部矩阵与旧审批关键边界，记录并解决测试前置超时导致的故障注入覆盖不确定性；最终22 passed / 174.57s。
+- [x] 父验收记录与进度完成，明确暂存18份任务文件后八项 hooks、cached diff 检查通过；由父窗口统一作单次 Task49 修复提交，提交后删除自动跟进并停止本轮工作，提交号/最终状态以Git为准。

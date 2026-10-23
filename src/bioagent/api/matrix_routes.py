@@ -1,12 +1,15 @@
 """Owner-bound single matrix import into the existing approval-gated workflow."""
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from bioagent.api.workbench_owner import workbench_owner_hash
 from bioagent.api.workbench_routes import Deps
@@ -48,7 +51,7 @@ def results(chat: UUID, identity: UUID, request: Request, deps: Deps) -> dict[st
                 continue
             if math.isfinite(padj):
                 tested += 1
-                if padj < manifest.alpha:
+                if padj <= manifest.alpha:
                     up += int(fold > 0)
                     down += int(fold < 0)
     return {
@@ -77,10 +80,14 @@ def service(chat: UUID, request: Request, deps: Any) -> MatrixService:
 
 @router.post("", status_code=201)
 async def upload(chat: UUID, request: Request, file: UploadFile, deps: Deps) -> dict[str, Any]:
-    store = service(chat, request, deps)
     limit = deps.dataset_import_service.upload_limits.max_bytes
     raw = await file.read(limit + 1)
-    return store.upload(str(chat), raw, Path(file.filename or "").suffix.lower())
+
+    def persist() -> dict[str, Any]:
+        store = service(chat, request, deps)
+        return store.upload(str(chat), raw, Path(file.filename or "").suffix.lower())
+
+    return await run_in_threadpool(persist)
 
 
 @router.get("")
@@ -170,29 +177,27 @@ def confirm(
                     raise DatasetImportError("MATRIX_PLANNER_COMPARISON_MISMATCH")
                 return value
 
+        @contextmanager
+        def publication(run_id: str) -> Iterator[bool]:
+            with deps.workbench.matrix_plan_publication(turn.id, UUID(run_id)) as publish:
+                yield publish
+                record.update(status="CONFIRMED" if publish else "CANCELLED", run_id=run_id)
+
         try:
-            run = deps.analysis_service.create_run(
+            deps.analysis_service.create_run(
                 dataset_id=dataset_id,
                 goal=(
                     f"{payload.goal}\nConfirmed comparison: {payload.numerator} "
                     f"relative to {payload.denominator}; factor condition."
                 ),
                 planner=ConfirmedPlanner(),
+                publication_guard=publication,
                 agent_context={
                     "conversation_id": str(chat),
                     "turn_id": str(turn.id),
                     "model_snapshot": prepared.snapshot.model_dump(mode="json"),
                 },
             )
-            deps.workbench.set_run_id(turn.id, UUID(run))
-            deps.workbench.require_input(turn.id, "请核对并批准已确认分组的分析计划。")
-            deps.workbench.append_message(
-                chat,
-                turn.id,
-                "assistant",
-                "矩阵与分组已确认，规范 counts/metadata 已生成。请核对分析计划后明确批准。",
-            )
-            record.update(status="CONFIRMED", run_id=run)
         except Exception:
             record["status"] = "FAILED"
             record["error_code"] = "MATRIX_PLANNING_FAILED"
