@@ -1,3 +1,4 @@
+import type { MatrixDraft } from "../features/chat/MatrixImport";
 import type { Conversation, GeoImportState, GeoSearchRequest, GeoSearchState, GeoSelection, GeoSourceState, McpServer, Message, ModelProfile, Project, SkillDetail, SkillRecord, ToolDescriptor, ToolPolicy, Turn } from "./types";
 import { parseEventBlock, type WorkbenchEvent } from "./events";
 import { wikiPath, type WikiRequest, type WikiPreflight, type WikiList, type WikiPage, type WikiJob } from "./wiki";
@@ -27,6 +28,11 @@ export class ApiClient {
   }
 
   async bootstrap(): Promise<void> { this.csrf = (await this.request<{ csrf_token: string }>("/workbench/bootstrap")).csrf_token; }
+  matrixResults(chat: string, id: string): Promise<Record<string, unknown>> { return this.request(`/workbench/conversations/${chat}/matrices/${id}/results`); }
+  matrixLatest(chat: string): Promise<MatrixDraft | null> { return this.request(`/workbench/conversations/${chat}/matrices`); }
+  matrixPreview(chat: string, id: string, direction: string): Promise<MatrixDraft> { return this.request(`/workbench/conversations/${chat}/matrices/${id}?direction=${direction}`); }
+  matrixConfirm(chat: string, id: string, payload: Record<string, unknown>): Promise<MatrixDraft> { return this.request(`/workbench/conversations/${chat}/matrices/${id}/confirm`, { method: "POST", body: JSON.stringify(payload) }); }
+  async matrixUpload(chat: string, file: File): Promise<MatrixDraft> { const form = new FormData(); form.append("file", file); const response = await fetch(`${this.base}/workbench/conversations/${chat}/matrices`, { method: "POST", body: form, headers: this.csrf ? { "X-CSRF-Token": this.csrf } : {} }); if (!response.ok) { const body = await response.json(); throw new Error(body.detail?.code ?? "MATRIX_UPLOAD_FAILED"); } return response.json(); }
   projects(): Promise<{ items: Project[] }> { return this.request("/workbench/projects"); }
   createProject(title: string): Promise<Project> { return this.request("/workbench/projects", { method: "POST", body: JSON.stringify({ title }) }); }
   updateProject(id: string, payload: { title?: string; archived?: boolean }): Promise<Project> { return this.request(`/workbench/projects/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }

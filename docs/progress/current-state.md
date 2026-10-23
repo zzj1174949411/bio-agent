@@ -6,19 +6,28 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task45提交b5aa262、Task47提交3ee0cc2；父会话2026-10-23完成聚焦独立验收与45–47复盘，见docs/reviews/2026-10-23-tasks45-47.md。用户要求继续接通按要求完成任务的业务链路，下一唯一Task48：单CSV/TSV表达矩阵、对话内方向/列/分组确认、自动metadata、串联原规划/审批后真实DESeq2及图表报告。不能以界面已完成或dataset导入成功冒充全流程。仅支持raw counts的既有统计，TPM/log/未知阻止直接DESeq2，暂不做FASTQ/新统计。
+**当前阶段：** Task48单矩阵到既有双组DESeq2完整链路已实现并通过真实合成R新旧路径数值一致性验收，本地提交门禁通过，交父会话独立验收。包含对话内方向/列/纳入/分组/raw来源/目标确认、自动metadata、选定模型规划与明确审批、真实统计/四图/报告及实际摘要。Task45–47父会话复盘见2026-10-23-tasks45-47.md；48交父会话独立验收，停止后续编号。仅raw counts，不宣称真实公网/模型或任意任务能力已验收。
 
 **任务44历史验收：** 44实现46a0b59、故障修复3a27695、初评记录7e6eb58；父会话新跑35项聚焦回归及真实本地链路通过，复核真实三组三十题与台账。原预算共49/50次、584607输入bytes，RAG10完成、Wiki9完成/1失败、hybrid10完成；混合未显示稳定优势且更慢，继续保留RAG默认。正式专家盲评仍HUMAN_BLIND_REVIEW_PENDING，不能宣称准确率提升或历史MODEL_UNAVAILABLE唯一根因已确定。真实GEO公网验收与Task15发布收尾独立保留。
 
 ## 恢复工作时先做什么
 
-**2026-10-23 新授权优先：** 用户“那继续改呀，最终就是想要能按照我要求完成任务”已取代47收尾时停止下一任务的限制。父会话新跑10项前端、5项浏览器、4项产物API通过并记录45–47复盘。下一Task48先写具体计划、关键失败测试，再在原聊天实施完整单矩阵业务链路；父会话释放后由该聊天独占写入。保留renv，不读取Key、不重跑付费试验、不操作用户8000或根runs。
+**2026-10-23 新授权优先：** 用户已授权48并由本聊天独占实施。当前看`docs/superpowers/plans/2026-10-23-single-matrix.md`、`docs/reviews/2026-10-23-task48.md`和`docs/single-matrix.md`复核实际链路与限制；不重复实现48，不自动领取49。保留renv、旧49/50台账、用户8000与根runs。
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 当前领取唯一Task48；先读2026-10-23-tasks45-47.md、矩阵规格和48具体计划，核验TDD及真实R端到端命令。单写入，不并发提交共享索引。真实provider和全历史文件汇总仍独立保留；不得消耗旧49/50额度或重置台账。图片仍仅图注/OCR，`visual_semantics=not_performed`。
+4. 父会话独立验收48提交、真实R记录、owner/幂等/重启与UI；不并发修改Git索引。真实provider/公开研究仍独立保留，不能消耗旧额度或自动实施下一编号。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task48 单表达矩阵完整链路（2026-10-23）
+
+- 计划`2026-10-23-single-matrix.md`，使用说明`docs/single-matrix.md`，实际复核`docs/reviews/2026-10-23-task48.md`。owner/CSRF受控上传、持久化原始hash与确认、有限worker解析/转置；数值/ID/分组由确定性代码检查，raw类型和来源必须明确。确认自动生成标准数据并直接进入原Planner/AnalysisService待审批，模型方向不符拒绝。
+- 前端加号单文件入口和对话表单，不需用户提供第二文件。旧pair/GEO/知识库保留；科学映射替换重置、请求代际隔离、确认不可改写，已确认dataset/turn/run可跨重启恢复。实际完成run提供哈希核验的结果摘要和继续追问草稿入口。
+- 真实R+矩阵/产物API **17 passed in94.51s**，额外原聊天/知识API **18 passed in11.67s**；未批准R调用0，批准后新旧各1次，200基因log2FC/p/padj在1e-8/1e-10容差一致，四图/QC/报告/manifest SHA核验通过。完整ignored记录`data/task48/final-verification/`。
+- 前端 **51 passed/23 files (11.29s)**、typecheck/build通过；默认浏览器 **16 passed/3 skipped (26.2s)**，新增矩阵结果阅读后专项 **3 passed (7.2s)**，1280/390/320px。截图`data/task48/matrix-final/`已查看。浏览器fixture与真实R分开报告，不冒称三项Docling/Wiki/hybrid服务用例已重跑。Ruff/mypy114 source files通过、8hooks/cached检查通过；提交门禁见计划。
+- 限制：只支持UTF-8 CSV/TSV raw counts非配对双组，不含TPM方法/自动设计猜测/FASTQ/通用附件；未确认编辑未持久化。来源原始bytes与确认在独立SQLite，manifest绑定规范数据hash，尚无跨机来源导出。无真实模型、公网来源或任意任务效果声明。
+- 保留renv SHA256 A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A，不读Key、不使用付费额度、不操作用户8000/根runs，不push/merge。48提交后停止，交父会话独立验收。
 
 ## Task47 聊天主界面与按需文件（2026-10-22）
 

@@ -138,3 +138,8 @@ th,td { text-align: left; border: 1px solid var(--line); padding: 7px 9px; overf
 @media (max-width: 1199px) { .app-shell { grid-template-columns: 210px minmax(0,1fr); } .workspace-split.preview-open { grid-template-columns: minmax(0,1fr) minmax(280px,45%); } .timeline,.composer-area { padding-right: 20px; padding-left: 20px; } }
 @media (max-width: 899px) { .app-shell { grid-template-columns: minmax(0,1fr); } .sidebar { display: none; } .sidebar.mobile-open { position: fixed; inset: 0 auto 0 0; width: min(300px,90vw); z-index: 100; display: flex; box-shadow: 8px 0 30px #0005; } .mobile-sidebar-toggle,.mobile-sidebar-close { display: inline-block; } .workspace-split.preview-open { grid-template-columns: minmax(0,1fr); } .preview-open .chat-workspace { display: none; } .file-preview { border: 0; } .workspace-topbar { padding: 7px 12px; } .workspace-topbar span { flex: 1; min-width: 0; } .timeline,.composer-area { padding-left: 14px; padding-right: 14px; } .chat-heading { padding: 8px 14px; } .mapping-table [role=row] { grid-template-columns: 1fr; } .settings-view { padding: 14px; } .composer-tools select { max-width: 125px; } }
 @media (max-height: 600px) { .composer textarea { min-height: 40px; } .composer-note { display: none; } .chat-heading { padding-top: 4px; padding-bottom: 4px; } }
+
+.matrix-import label { display: grid; gap: 5px; margin: 8px 0; }
+.matrix-import fieldset { min-width: 0; max-width: 100%; border: 0; padding: 0; }
+.matrix-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 0; }
+.matrix-sample label { display: flex; align-items: center; }
