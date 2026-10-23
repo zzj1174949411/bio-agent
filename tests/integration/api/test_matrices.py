@@ -21,6 +21,34 @@ def test_matrix_preview_confirmation_and_restart(tmp_path):
     )
 
 
+def test_matrix_upload_above_chat_json_limit_keeps_upload_boundary(tmp_path):
+    raw = b"gene,A,B,C,D\n" + b"".join(f"gene{i},100,200,300,400\n".encode() for i in range(3000))
+    assert len(raw) > 32 * 1024
+    with TestClient(make_app(tmp_path), base_url="http://localhost") as client:
+        prefix = setup(client)
+        response = client.post(prefix, files={"file": ("real-sized.csv", raw)})
+        assert response.status_code == 201, response.text
+        assert response.json()["row_count"] == 3000
+        assert (
+            client.post(
+                prefix, content=b"x" * (33 * 1024), headers={"Content-Type": "application/json"}
+            ).status_code
+            == 413
+        )
+        assert (
+            client.post(
+                prefix + "/" + response.json()["id"] + "/confirm", content=b"x" * (33 * 1024)
+            ).status_code
+            == 413
+        )
+        assert (
+            client.post(
+                prefix, files={"file": ("m.csv", raw)}, headers={"X-CSRF-Token": "bad"}
+            ).status_code
+            == 403
+        )
+
+
 @pytest.mark.parametrize("bad", ["NA", "-1", "1.5", "Inf", "__import__('os')"])
 def test_invalid_counts_are_not_coerced(tmp_path, bad):
     store = MatrixService(tmp_path / "db")

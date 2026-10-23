@@ -305,6 +305,7 @@ def create_app(
         allowed_hosts=configured_settings.local_allowed_hosts,
         dev_origin=configured_settings.local_dev_origin,
         csrf_token=app.state.csrf_token,
+        matrix_request_bytes=max_request_bytes,
     )
     app.include_router(router)
     app.include_router(model_router)

@@ -6,7 +6,7 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task48实现dd58288及审查修复7bba979已通过父会话独立验收，见docs/reviews/2026-10-23-task48-parent.md。新跑真实R/矩阵/产物17项、组件5项、矩阵浏览器3项；规划故障探针先红灯，修复后正式矩阵与原父探针15项通过。用户要求逐项推进并由本窗口检查，下一唯一Task49为真实公开raw counts矩阵来源/样本核实、受控下载导入到真实分析绘图报告验收和必要兼容修复。仅既有非配对双组方法，不扩展FASTQ/新统计或付费模型。
+**当前阶段：** Task49真实公开矩阵GSE60450已完成本地开发及真实GEO/单文件双路径R验收，交父会话独立检查，尚不等于父验收。两组各2只独立小鼠，保留WARN；全零去除与输入QC/报告证据契约已修复。实际结果、失败记录和限制见docs/reviews/2026-10-23-task49.md，使用见docs/public-matrix.md。Task48父验收保持有效；本聊天不进入50，不扩展FASTQ/新统计/真实付费模型。
 
 **任务44历史验收：** 44实现46a0b59、故障修复3a27695、初评记录7e6eb58；父会话新跑35项聚焦回归及真实本地链路通过，复核真实三组三十题与台账。原预算共49/50次、584607输入bytes，RAG10完成、Wiki9完成/1失败、hybrid10完成；混合未显示稳定优势且更慢，继续保留RAG默认。正式专家盲评仍HUMAN_BLIND_REVIEW_PENDING，不能宣称准确率提升或历史MODEL_UNAVAILABLE唯一根因已确定。真实GEO公网验收与Task15发布收尾独立保留。
 
@@ -17,8 +17,19 @@
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 当前领取唯一Task49，先读48父验收和表达矩阵规格，再制定公开矩阵具体计划。核实raw counts及非配对双组依据、URL/hash/样本/处理，真实R及图表报告不以MockRunner替代；网络/来源失败如实记录，不将TPM取整。真实provider仍独立保留，不能消耗旧额度。开发完成后父窗口独立验收，不并发提交。
+4. 当前只交父会话独立验收49：阅读49计划/复核记录/来源说明，使用新输出目录复跑专用脚本，重点核对官方样本/实际GEO路径、multipart限额、全零7132与最终WARN/报告证据及真实双路径数值。开发聊天提交后停止写入，父窗口通过前不进入50。真实provider仍独立保留，不能消耗旧额度，不并发提交。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
+
+## Task49 真实公开矩阵完整链路（2026-10-23）
+
+- 起点5a03065，先编写`docs/superpowers/plans/2026-10-23-public-matrix.md`后实施唯一49；来源/命令见`docs/public-matrix.md`，完整红绿、失败尝试和限制见`docs/reviews/2026-10-23-task49.md`。仅既有worktree/agent分支，无真实LLM/Key/付费额度、依赖升级、用户8000/根runs操作或push/merge。
+- 官方GSE60450作者featureCounts read counts，SOFT核实mm10/Subread、完整列名/组织/平台/阶段。GSM1480297/298 Virgin与GSM1480301/302 Lactating，均基底细胞、不同阶段独立小鼠，每组2，非同鼠基底/腔面配对比较。原矩阵27179基因/12样本及Length保留；确认排除8个其他细胞/阶段样本及Length。gzip 513592 bytes，SHA256 906b6ec4c33e95ca0ba454a3e0d07ad74e9cb7528ee38b89a9b122f5674a5f0d，URL/UTC下载审计及SOFT hash见使用说明。
+- 真实暴露的兼容问题均先红灯：stream.content/超限未关闭、来源targ=self缺样本、可选目录真实空响应、gzip临时名丢内部后缀、32KiB聊天限额误拦矩阵、R未遵循Python全零去除、最终QC覆盖输入WARN、报告未显示证据数量。仅multipart矩阵上传沿既有限额；普通JSON32KiB、owner/CSRF、DNS固定/allowlist不变。R只移除本次4样本全零行，不增加低表达/方差过滤；小fixture剩余基因log2FC/p/padj与无零基线1e-10一致。
+- 最终真实命令`uv --cache-dir data/task48/uv-cache run --no-sync --offline python scripts/verify_public_matrix.py --download --output data/task49/final-verification`退出0：搜索/选择/来源/下载/映射API到原READY待审批run 80198855-2d40-499d-a979-97d85b67f330，单矩阵API到7a279485-d68b-456a-9ccb-80b1fdc69d99；不额外创建第三个GEO run。Mock Planner，审批前0次R，明确批准后各1次真实R，两路径20047行log2FC/pvalue/padj在rtol1e-8/atol1e-10一致。全部产物/源映射/输入hash/报告与四图校验通过。独立缓存默认模式`--output data/task49/offline-final`也退出0，真实R1次、结果hash相同，不冒称当次GEO联网通过。
+- 27179输入行中全零7132，结果20047行，16160有效padj，上调2794/下调2953（alpha0.05/no shrink/seed42/Lactating相对Virgin）；QC WARN保留全零数量/每组2样本/3887个NA padj，manifest、R日志、HTML报告及摘要可查。CSV SHA256 8127103408e0512880265c06e2d1f599326890ff1eaedc2693f67ca541fd319f。没有从结果挑选样本或基因，也不将工程数值一致当原论文全部结论复现。
+- 最终pytest执行/GEO/报告/transport/矩阵/聊天集合 **187 passed in102.90s**；上次152 passed/1 WinError5文件替换失败，原单项复验1 passed in6.47s，随后整套通过。全R/testthat **21 tests/44 passed expectations/0 failed/0 errors**，保留Windows locale和包构建版本warning。专用真实数据route-fixture浏览器1280/390px **2 passed in5.0s**，不冒充现场模型/R浏览器测试；截图已看。Ruff、mypy114文件和前端typecheck通过。8hooks/cached门禁见收尾记录。
+- 局限：每组仅2独立重复/正式分析宜更多；NCBI-generated counts目录、任意GEO格式、TPM/配对/FASTQ和真实模型未验收。四图已目视并与最终PNG hash一致；现有PCA长原始标签可裁切，完整ID/坐标在pca.csv，窄列CSV数值换行，未宣称投稿级排版。所有原始数据/产物/截图在ignored data/task49。renv原SHA256仍为A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A，仅留用户原改动。
+- 收尾：8项pre-commit全部Passed，明确暂存计划列出的20份49文件；`git diff --cached --check`退出0后以任务49 message本地提交，提交号及提交后状态以Git为准。renv/数据/SQLite/图表/.env均不入暂存。提交后停止写入，等待父会话独立验收，不进入50。
 
 ## Task48 单表达矩阵完整链路（2026-10-23）
 
