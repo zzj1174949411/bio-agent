@@ -22,3 +22,12 @@
 实际文件另包括`docs/single-matrix.md`、复核记录、`frontend/src/styles.css`（表单窄屏）、进度；其余文件见上方。所有统计/截图/源bytes/SQLite/模型留在ignored data/task48。未改变原R入口或统计方法。收尾逐文件暂存、8hooks/cached与renv哈希核对后提交。
 
 收尾：明确暂存17份任务48文件后，8项pre-commit全部Passed，cached diff检查退出0。renv SHA256仍为A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A，未暂存或修改。使用含任务48编号的commit本地提交，提交后检查Git仅剩用户renv；不push/merge，不自动实施49。后端需在用户自行重启/父会话部署服务后加载，本聊天未操作其8000进程。
+
+## Task48 父会话审查修复
+
+父会话对实现提交`dd58288`复现：Planner异常后GET仍为PLANNING。原因是finally中的UPDATE随外层连接上下文重新抛错而回滚。
+
+- [x] 先补正式失败持久化、重启遗留PLANNING和JSON对象键重排回归。红灯命令`uv --cache-dir data/task48/uv-cache run --no-sync --offline pytest tests/integration/api/test_matrices.py -q -k 'durable_terminal or abandoned or http_owner' -p no:cacheprovider --basetemp data/task48/failure-red --tb=short`：**3 failed, 11 deselected in48.47s**，分别复现失败后仍PLANNING、启动未恢复和同请求键重排返回冲突。
+- [x] 终态以独立事务提交；失败保存MATRIX_PLANNING_FAILED并结束turn。启动在聊天服务启动前将遗留PLANNING标记为FAILED/MATRIX_PLANNING_INTERRUPTED，不调用Planner、不创建或批准新run。重复确认失败记录稳定409。确认JSON递归排序对象键后生成SHA256，并兼容既有确认记录；数组顺序和科学参数冲突仍保留。
+- [x] 修复后`uv --cache-dir data/task48/uv-cache run --no-sync --offline pytest tests/integration/api/test_matrices.py tests/integration/api/test_workbench.py -q -p no:cacheprovider --basetemp data/task48/fix-regression --tb=short`：**24 passed in86.46s**；Mock Planner，无真实模型或R调用。全仓Ruff通过，mypy114文件通过。本轮不重复真实R验收；父会话另作独立验收，不进入49。
+- [x] 修复提交门禁：8项pre-commit全部Passed；仅暂存3份后端、1份回归和3份状态/审查文档。cached diff检查退出0后本地提交，提交后再次核对状态；保留renv，不push/merge。

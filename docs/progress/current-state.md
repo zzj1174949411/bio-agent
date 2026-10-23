@@ -6,7 +6,7 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task48单矩阵到既有双组DESeq2完整链路已实现并通过真实合成R新旧路径数值一致性验收，本地提交门禁通过，交父会话独立验收。包含对话内方向/列/纳入/分组/raw来源/目标确认、自动metadata、选定模型规划与明确审批、真实统计/四图/报告及实际摘要。Task45–47父会话复盘见2026-10-23-tasks45-47.md；48交父会话独立验收，停止后续编号。仅raw counts，不宣称真实公网/模型或任意任务能力已验收。
+**当前阶段：** Task48实现提交`dd58288`已交父会话独立验收；父会话发现Planner失败状态被事务回滚，当前仅修复48的失败持久化、启动恢复和确认幂等。原真实合成R新旧路径数值一致性记录保留，不能替代本次修复验收。Task45–47父会话复盘见2026-10-23-tasks45-47.md；停止后续编号。仅raw counts，不宣称真实公网/模型或任意任务能力已验收。
 
 **任务44历史验收：** 44实现46a0b59、故障修复3a27695、初评记录7e6eb58；父会话新跑35项聚焦回归及真实本地链路通过，复核真实三组三十题与台账。原预算共49/50次、584607输入bytes，RAG10完成、Wiki9完成/1失败、hybrid10完成；混合未显示稳定优势且更慢，继续保留RAG默认。正式专家盲评仍HUMAN_BLIND_REVIEW_PENDING，不能宣称准确率提升或历史MODEL_UNAVAILABLE唯一根因已确定。真实GEO公网验收与Task15发布收尾独立保留。
 
@@ -17,11 +17,14 @@
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 父会话独立验收48提交、真实R记录、owner/幂等/重启与UI；不并发修改Git索引。真实provider/公开研究仍独立保留，不能消耗旧额度或自动实施下一编号。
+4. 本聊天独占写入完成48审查修复并提交后，由父会话独立验收失败持久化/启动恢复/幂等及原链路；不并发修改Git索引。真实provider/公开研究仍独立保留，不能消耗旧额度或自动实施下一编号。
 5. 自动模型测试使用 Mock，不读取或调用真实 Key。旧 PR 保持 Draft，本地测试通过不代表远端 CI 已通过；保留 Task 15 的历史发布记录。
 
 ## Task48 单表达矩阵完整链路（2026-10-23）
 
+- 审查修复：父会话发现`dd58288`的Planner异常后矩阵仍为PLANNING；finally的UPDATE被外层事务回滚。正式红灯先跑出 **3 failed, 11 deselected in48.47s**。改为独立事务持久化FAILED/MATRIX_PLANNING_FAILED；启动将遗留PLANNING及对应turn稳定结束为FAILED/MATRIX_PLANNING_INTERRUPTED，不自动规划或新建run；失败记录重复确认409。确认JSON排序对象键后生成SHA256，键重排幂等且兼容旧确认记录。修复验证与提交结果见下条收尾记录。
+- 修复验证：`uv --cache-dir data/task48/uv-cache run --no-sync --offline pytest tests/integration/api/test_matrices.py tests/integration/api/test_workbench.py -q -p no:cacheprovider --basetemp data/task48/fix-regression --tb=short`为 **24 passed in86.46s**；全仓Ruff通过，mypy **114 source files**通过。本轮全部Planner为Mock，未重复真实R或前端检查，统计实现及前端未变。父会话仍需独立验收，本聊天不开始49；提交门禁见下条收尾记录。
+- 修复收尾：8项pre-commit全通过，仅暂存3份后端、1份测试和3份文档；`git diff --cached --check`退出0后以任务48修复message本地提交，提交号以Git为准。renv SHA256仍为A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A，留作用户原有未提交改动；不push/merge、不操作根runs或用户8000。
 - 计划`2026-10-23-single-matrix.md`，使用说明`docs/single-matrix.md`，实际复核`docs/reviews/2026-10-23-task48.md`。owner/CSRF受控上传、持久化原始hash与确认、有限worker解析/转置；数值/ID/分组由确定性代码检查，raw类型和来源必须明确。确认自动生成标准数据并直接进入原Planner/AnalysisService待审批，模型方向不符拒绝。
 - 前端加号单文件入口和对话表单，不需用户提供第二文件。旧pair/GEO/知识库保留；科学映射替换重置、请求代际隔离、确认不可改写，已确认dataset/turn/run可跨重启恢复。实际完成run提供哈希核验的结果摘要和继续追问草稿入口。
 - 真实R+矩阵/产物API **17 passed in94.51s**，额外原聊天/知识API **18 passed in11.67s**；未批准R调用0，批准后新旧各1次，200基因log2FC/p/padj在1e-8/1e-10容差一致，四图/QC/报告/manifest SHA核验通过。完整ignored记录`data/task48/final-verification/`。

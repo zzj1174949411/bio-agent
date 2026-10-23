@@ -32,6 +32,7 @@ from bioagent.extensions.policy import ExtensionError
 from bioagent.knowledge.store import KnowledgeError
 from bioagent.models.profiles import ModelError
 from bioagent.services.datasets import DatasetImportError
+from bioagent.services.matrices import MatrixService
 
 
 class RequestSizeLimitMiddleware:
@@ -128,6 +129,9 @@ def create_app(
                 configured_settings,
                 overrides=overrides,
                 stack=stack,
+            )
+            MatrixService(configured_settings.data_dir / "matrices.sqlite").recover(
+                app.state.dependencies.workbench
             )
             await app.state.dependencies.turn_service.start()
             await app.state.dependencies.answer_service.start()

@@ -18,6 +18,7 @@ import psutil
 from pydantic import BaseModel, ConfigDict, Field
 
 from bioagent.services.datasets import DatasetImportError, DatasetImportService, ImportLimits
+from bioagent.workbench.store import WorkbenchStore
 
 
 class MatrixConfirmation(BaseModel):
@@ -84,6 +85,21 @@ class MatrixService:
 
     def db(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=120)
+
+    def recover(self, workbench: WorkbenchStore) -> None:
+        """Startup only, before accepting requests: interrupted plans are never replayed."""
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for identity, raw in db.execute("SELECT id,record FROM matrices").fetchall():
+                record = json.loads(raw)
+                if record["status"] != "PLANNING":
+                    continue
+                record.update(status="FAILED", error_code="MATRIX_PLANNING_INTERRUPTED")
+                if record.get("turn_id"):
+                    workbench.fail_turn(UUID(record["turn_id"]), "MATRIX_PLANNING_INTERRUPTED")
+                db.execute(
+                    "UPDATE matrices SET record=? WHERE id=?", (json.dumps(record), identity)
+                )
 
     def rows(self, raw: bytes, suffix: str, direction: str = "genes_rows") -> list[list[str]]:
         limits = (

@@ -104,13 +104,22 @@ def confirm(
     chat: UUID, identity: UUID, payload: MatrixConfirmation, request: Request, deps: Deps
 ) -> dict[str, Any]:
     store = service(chat, request, deps)
-    canonical = payload.model_dump_json()
+    canonical = json.dumps(
+        payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
     fingerprint = sha256(canonical.encode()).hexdigest()
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
         raw, record = store.read(db, str(chat), str(identity))
         if "confirmation_hash" in record:
-            if record["confirmation_hash"] != fingerprint:
+            # Compare the saved scientific request, including pre-canonicalization records.
+            saved = json.dumps(
+                record.get("confirmation"),
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            )
+            if saved != canonical:
                 raise DatasetImportError("MATRIX_CONFIRMATION_CONFLICT", status_code=409)
             if record["status"] != "CONFIRMED":
                 raise DatasetImportError("MATRIX_PLANNING_INTERRUPTED_OR_FAILED", status_code=409)
@@ -186,10 +195,13 @@ def confirm(
             record.update(status="CONFIRMED", run_id=run)
         except Exception:
             record["status"] = "FAILED"
+            record["error_code"] = "MATRIX_PLANNING_FAILED"
             deps.workbench.fail_turn(turn.id, "MATRIX_PLANNING_FAILED")
             raise
         finally:
-            db.execute(
-                "UPDATE matrices SET record=? WHERE id=?", (json.dumps(record), str(identity))
-            )
+            # Commit independently: re-raising must not roll back the terminal record.
+            with store.db() as terminal_db:
+                terminal_db.execute(
+                    "UPDATE matrices SET record=? WHERE id=?", (json.dumps(record), str(identity))
+                )
     return record
