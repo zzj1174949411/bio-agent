@@ -363,66 +363,39 @@ class ConfiguredChatFactory:
                     if message.role == "user"
                     else AIMessage(content=message.content)
                 )
-            emitted: set[str] = set()
             pending_names: dict[str, str] = {}
-            pending_args: dict[str, str] = {}
+            pending_args: dict[str, list[str]] = {}
+            call_ids_by_provider_id: dict[str, str] = {}
             async for chunk in turn_model.astream(prompt):
-                calls = getattr(chunk, "tool_calls", ()) or getattr(chunk, "tool_call_chunks", ())
+                # LangChain repairs partial JSON in tool_calls, losing the original
+                # fragment and index. Only fall back to it for complete provider calls.
+                calls = getattr(chunk, "tool_call_chunks", ()) or getattr(chunk, "tool_calls", ())
                 for position, call in enumerate(calls if isinstance(calls, (list, tuple)) else ()):
                     if not isinstance(call, dict):
                         continue
                     index = call.get("index")
                     raw_id = call.get("id")
                     id_key = f"id:{raw_id}" if raw_id is not None else ""
-                    index_key = f"index:{index}" if index is not None else ""
-                    # LangChain continuation chunks commonly retain ``index``
-                    # but omit the provider call id, so index is the stable
-                    # reassembly key whenever it is available.
-                    call_id = index_key or id_key or f"position:{position}"
-                    raw_name = call.get("name")
-                    if raw_name is not None:
-                        if not isinstance(raw_name, str) or raw_name not in {
-                            "dataset_search",
-                            "plan_analysis",
-                            "geo_lookup",
-                            "geo_import",
-                            "mcp_call",
-                            "load_skill",
-                            "knowledge_ask",
-                        }:
-                            raise ValueError("MODEL_ACTION_INVALID")
-                        if id_key:
-                            pending_names[id_key] = raw_name
-                        if index_key:
-                            pending_names[index_key] = raw_name
-                        pending_names[call_id] = raw_name
-                    name = (
-                        pending_names.get(id_key)
-                        or pending_names.get(index_key)
-                        or pending_names.get(call_id)
+                    call_id = (
+                        f"index:{index}"
+                        if index is not None
+                        else call_ids_by_provider_id.get(id_key, id_key) or f"position:{position}"
                     )
-                    if name is None:
-                        # LangChain emits continuation chunks without a name;
-                        # an unknown first chunk is invalid and must not become
-                        # a text-only successful turn.
-                        if call.get("args") not in (None, ""):
+                    if id_key:
+                        call_ids_by_provider_id[id_key] = call_id
+                    name = call.get("name")
+                    if name not in (None, ""):
+                        if not isinstance(name, str) or pending_names.get(call_id, name) != name:
                             raise ValueError("MODEL_ACTION_INVALID")
-                        continue
+                        pending_names[call_id] = name
+                    fragments = pending_args.setdefault(call_id, [])
                     args = call.get("args")
                     if isinstance(args, str):
-                        pending_args[call_id] = pending_args.get(call_id, "") + args
-                        try:
-                            args = json.loads(pending_args[call_id])
-                        except json.JSONDecodeError:
-                            continue
-                    if not isinstance(args, dict):
+                        fragments.append(args)
+                    elif isinstance(args, dict):
+                        fragments.append(json.dumps(args))
+                    elif args is not None:
                         raise ValueError("MODEL_ACTION_INVALID")
-                    payload = _validated_model_action(name, args, allowed_mcp_tools)
-                    marker = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-                    if marker not in emitted:
-                        emitted.add(marker)
-                        yield payload
-                    pending_args.pop(call_id, None)
                 content = getattr(chunk, "content", "")
                 if isinstance(content, str):
                     if content:
@@ -433,8 +406,21 @@ class ConfiguredChatFactory:
                             text = block.get("text")
                             if isinstance(text, str) and text:
                                 yield text
-            if pending_args:
-                raise ValueError("MODEL_ACTION_INVALID")
+            # A complete-looking prefix may still be followed by malformed data.
+            # Validate every call before giving any of them to the approval flow.
+            actions: dict[str, dict[str, object]] = {}
+            for call_id, fragments in pending_args.items():
+                try:
+                    args = json.loads("".join(fragments))
+                except json.JSONDecodeError as error:
+                    raise ValueError("MODEL_ACTION_INVALID") from error
+                action = _validated_model_action(
+                    pending_names.get(call_id), args, allowed_mcp_tools
+                )
+                marker = json.dumps(action, sort_keys=True, separators=(",", ":"))
+                actions[marker] = action
+            for action in actions.values():
+                yield action
 
         method = structured_options(snapshot.provider, snapshot.structured_method)["method"]
         return PreparedChat(

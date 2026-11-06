@@ -7,6 +7,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from langchain_core.messages import AIMessageChunk
 from pydantic import SecretStr
 
 from bioagent.workbench.events import encode_sse, event_cursor, stream_events
@@ -432,6 +433,67 @@ def test_configured_driver_reassembles_streamed_geo_tool_arguments(monkeypatch):
         return [item async for item in prepared.stream(())]
 
     assert asyncio.run(collect()) == [{"kind": "geo_lookup", "accession": "GSE123"}]
+
+
+@pytest.mark.parametrize(
+    "argument_deltas,valid",
+    [
+        (('{"tool_na', 'me":"fixture/single_cell_counts_qc","arguments":{}}'), True),
+        (('{"tool_name":"fixture/single_cell_counts_qc","arguments":{',), False),
+        (('{"tool_name":"fixture/single_cell_counts_qc","arguments":{}}', "!"), False),
+    ],
+)
+def test_configured_driver_validates_complete_mcp_stream(monkeypatch, argument_deltas, valid):
+    from bioagent.models.profiles import ModelProfile
+
+    tool_name = "fixture/single_cell_counts_qc"
+    profile = ModelProfile(
+        id=uuid4(), label="test", credential_ref="internal", **snapshot().model_dump()
+    )
+    profiles = Mock()
+    profiles.request_config.return_value = (profile, None)
+    gateway = Mock()
+    gateway.list_tools.return_value = [
+        SimpleNamespace(
+            qualified_name=tool_name, description="Check raw counts", input_schema={},
+            policy=SimpleNamespace(value="CONFIRM"), schema_hash="a" * 64,
+            capability_revision="b" * 64,
+        )
+    ]
+
+    class Model:
+        def bind_tools(self, _tools):
+            return self
+
+        async def astream(self, _messages):
+            for position, delta in enumerate(argument_deltas):
+                yield AIMessageChunk(
+                    content="",
+                    tool_call_chunks=[
+                        {
+                            "name": "" if position else "mcp_call",
+                            "id": None if position else "call-1",
+                            "args": delta,
+                            "index": 0,
+                        }
+                    ],
+                )
+
+    monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Mock(return_value=Model()))
+    prepared = ConfiguredChatFactory(profiles, gateway=gateway)(profile.id, None)
+    outputs = []
+
+    async def collect():
+        async for item in prepared.stream(()):
+            outputs.append(item)
+
+    if valid:
+        asyncio.run(collect())
+        assert outputs == [{"kind": "mcp_call", "tool_name": tool_name, "arguments": {}}]
+    else:
+        with pytest.raises(ValueError, match="MODEL_ACTION_INVALID"):
+            asyncio.run(collect())
+        assert outputs == []
 
 
 def test_chat_prompt_separates_general_bioinformatics_from_executable_tools(monkeypatch):
