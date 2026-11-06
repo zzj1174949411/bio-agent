@@ -24,10 +24,21 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const [unknown, setUnknown] = useState(false); const [error, setError] = useState(""); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [submitting, setSubmitting] = useState(false); const [validation, setValidation] = useState<Record<string, unknown> | null>(null);
   const alive = useRef(true); const requestVersion = useRef(0); const draftRef = useRef(draft); draftRef.current = draft; const updateRef = useRef(onDraftChange); updateRef.current = onDraftChange;
   const conversationRef = useRef(conversation); conversationRef.current = conversation;
+  const openedAt = useRef(Date.now());
   const [runId, setRunId] = useState<string | null>(null); const runRef = useRef<string | null>(null);
   const analysis = useRun(api, runId);
   const patchDraft = (changes: Partial<ChatDraft>) => { const next = { ...draftRef.current, ...changes }; draftRef.current = next; updateRef.current(next); };
-  const applyTurn = (next: Turn) => { if (!alive.current) return; turnRef.current = next; setTurn(next); if (next.run_id) { runRef.current = next.run_id; setRunId(next.run_id); } };
+  const applyTurn = (next: Turn) => {
+    if (!alive.current) return;
+    turnRef.current = next;
+    setTurn(next);
+    if (next.run_id) { runRef.current = next.run_id; setRunId(next.run_id); }
+    // The event stream replays saved failures. Use the persisted turn time to show only new failures.
+    if (next.status === "FAILED" && next.error_code && next.updated_at &&
+        Date.parse(next.updated_at) >= openedAt.current) {
+      setError(modelFailure(next.error_code));
+    }
+  };
   const fetchTurn = async (id: string) => { const version = ++requestVersion.current; try { const next = await api.turn(id); if (alive.current && version === requestVersion.current) applyTurn(next); } catch { if (alive.current) setError("无法恢复当前轮次，请检查连接。"); } };
   const safe = <T,>(promise: Promise<T>, apply: (value: T) => void) => { void promise.then((value) => { if (alive.current) apply(value); }).catch(() => { if (alive.current) setError("无法核验当前对话资源，请检查连接。"); }); };
   const applySearch = (search: GeoSearchState) => { setGeoSearch(search); onConversationChange({ ...conversationRef.current, geo_search_id: search.id, geo_source_id: search.source_id ?? conversationRef.current.geo_source_id }); if (search.source_id) safe(api.geoSource(search.source_id), setGeoSource); };
@@ -49,7 +60,7 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
           return [...current, { id, role: payload.role === "user" ? "user" : "assistant", content: text, partial: event.kind === "message.delta", dataset_ids: Array.isArray(payload.dataset_ids) ? payload.dataset_ids.filter((item): item is string => typeof item === "string") : [], turn_id: typeof payload.turn_id === "string" ? payload.turn_id : undefined, knowledge_ask_id: typeof payload.knowledge_ask_id === "string" ? payload.knowledge_ask_id : null }]; });
       }
       if (["input.required", "turn.completed", "turn.failed", "turn.cancelled", "run.updated"].includes(event.kind)) {
-        if (event.kind === "turn.failed" || typeof payload.error_code === "string") setError(modelFailure(typeof payload.error_code === "string" ? payload.error_code : null));
+        if (event.kind !== "turn.failed" && typeof payload.error_code === "string") setError(modelFailure(payload.error_code));
         const id = typeof payload.turn_id === "string" ? payload.turn_id : turnRef.current?.id;
         if (id) { const status = event.kind === "turn.completed" ? "COMPLETED" : event.kind === "turn.failed" ? "FAILED" : event.kind === "turn.cancelled" ? "CANCELLED" : null;
           if (status) applyTurn({ ...(turnRef.current?.id === id ? turnRef.current : { id, run_id: null, input_revision: 0, pending_input: null }), status });

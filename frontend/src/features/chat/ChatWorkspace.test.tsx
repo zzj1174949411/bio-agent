@@ -8,6 +8,7 @@ const chat = (id: string) => ({ id, project_id: "p", title: id, archived: false,
 function apiFixture() {
   const api = new ApiClient();
   vi.spyOn(api, "messages").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "matrixLatest").mockResolvedValue(null);
   vi.spyOn(api, "events").mockImplementation(async function* () {});
   vi.spyOn(api, "submitTurn").mockResolvedValue({ id: "t", status: "WAITING_USER", run_id: "r", input_revision: 0, pending_input: null });
   vi.spyOn(api, "runPlan").mockResolvedValue({ run_id: "r", plan_revision: 7, plan: { comparison: { factor: "condition", numerator: "treated", denominator: "control" }, options: { alpha: 0.05 } } });
@@ -65,6 +66,34 @@ test("a late history response does not overwrite a newer SSE message", async () 
   render(<Harness api={api} />);
   await screen.findByText("新的真实事件"); await act(async () => { finish({ items: [] }); });
   expect(screen.getByText("新的真实事件")).toBeInTheDocument();
+});
+
+test("opening an old chat does not show a replayed failure as a new error", async () => {
+  const api = apiFixture();
+  vi.spyOn(api, "turn").mockResolvedValue({
+    id: "old", status: "FAILED", run_id: null, input_revision: 0, pending_input: null,
+    error_code: "MODEL_UNAVAILABLE", updated_at: new Date(Date.now() - 60_000).toISOString(),
+  });
+  vi.mocked(api.events).mockImplementation(async function* () {
+    yield { seq: 1, kind: "turn.failed", payload: { turn_id: "old", error_code: "MODEL_UNAVAILABLE" } };
+    yield { seq: 2, kind: "message.completed", payload: { message_id: "old-user", role: "user", text: "历史消息", turn_id: "old" } };
+  });
+  render(<Harness api={api} />);
+  await screen.findByText("历史消息");
+  expect(screen.queryByText(/MODEL_UNAVAILABLE/)).not.toBeInTheDocument();
+});
+
+test("a turn that fails after the chat opens still displays its specific error", async () => {
+  const api = apiFixture();
+  vi.spyOn(api, "turn").mockImplementation(async () => ({
+    id: "new", status: "FAILED", run_id: null, input_revision: 0, pending_input: null,
+    error_code: "MODEL_AUTH_FAILED", updated_at: new Date().toISOString(),
+  }));
+  vi.mocked(api.events).mockImplementation(async function* () {
+    yield { seq: 1, kind: "turn.failed", payload: { turn_id: "new", error_code: "MODEL_AUTH_FAILED" } };
+  });
+  render(<Harness api={api} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("MODEL_AUTH_FAILED");
 });
 
 test("later ordinary messages do not hide an earlier run's published files on restore", async () => {
