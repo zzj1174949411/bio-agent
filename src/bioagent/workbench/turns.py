@@ -3,7 +3,7 @@
 import asyncio
 import json
 import re
-from collections import deque
+from collections import Counter, deque
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, field
@@ -181,7 +181,7 @@ def _validated_geo_action(name: object, args: object) -> dict[str, object]:
 
 
 def _validated_model_action(
-    name: object, args: object, allowed_mcp_tools: set[str]
+    name: object, args: object, mcp_names: dict[str, str]
 ) -> dict[str, object]:
     if name == "knowledge_ask" and isinstance(args, dict) and "kind" not in args:
         return KnowledgeAskAction.model_validate({"kind": name, **args}).model_dump(mode="json")
@@ -197,8 +197,11 @@ def _validated_model_action(
         action = parse_action({"kind": name, **args})
     except (TypeError, ValueError) as error:
         raise ValueError("MODEL_ACTION_INVALID") from error
-    if isinstance(action, McpCallAction) and action.tool_name not in allowed_mcp_tools:
-        raise ValueError("TOOL_NOT_AVAILABLE")
+    if isinstance(action, McpCallAction):
+        qualified = mcp_names.get(action.tool_name)
+        if qualified is None:
+            raise ValueError("TOOL_NOT_AVAILABLE")
+        return action.model_dump(mode="json") | {"tool_name": qualified}
     if not isinstance(action, (McpCallAction, LoadSkillAction)):
         raise ValueError("MODEL_ACTION_INVALID")
     return action.model_dump(mode="json")
@@ -222,45 +225,56 @@ class ConfiguredChatFactory:
         model, snapshot = ModelAdapter(self._profiles).prepare(identity, fixed)
 
         mcp_tools: list[dict[str, object]] = []
-        allowed_mcp_tools: set[str] = set()
+        mcp_names: dict[str, str] = {}
         tool_summary: list[dict[str, object]] = []
         skill_summary: list[dict[str, object]] = []
         if self._gateway is not None:
             descriptors = self._gateway.list_tools()
-            allowed_mcp_tools = {
-                descriptor.qualified_name
-                for descriptor in descriptors
-                if descriptor.policy.value != "DENY"
-            }
-            tool_summary = [
-                {
-                    "qualified_name": descriptor.qualified_name,
-                    "description": descriptor.description,
-                    "input_schema": descriptor.input_schema,
-                    "policy": descriptor.policy.value,
-                    "schema_hash": descriptor.schema_hash,
-                    "capability_revision": descriptor.capability_revision,
-                }
-                for descriptor in descriptors
-                if descriptor.policy.value != "DENY"
-            ]
-            mcp_tools = [
-                {
-                    "type": "function",
-                    "function": {
-                        "name": "mcp_call",
-                        "description": "Call one approved namespaced MCP tool through the gateway.",
-                        "parameters": {
-                            "type": "object",
-                            "properties": {
-                                "tool_name": {"type": "string"},
-                                "arguments": {"type": "object"},
+            name_counts = Counter(descriptor.tool_name for descriptor in descriptors)
+            selectors: list[str] = []
+            for descriptor in descriptors:
+                if descriptor.policy.value == "DENY":
+                    continue
+                qualified = descriptor.qualified_name
+                short_name = descriptor.tool_name
+                # Count denied tools too: a short name must never route around a denial.
+                selector = qualified
+                if name_counts[short_name] == 1 and re.fullmatch(r"[A-Za-z0-9_-]+", short_name):
+                    selector = short_name
+                mcp_names[qualified] = qualified
+                mcp_names[selector] = qualified
+                selectors.append(selector)
+                tool_summary.append(
+                    {
+                        "tool_name": selector,
+                        "qualified_name": qualified,
+                        "description": descriptor.description,
+                        "input_schema": descriptor.input_schema,
+                        "policy": descriptor.policy.value,
+                        "schema_hash": descriptor.schema_hash,
+                        "capability_revision": descriptor.capability_revision,
+                    }
+                )
+            if selectors:
+                mcp_tools.append(
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "mcp_call",
+                            "description": "Call an MCP tool using its listed tool_name.",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {
+                                    "tool_name": {"type": "string", "enum": selectors},
+                                    "arguments": {"type": "object"},
+                                },
+                                "required": ["tool_name", "arguments"],
+                                "additionalProperties": False,
                             },
-                            "required": ["tool_name", "arguments"],
-                            "additionalProperties": False,
                         },
-                    },
-                },
+                    }
+                )
+            mcp_tools.append(
                 {
                     "type": "function",
                     "function": {
@@ -273,8 +287,8 @@ class ConfiguredChatFactory:
                             "additionalProperties": False,
                         },
                     },
-                },
-            ]
+                }
+            )
             if self._extension_store is not None:
                 skill_summary = [
                     {
@@ -325,7 +339,8 @@ class ConfiguredChatFactory:
                         "The built-in execution workflow is two-group bulk raw-count DESeq2. "
                         "Never use the bulk plan for single-cell or other assay inputs. "
                         "Use connected MCP tools only for their listed capabilities, following "
-                        "the approval flow. A Skill provides guidance and does not add a tool. "
+                        "the approval flow. Select an exact tool_name from the mcp_call schema. "
+                        "A Skill provides guidance and does not add a tool. "
                         "You may call only the supplied planning, GEO, knowledge or MCP actions. "
                         "Use knowledge_ask for literature questions only when the latest user "
                         "message has selected knowledge bases. Selection does not route ordinary "
@@ -415,7 +430,7 @@ class ConfiguredChatFactory:
                 except json.JSONDecodeError as error:
                     raise ValueError("MODEL_ACTION_INVALID") from error
                 action = _validated_model_action(
-                    pending_names.get(call_id), args, allowed_mcp_tools
+                    pending_names.get(call_id), args, mcp_names
                 )
                 marker = json.dumps(action, sort_keys=True, separators=(",", ":"))
                 actions[marker] = action

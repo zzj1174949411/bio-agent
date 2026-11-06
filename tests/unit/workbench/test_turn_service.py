@@ -436,17 +436,42 @@ def test_configured_driver_reassembles_streamed_geo_tool_arguments(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "argument_deltas,valid",
+    "argument_deltas,other_policy,expected_error",
     [
-        (('{"tool_na', 'me":"fixture/single_cell_counts_qc","arguments":{}}'), True),
-        (('{"tool_name":"fixture/single_cell_counts_qc","arguments":{',), False),
-        (('{"tool_name":"fixture/single_cell_counts_qc","arguments":{}}', "!"), False),
+        (('{"tool_na', 'me":"mcp.fixture.single_cell_counts_qc","arguments":{}}'), None, None),
+        (
+            ('{"tool_name":"mcp.fixture.single_cell_counts_qc","arguments":{',),
+            None,
+            "MODEL_ACTION_INVALID",
+        ),
+        (
+            ('{"tool_name":"mcp.fixture.single_cell_counts_qc","arguments":{}}', "!"),
+            None,
+            "MODEL_ACTION_INVALID",
+        ),
+        (('{"tool_name":"single_cell_counts_qc","arguments":{}}',), None, None),
+        (
+            ('{"tool_name":"single_cell_counts_qc","arguments":{}}',),
+            "CONFIRM",
+            "TOOL_NOT_AVAILABLE",
+        ),
+        (('{"tool_name":"single_cell_counts_qc","arguments":{}}',), "DENY", "TOOL_NOT_AVAILABLE"),
+        (
+            ('{"tool_name":"mcp.other.single_cell_counts_qc","arguments":{}}',),
+            "DENY",
+            "TOOL_NOT_AVAILABLE",
+        ),
+        (('{"tool_name":"mcp.fixture.single_cell_counts_qc","arguments":{}}',), "CONFIRM", None),
+        (('{"tool_name":"invented_name","arguments":{}}',), None, "TOOL_NOT_AVAILABLE"),
     ],
 )
-def test_configured_driver_validates_complete_mcp_stream(monkeypatch, argument_deltas, valid):
+def test_configured_driver_validates_complete_mcp_stream(
+    monkeypatch, argument_deltas, other_policy, expected_error
+):
     from bioagent.models.profiles import ModelProfile
 
-    tool_name = "fixture/single_cell_counts_qc"
+    tool_name = "single_cell_counts_qc"
+    qualified_name = f"mcp.fixture.{tool_name}"
     profile = ModelProfile(
         id=uuid4(), label="test", credential_ref="internal", **snapshot().model_dump()
     )
@@ -455,11 +480,22 @@ def test_configured_driver_validates_complete_mcp_stream(monkeypatch, argument_d
     gateway = Mock()
     gateway.list_tools.return_value = [
         SimpleNamespace(
-            qualified_name=tool_name, description="Check raw counts", input_schema={},
+            tool_name=tool_name, qualified_name=qualified_name,
+            description="Check raw counts", input_schema={},
             policy=SimpleNamespace(value="CONFIRM"), schema_hash="a" * 64,
             capability_revision="b" * 64,
         )
     ]
+    if other_policy:
+        gateway.list_tools.return_value.append(
+            SimpleNamespace(
+                **{
+                    **vars(gateway.list_tools.return_value[0]),
+                    "qualified_name": f"mcp.other.{tool_name}",
+                    "policy": SimpleNamespace(value=other_policy),
+                }
+            )
+        )
 
     class Model:
         def bind_tools(self, _tools):
@@ -487,11 +523,11 @@ def test_configured_driver_validates_complete_mcp_stream(monkeypatch, argument_d
         async for item in prepared.stream(()):
             outputs.append(item)
 
-    if valid:
+    if expected_error is None:
         asyncio.run(collect())
-        assert outputs == [{"kind": "mcp_call", "tool_name": tool_name, "arguments": {}}]
+        assert outputs == [{"kind": "mcp_call", "tool_name": qualified_name, "arguments": {}}]
     else:
-        with pytest.raises(ValueError, match="MODEL_ACTION_INVALID"):
+        with pytest.raises(ValueError, match=expected_error):
             asyncio.run(collect())
         assert outputs == []
 
