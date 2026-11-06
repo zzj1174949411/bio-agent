@@ -434,6 +434,44 @@ def test_configured_driver_reassembles_streamed_geo_tool_arguments(monkeypatch):
     assert asyncio.run(collect()) == [{"kind": "geo_lookup", "accession": "GSE123"}]
 
 
+def test_chat_prompt_separates_general_bioinformatics_from_executable_tools(monkeypatch):
+    from bioagent.models.profiles import ModelProfile
+
+    profile = ModelProfile(
+        id=uuid4(), label="test", credential_ref="internal", **snapshot().model_dump()
+    )
+    profiles = Mock()
+    profiles.request_config.return_value = (profile, None)
+    prompt = []
+
+    class Model:
+        def bind_tools(self, _tools):
+            return self
+
+        async def astream(self, messages):
+            prompt.extend(messages)
+            yield SimpleNamespace(content="咨询说明", tool_calls=[])
+
+    monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Mock(return_value=Model()))
+    prepared = ConfiguredChatFactory(profiles)(profile.id, None)
+    now = datetime.now(UTC)
+    question = Message(
+        id=uuid4(), conversation_id=uuid4(), turn_id=uuid4(),
+        role="user", content="你会做单细胞分析吗？", created_at=now, updated_at=now,
+    )
+
+    async def collect():
+        return [item async for item in prepared.stream((question,))]
+
+    assert asyncio.run(collect()) == ["咨询说明"]
+    system = prompt[0].content
+    assert "single-cell" in system and "proteomics" in system
+    assert "general bioinformatics" in system.lower()
+    assert "built-in execution" in system and "DESeq2" in system
+    assert "connected MCP tools" in system and "cannot execute" in system
+    assert "never use the bulk plan for single-cell" in system.lower()
+
+
 def test_configured_driver_rejects_untrusted_geo_tool_fields(monkeypatch):
     from bioagent.models.profiles import ModelProfile
 

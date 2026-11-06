@@ -71,6 +71,19 @@ test("restored plan requires confirmation; closing files preserves running work 
   await page.getByRole("button", { name: "停止运行" }).click(); await expect(page.getByText("运行状态：CANCELLED")).toBeVisible(); expect(calls.cancellations).toBe(1);
 });
 
+test("wide chat uses a centered reading column aligned with the composer", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await fixture(page);
+  await expect(page.getByText("本地合成 fixture 的既有运行记录。")).toBeVisible();
+  const workspace = (await page.locator(".chat-workspace").boundingBox())!;
+  const message = (await page.locator(".message.assistant").first().boundingBox())!;
+  const composer = (await page.locator(".composer").boundingBox())!;
+  expect(composer.width).toBeGreaterThan(1100);
+  expect(Math.abs(message.x - composer.x)).toBeLessThan(2);
+  expect(Math.abs(composer.x + composer.width / 2 - (workspace.x + workspace.width / 2))).toBeLessThan(2);
+  await page.screenshot({ path: info.outputPath("chat-wide.png") });
+});
+
 for (const width of [320, 390]) test(`${width}px chat and file preview can return without horizontal overflow`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 844 }); await fixture(page);
   await expect(page.getByLabel("消息", { exact: true })).toBeInViewport();

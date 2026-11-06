@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from bioagent.extensions.gateway import ToolGateway
+from bioagent.extensions.gateway import ApprovalRequired, ToolGateway
 from bioagent.extensions.mcp_client import McpClientAdapter
 from bioagent.extensions.models import HttpConfig, McpCallResult, McpServerConfig, McpTool
 from bioagent.extensions.policy import ExtensionError, ToolPolicy, arguments_hash
@@ -158,3 +158,73 @@ def test_restart_revokes_pending_approval_and_records_unknown_outcome(tmp_path: 
     )
     restarted.close()
     workbench.close()
+
+
+def test_single_cell_qc_runs_after_approval_through_local_mcp(tmp_path: Path) -> None:
+    counts = tmp_path / "counts"
+    counts.mkdir()
+    (counts / "features.tsv").write_text("g1\tMT-ND1\ng2\tACTB\n", encoding="utf-8")
+    (counts / "barcodes.tsv").write_text("c1\nc2\n", encoding="utf-8")
+    (counts / "matrix.mtx").write_text(
+        "%%MatrixMarket matrix coordinate integer general\n2 2 3\n1 1 2\n2 1 8\n2 2 5\n",
+        encoding="utf-8",
+    )
+    server = McpServerConfig(
+        id=uuid4(),
+        label="Single-cell QC",
+        transport="stdio",
+        stdio={
+            "executable": sys.executable,
+            "argv": (
+                str(ROOT / "examples" / "mcp" / "single_cell_qc_server.py"),
+                "--counts-dir",
+                str(counts),
+            ),
+            "cwd": str(tmp_path),
+        },
+    )
+    store = SkillStore(tmp_path / "extensions.sqlite")
+    workbench = WorkbenchStore(tmp_path / "workbench.sqlite")
+
+    async def exercise() -> None:
+        project = workbench.create_project("QC fixture")
+        chat = workbench.create_conversation(project.id, "Single cell")
+        turn = workbench.begin_turn(chat.id, uuid4(), "Run QC", None)
+        workbench.update_turn(turn.id, TurnStatus.RUNNING)
+        async with McpClientAdapter() as adapter:
+            await adapter.connect(server)
+            gateway = ToolGateway(store, adapter, workbench)
+            (descriptor,) = await gateway.refresh_server_tools(server)
+            assert descriptor.tool_name == "single_cell_counts_qc"
+            assert descriptor.policy is ToolPolicy.CONFIRM
+            args = {
+                "conversation_id": str(chat.id),
+                "turn_id": str(turn.id),
+                "qualified_tool_name": descriptor.qualified_name,
+                "arguments": {},
+            }
+            with pytest.raises(ApprovalRequired) as pending:
+                await gateway.call(**args)
+            approval = {key: str(value) for key, value in pending.value.approval.items()}
+            gateway.decide_approval(
+                call_id=approval["call_id"],
+                approval_id=approval["approval_id"],
+                decision="approve",
+                capability_revision_value=descriptor.capability_revision,
+                arguments_hash_value=arguments_hash({}),
+            )
+            result = await gateway.call(**args, approval=approval)
+            qc = result.structured_content
+            assert qc is not None
+            assert qc["status"] == "completed"
+            assert qc["total_counts"] == 15
+            assert qc["median_detected_genes_per_cell"] == 1.5
+            assert qc["median_mito_percent_nonempty_cells"] == 10
+            assert str(counts) not in result.model_dump_json()
+            assert any(event.kind == "action.completed" for event in workbench.list_events(chat.id))
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        store.close()
+        workbench.close()

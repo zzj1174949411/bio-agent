@@ -17,6 +17,7 @@
 - 支持按关键词、物种、组织和测序技术搜索 GEO GSE 候选；分页候选必须由用户选择后才检查文件、确认 raw counts 和映射样本。也保留直接输入明确 GSE 编号的路径。
 - 将 GEO 来源和搜索证据写入分析 manifest。可选本地知识库支持 PDF 解析、索引、检索和带来源的问答，按需安装。[知识库准备指南](docs/knowledge-ingestion.md)
 - 支持本地 Skills 说明、MCP stdio/Streamable HTTP 工具目录、权限策略和一次性人工调用批准；扩展返回不是统计证据。
+- 提供通用生信问答和可连接的 10x 单细胞计数质控工具。[单细胞质控指南](docs/single-cell-qc.md)
 - Streamlit 经 HTTP API 展示五个页面，运行历史来自项目存储。
 
 ## 架构
@@ -50,7 +51,7 @@ Skills 与 MCP 仅作为已有单 Agent 工作台的受控扩展，配置、权�
 
 MVP 只接受已计数的 bulk RNA-seq 数据，选定分组列必须恰好有两个水平，每组至少 2 个样本；只有 2 个样本时给出警告。输入应为有限、非负整数 counts，不能用 TPM、FPKM 或已归一化表达量代替。结果的 log2 fold change 始终表示 numerator 相对 denominator。
 
-全零 feature 会移除并留痕；不自动做低表达过滤或改变统计方法。`padj = NA` 会记录而非直接判失败。QC `WARN` 仍可对应运行 `COMPLETED`，需要研究者审阅。当前不支持配对、批次/协变量、交互、时间序列、富集、FASTQ、single-cell 或临床决策。
+全零 feature 会移除并留痕；不自动做低表达过滤或改变统计方法。`padj = NA` 会记录而非直接判失败。QC `WARN` 仍可对应运行 `COMPLETED`，需要研究者审阅。内置统计范围限于双组 bulk DESeq2。单细胞计数质控通过独立 MCP 工具运行。[单细胞质控指南](docs/single-cell-qc.md)
 
 ## 安全边界
 
