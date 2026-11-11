@@ -320,6 +320,7 @@ class WorkbenchStore:
         knowledge_revisions: tuple[UUID, ...] = (),
         knowledge_mode: Literal["rag", "hybrid"] = "rag",
         knowledge_wiki_snapshot: tuple[WikiSnapshot, ...] = (),
+        frozen_evidence_bundle_ids: tuple[UUID, ...] = (),
     ) -> Turn:
         now = datetime.now(UTC)
         snapshot = (
@@ -336,6 +337,7 @@ class WorkbenchStore:
             knowledge_revisions=knowledge_revisions,
             knowledge_mode=knowledge_mode,
             knowledge_wiki_snapshot=knowledge_wiki_snapshot,
+            frozen_evidence_bundle_ids=frozen_evidence_bundle_ids,
             created_at=now,
             updated_at=now,
         )
@@ -936,9 +938,28 @@ class WorkbenchStore:
             )
         return event
 
+    def set_evidence_selection(
+        self, conversation_id: UUID, identities: tuple[UUID, ...]
+    ) -> Conversation:
+        with self._transaction() as db:
+            original = self._get(
+                db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND"
+            )
+            updated = Conversation.model_validate(
+                {**original.model_dump(), "selected_evidence_bundle_ids": identities}
+            )
+            db.execute(
+                "UPDATE conversations SET record=? WHERE id=?",
+                (updated.model_dump_json(), str(conversation_id)),
+            )
+            return updated
+
     def set_knowledge_selection(
-        self, conversation_id: UUID, base_ids: tuple[UUID, ...],
-        *, mode: Literal["rag", "hybrid"] | None = None,
+        self,
+        conversation_id: UUID,
+        base_ids: tuple[UUID, ...],
+        *,
+        mode: Literal["rag", "hybrid"] | None = None,
     ) -> Conversation:
         """Additive JSON evolution; records predating knowledge default to an empty selection."""
         with self._transaction() as db:
@@ -947,7 +968,8 @@ class WorkbenchStore:
             )
             updated = Conversation.model_validate(
                 {
-                    **original.model_dump(), "selected_knowledge_base_ids": base_ids,
+                    **original.model_dump(),
+                    "selected_knowledge_base_ids": base_ids,
                     "knowledge_mode": mode if mode is not None else original.knowledge_mode,
                 }
             )

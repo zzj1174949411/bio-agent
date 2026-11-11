@@ -55,6 +55,7 @@ class Project(TimedRecord):
 
 
 class Conversation(Project):
+    selected_evidence_bundle_ids: tuple[UUID, ...] = Field(default=(), max_length=4)
     project_id: UUID
     selected_profile_id: UUID | None = None
     geo_source_id: UUID | None = None
@@ -96,6 +97,7 @@ class PendingInput(Record):
 
 
 class Turn(TimedRecord):
+    frozen_evidence_bundle_ids: tuple[UUID, ...] = Field(default=(), max_length=4)
     id: UUID
     conversation_id: UUID
     client_request_id: UUID

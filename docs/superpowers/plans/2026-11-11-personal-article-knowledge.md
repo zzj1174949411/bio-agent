@@ -137,7 +137,7 @@ uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline mypy src
 
 **依赖：** 55经统筹验收。完成后必须整体复盘54–56，停止扩展到Jev或其他新范围。
 
-- [ ] **56.1 编写后端上下文失败测试。** 扩展test_workbench_evidence.py和工作台unit测试。给Conversation新增selected_evidence_bundle_ids、Turn新增frozen_evidence_bundle_ids，默认空tuple以读取旧JSON。选择上限4个包，跨包去重chunk后仍最多6条/24000 UTF8 bytes，超限拒绝，不截断。请求只用服务端可见bundle ID；运行中修改选择只影响下一轮。Mock捕获模型实际messages，检查只有冻结的证据、明确不可信资料标记，无个人笔记当事实。
+- [x] **56.1 编写后端上下文失败测试。** 扩展test_workbench_evidence.py和工作台unit测试。给Conversation新增selected_evidence_bundle_ids、Turn新增frozen_evidence_bundle_ids，默认空tuple以读取旧JSON。选择上限4个包，跨包去重chunk后仍最多6条/24000 UTF8 bytes，超限拒绝，不截断。请求只用服务端可见bundle ID；运行中修改选择只影响下一轮。Mock捕获模型实际messages，检查只有冻结的证据、明确不可信资料标记，无个人笔记当事实。
 
 ```python
 def test_selecting_evidence_does_not_authorize_execution(workbench_evidence_client):
@@ -150,10 +150,10 @@ def test_selecting_evidence_does_not_authorize_execution(workbench_evidence_clie
 ```
 
 另测撤销发生在提交前、模型生成中和发布前时无正文/SSE/history泄漏；换对话/刷新不能串包；旧会话默认不带包；取消不发布迟到答案；同一文章同一来源不重复计作独立研究。用于解释的来源必须可预览，模型不能指定新包。
-- [ ] **56.2 运行红灯并实现有限接入。** 先跑 `uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline pytest tests/integration/api/test_workbench_evidence.py tests/integration/api/test_workbench_knowledge.py -q` 确认缺少冻结/使用行为。随后实现会话选择、提交冻结及读取时核验。带证据轮次必须沿用已有可撤销知识回答发布机制；不得将生成文本直接存普通Message.content/事件供绕过验证读取。如果现有普通聊天流不能满足此点，将带包轮次导向有包约束的AnswerService流程，保留无包普通聊天，不私自新增一种永久明文回答存储。检索原文证据与固定包合并遵守同一总限额；无证据失败不调用模型。科研Planner的参数/执行契约不变。
-- [ ] **56.3 前端先写失败测试再实现。** KnowledgeAnswer增加引用多选、“用于当前研究”、保存原文批注；EvidenceSelection展示当前对话已选包、来源数、取消选择、失效及重选。ArticleNotes增加source_comment/research展示和显式保存研究笔记；研究笔记只保存用户正文和能力ID。App/API串联turn冻结。处理异步切换、取消、409冲突、源失效、离线隐藏来源和刷新恢复；React转义文本、不使用模型URL。运行相关Vitest确认缺行为红灯，再实现。不得静默清空用户尚未保存的个人输入。
-- [ ] **56.4 新增浏览器闭环。** evidence.spec.ts在1280px与390px覆盖：文章→问答→选择实际引用→用于当前研究→下一轮带有效包→保存研究笔记→刷新→重建源→来源内容隐藏/用户笔记仍可编辑。使用固定API fixture的浏览器测试明确标注Mock；另用TestClient＋真实本地SQLite/引用验证跑同路径API集成，不以UI fixture充当服务端验收。截图保存ignored data/task56并目视核查。
-- [ ] **56.5 运行最终回归、提交并复盘。**
+- [x] **56.2 运行红灯并实现有限接入。** 先跑 `uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline pytest tests/integration/api/test_workbench_evidence.py tests/integration/api/test_workbench_knowledge.py -q` 确认缺少冻结/使用行为。随后实现会话选择、提交冻结及读取时核验。带证据轮次必须沿用已有可撤销知识回答发布机制；不得将生成文本直接存普通Message.content/事件供绕过验证读取。如果现有普通聊天流不能满足此点，将带包轮次导向有包约束的AnswerService流程，保留无包普通聊天，不私自新增一种永久明文回答存储。检索原文证据与固定包合并遵守同一总限额；无证据失败不调用模型。科研Planner的参数/执行契约不变。
+- [x] **56.3 前端先写失败测试再实现。** KnowledgeAnswer增加引用多选、“用于当前研究”、保存原文批注；EvidenceSelection展示当前对话已选包、来源数、取消选择、失效及重选。ArticleNotes增加source_comment/research展示和显式保存研究笔记；研究笔记只保存用户正文和能力ID。App/API串联turn冻结。处理异步切换、取消、409冲突、源失效、离线隐藏来源和刷新恢复；React转义文本、不使用模型URL。运行相关Vitest确认缺行为红灯，再实现。不得静默清空用户尚未保存的个人输入。
+- [x] **56.4 新增浏览器闭环。** evidence.spec.ts在1280px与390px覆盖：文章→问答→选择实际引用→用于当前研究→下一轮带有效包→保存研究笔记→刷新→重建源→来源内容隐藏/用户笔记仍可编辑。使用固定API fixture的浏览器测试明确标注Mock；另用TestClient＋真实本地SQLite/引用验证跑同路径API集成，不以UI fixture充当服务端验收。截图保存ignored data/task56并目视核查。
+- [x] **56.5 运行最终回归、提交并复盘。**
 
 ```powershell
 uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline pytest tests/unit/knowledge tests/unit/workbench tests/integration/api/test_knowledge_articles.py tests/integration/api/test_workbench_evidence.py tests/integration/api/test_workbench_knowledge.py tests/integration/api/test_knowledge_retrieval.py tests/integration/api/test_wiki.py -q

@@ -4,20 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from typing import Any
 from uuid import UUID, uuid4
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from bioagent.knowledge.hybrid import HybridRetriever, context_payload
+from bioagent.knowledge.hybrid import HybridResult, HybridRetriever, context_payload
 from bioagent.knowledge.retrieval import RetrievalEngine
 from bioagent.knowledge.retrieval_models import (
     AskEvent,
     AskRequest,
     AskTask,
+    ContextAudit,
     EvaluationControls,
     ModelAnswer,
+    RetrievalInfo,
     SearchHit,
+    SearchResponse,
     WikiSnapshot,
 )
 from bioagent.knowledge.store import KnowledgeError, _now
@@ -107,6 +111,9 @@ class AnswerService:
         wiki: Any = None,
     ) -> None:
         self.engine, self.profiles, self.adapter = engine, profiles, adapter
+        self.resolve_bundles: (
+            Callable[[UUID, tuple[UUID, ...]], tuple[SearchHit, ...]] | None
+        ) = None
         if wiki is None:
             from bioagent.knowledge.wiki import WikiService
 
@@ -155,6 +162,7 @@ class AnswerService:
         # A successful answer cannot continue to serve deleted or superseded evidence.
         if task.status == "COMPLETED":
             try:
+                self._check_bundles(task)
                 self._check_source_epochs(task)
                 if task.evaluation is not None:
                     self._check_evaluation(task.evaluation, task.fixed_scope)
@@ -225,6 +233,8 @@ class AnswerService:
         snapshot: ModelSnapshot | None = None,
         model: Any = None,
         wiki_fixed: tuple[WikiSnapshot, ...] | None = None,
+        evidence_conversation_id: UUID | None = None,
+        evidence_bundle_ids: tuple[UUID, ...] = (),
     ) -> AskTask:
         if len(self._tasks) >= 16:
             raise KnowledgeError("ASK_QUEUE_FULL")
@@ -253,6 +263,8 @@ class AnswerService:
         identity = uuid4()
         prefix = f"/api/v1/knowledge/asks/{identity}"
         task = AskTask(
+            evidence_conversation_id=evidence_conversation_id,
+            evidence_bundle_ids=evidence_bundle_ids,
             id=identity,
             status="QUEUED",
             model_profile_id=request.model_profile_id,
@@ -301,6 +313,43 @@ class AnswerService:
         self._update(identity, status=status, **changes)
         self._event(identity, "status", {"status": status})
 
+    def _check_bundles(self, task: AskTask) -> tuple[SearchHit, ...]:
+        if not task.evidence_bundle_ids:
+            return ()
+        if self.resolve_bundles is None or task.evidence_conversation_id is None:
+            raise KnowledgeError("EVIDENCE_STALE")
+        return self.resolve_bundles(task.evidence_conversation_id, task.evidence_bundle_ids)
+
+    def _bundle_result(self, task: AskTask) -> HybridResult:
+        hits = self._check_bundles(task)
+        size = len(json.dumps(context_payload(hits, ()), ensure_ascii=False).encode("utf-8"))
+        if not hits or size > 24000:
+            raise KnowledgeError("EVIDENCE_LIMIT")
+        audit = ContextAudit(
+            original_sent=len(hits),
+            original_bytes=size,
+            context_bytes=size,
+            sent_chunk_ids=tuple(h.chunk.id for h in hits),
+            selection_version="explicit-bundles.v1",
+        )
+        return HybridResult(
+            SearchResponse(
+                code="OK",
+                items=hits,
+                retrieval=RetrievalInfo(
+                    method="explicit-bundles",
+                    model_identity="explicit-bundles",
+                    dimension=0,
+                    index_revisions=task.fixed_revisions or (),
+                    scope=task.fixed_scope,
+                ),
+            ),
+            (),
+            "rag",
+            None,
+            audit,
+        )
+
     async def _run(self, identity: str, request: AskRequest, prepared_model: Any = None) -> None:
         stage = "retrieving"
         try:
@@ -310,15 +359,19 @@ class AnswerService:
                 self._status(identity, "RETRIEVING")
                 task = self.get(identity)
                 self._check_source_epochs(task)
-                result = await asyncio.to_thread(
-                    self.hybrid.retrieve,
-                    request.question,
-                    [str(base) for base in request.knowledge_base_ids],
-                    request.mode,
-                    task.fixed_revisions or (),
-                    task.wiki_snapshot,
-                    request.evaluation.context_max_bytes if request.evaluation else 24000,
-                    strict=request.evaluation is not None,
+                result = (
+                    self._bundle_result(task)
+                    if task.evidence_bundle_ids
+                    else await asyncio.to_thread(
+                        self.hybrid.retrieve,
+                        request.question,
+                        [str(base) for base in request.knowledge_base_ids],
+                        request.mode,
+                        task.fixed_revisions or (),
+                        task.wiki_snapshot,
+                        request.evaluation.context_max_bytes if request.evaluation else 24000,
+                        strict=request.evaluation is not None,
+                    )
                 )
                 page = result.page
                 self._update(
@@ -386,6 +439,7 @@ class AnswerService:
                     self._update(identity, input_token_upper_bound=upper, input_bytes=input_bytes)
                 self.hybrid.check(task.wiki_snapshot, result.navigation)
                 self._check_source_epochs(task)
+                self._check_bundles(task)
                 response = await model.ainvoke(messages)
                 usage = getattr(response, "usage_metadata", None)
                 if isinstance(usage, dict) and all(
@@ -415,6 +469,7 @@ class AnswerService:
                     self.engine.validate(match.reference, page.items)
                     refs.append(match.reference)
                 # Keep same lock order as retrieval: engine then knowledge transaction.
+                self._check_bundles(task)
                 with self.engine._lock, self.engine.store._db():
                     if request.evaluation is not None:
                         self._check_evaluation(request.evaluation, request.knowledge_base_ids)

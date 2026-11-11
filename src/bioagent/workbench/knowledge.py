@@ -16,6 +16,12 @@ from bioagent.workbench.store import WorkbenchStore
 class WorkbenchKnowledge:
     def __init__(self, store: WorkbenchStore, answers: AnswerService) -> None:
         self.store, self.answers = store, answers
+        self.answers.resolve_bundles = self.resolve_bundles
+
+    def resolve_bundles(self, conversation: UUID, identities: tuple[UUID, ...]) -> tuple[Any, ...]:
+        from bioagent.knowledge.evidence import EvidenceService
+
+        return EvidenceService(self).resolve(conversation, identities)
 
     def snapshot(self, bases: tuple[UUID, ...]) -> tuple[UUID, ...]:
         return self.answers.engine.snapshot([str(key) for key in bases]) if bases else ()
@@ -63,6 +69,10 @@ class WorkbenchKnowledge:
             wiki_fixed=turn.knowledge_wiki_snapshot,
             snapshot=ModelSnapshot.model_validate(turn.model_snapshot.model_dump()),
             model=model,
+            evidence_conversation_id=turn.conversation_id
+            if turn.frozen_evidence_bundle_ids
+            else None,
+            evidence_bundle_ids=turn.frozen_evidence_bundle_ids,
         )
         self.store.update_turn_progress(turn.id, knowledge_ask_id=task.id)
         # Durable chat messages/events contain only this capability ID, never revoked answer text.

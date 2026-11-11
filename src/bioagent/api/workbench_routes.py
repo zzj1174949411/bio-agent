@@ -40,6 +40,7 @@ class UpdateProject(BaseModel):
 
 
 class UpdateConversation(UpdateProject):
+    selected_evidence_bundle_ids: tuple[UUID, ...] | None = Field(default=None, max_length=4)
     selected_profile_id: UUID | None = None
     selected_knowledge_base_ids: tuple[UUID, ...] | None = Field(default=None, max_length=16)
     knowledge_mode: Literal["rag", "hybrid"] | None = None
@@ -100,6 +101,13 @@ def update_conversation(
 ) -> Conversation:
     if payload.selected_profile_id is not None:
         deps.model_profiles.get(payload.selected_profile_id)
+    if payload.selected_evidence_bundle_ids is not None:
+        from bioagent.knowledge.evidence import EvidenceService
+
+        EvidenceService(_knowledge(identity, request, deps)).resolve(
+            identity, payload.selected_evidence_bundle_ids
+        )
+        deps.workbench.set_evidence_selection(identity, payload.selected_evidence_bundle_ids)
     if "selected_knowledge_base_ids" in payload.model_fields_set or payload.knowledge_mode:
         deps.workbench.bind_conversation_owner(identity, ensure_workbench_owner(request, response))
         for base in payload.selected_knowledge_base_ids or ():

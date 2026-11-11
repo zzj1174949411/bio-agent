@@ -74,6 +74,14 @@ def test_local_api_bundle_annotation_and_revocation(evidence_fixture, tmp_path):
             assert response.status_code == 201, response.text
             bundle = response.json()
             assert client.get(route + "/" + bundle["id"]).json() == bundle
+            selection_route = f"/api/v1/workbench/conversations/{f.chat.id}"
+            selected = client.patch(
+                selection_route, json={"selected_evidence_bundle_ids": [bundle["id"]]}
+            )
+            assert selected.status_code == 200, selected.text
+            assert client.get(selection_route + "/evidence-selection").json()[
+                "selected_evidence_bundle_ids"
+            ] == [bundle["id"]]
             note_route = f"/api/v1/knowledge/documents/{f.doc['id']}/notes"
             response = client.post(
                 note_route,
@@ -87,6 +95,19 @@ def test_local_api_bundle_annotation_and_revocation(evidence_fixture, tmp_path):
             )
             assert response.status_code == 201, response.text
             assert response.json()["source_status"] == "valid"
+            research = client.post(
+                note_route,
+                json={
+                    "kind": "research",
+                    "body": "my interpretation",
+                    "conversation_id": str(f.chat.id),
+                    "bundle_id": bundle["id"],
+                    "turn_id": str(f.turn.id),
+                    "ask_id": str(f.task.id),
+                },
+            )
+            assert research.status_code == 201, research.text
+            assert research.json()["source_content"]["answer"] == f.task.answer
             assert client.post(route, json={**payload, "path": "forged"}).status_code == 422
             assert (
                 client.post(
@@ -104,11 +125,85 @@ def test_local_api_bundle_annotation_and_revocation(evidence_fixture, tmp_path):
                 client.post(route, json=payload, headers={"X-CSRF-Token": "wrong"}).status_code
                 == 403
             )
+            import asyncio
+            import json
+            from uuid import uuid4
+
+            from bioagent.workbench.models import TurnModelSnapshot
+            from bioagent.workbench.turns import PreparedChat, TurnService
+
+            async def stream(messages):
+                raise AssertionError("Selected bundles cannot invoke tools or ordinary chat")
+                yield ""
+
+            class Model:
+                async def ainvoke(self, messages):
+                    evidence = json.loads(messages[-1].content)["evidence"]
+                    assert [e["chunk_id"] for e in evidence] == [str(f.cited_chunk_id)]
+                    return SimpleNamespace(
+                        content=json.dumps(
+                            {
+                                "answer": "selected discussion",
+                                "citations": [str(f.cited_chunk_id)],
+                            }
+                        )
+                    )
+
+            fixed = TurnModelSnapshot.model_validate(f.task.snapshot.model_dump())
+            service = TurnService(
+                f.wb, lambda *_: PreparedChat(fixed, stream, answer_model=Model())
+            )
+            service.bind_knowledge(f.service.bridge)
+            original_turns = deps.turn_service
+            deps.turn_service = service
+            f.wb.update_turn(f.turn.id, "RUNNING")
+            f.wb.complete_output(f.turn.id)
+            client.portal.call(service.start)
+            try:
+                submitted = client.post(
+                    selection_route + "/turns",
+                    json={
+                        "client_request_id": str(uuid4()),
+                        "text": "Discuss selected evidence",
+                        "profile_id": str(uuid4()),
+                    },
+                )
+                assert submitted.status_code == 202, submitted.text
+                new_turn = submitted.json()
+                assert new_turn["frozen_evidence_bundle_ids"] == [bundle["id"]]
+
+                async def finished():
+                    for _ in range(200):
+                        turn = f.wb.get_turn(new_turn["id"])
+                        if turn.status in {"COMPLETED", "FAILED"}:
+                            return turn
+                        await asyncio.sleep(0.02)
+                    raise AssertionError("turn did not finish")
+
+                final = client.portal.call(finished)
+                assert final.status == "COMPLETED" and final.run_id is None
+                assert (
+                    client.get(selection_route + f"/turns/{final.id}/knowledge").json()["answer"]
+                    == "selected discussion"
+                )
+                assert all(
+                    not m["content"]
+                    for m in client.get(selection_route + "/messages").json()["items"]
+                    if m["role"] == "assistant"
+                )
+            finally:
+                client.portal.call(service.close)
+                deps.turn_service = original_turns
             f.rebuild_source()
+            revoked = client.get(selection_route + f"/turns/{final.id}/knowledge").json()
+            assert revoked["answer"] is None and revoked["error_code"] == "EVIDENCE_STALE"
             assert client.get(route + "/" + bundle["id"]).status_code == 409
-            visible = client.get(note_route).json()["items"][0]
+            visible = next(
+                n for n in client.get(note_route).json()["items"] if n["body"] == "check"
+            )
             assert visible["body"] == "check" and visible["source_status"] == "stale"
             assert visible["source_content"] is None
+            assert all(n["source_content"] is None for n in client.get(note_route).json()["items"])
             client.cookies.clear()
             assert client.get(route + "/" + bundle["id"]).status_code == 403
         finally:
@@ -123,6 +218,7 @@ def test_research_run_integrity_uses_real_manifest_and_hashes(evidence_fixture, 
 
     import pytest
     from starlette.requests import Request
+
     sys.path.insert(0, str(Path(__file__).parent))
     from test_artifacts import _completed_app
 

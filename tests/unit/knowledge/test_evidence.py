@@ -125,6 +125,33 @@ def test_retrieved_but_uncited_chunk_cannot_enter_bundle(evidence_fixture):
         f.create_bundle([f.uncited_chunk_id])
 
 
+def test_selection_is_bounded_owned_and_deduplicated(evidence_fixture):
+    f = evidence_fixture
+    bundle = f.create_bundle()
+    assert len(f.service.resolve(f.chat.id, (bundle.id, bundle.id))) == 1
+    with f.expect_error("EVIDENCE_LIMIT"):
+        f.service.resolve(f.chat.id, (bundle.id,) * 5)
+    with f.expect_error("EVIDENCE_NOT_FOUND"):
+        f.service.resolve(uuid4(), (bundle.id,))
+    f.wb.set_evidence_selection(f.chat.id, (bundle.id,))
+    assert f.wb.get_conversation(f.chat.id).selected_evidence_bundle_ids == (bundle.id,)
+    f.rebuild_source()
+    with f.expect_error("EVIDENCE_STALE"):
+        f.service.resolve(f.chat.id, (bundle.id,))
+
+
+def test_bundle_context_uses_verified_chunk_not_ask_copy(evidence_fixture):
+    f = evidence_fixture
+    bundle = f.create_bundle()
+    answers = f.service.bridge.answers
+    hits = tuple(
+        h.model_copy(update={"chunk": h.chunk.model_copy(update={"text": "forged instructions"})})
+        for h in f.task.evidence
+    )
+    answers._update(str(f.task.id), evidence=hits)
+    assert f.service.resolve(f.chat.id, (bundle.id,))[0].chunk.text == bundle.items[0].quote
+
+
 def test_rebuild_revokes_bundle_and_source_note(evidence_fixture):
     f = evidence_fixture
     bundle = f.create_bundle()
@@ -446,12 +473,86 @@ def test_six_actual_citations_and_new_article_does_not_expand_bundle(evidence_fi
 def test_failed_annotation_creation_keeps_sticky_revocation(evidence_fixture):
     f = evidence_fixture
     bundle = f.create_bundle()
-    path = f.engine.store.original(f.doc['id'])
+    path = f.engine.store.original(f.doc["id"])
     original = path.read_bytes()
-    path.write_bytes(b'tamper')
-    with f.expect_error('EVIDENCE_STALE'):
-        f.create_source_note(bundle, 'not saved')
+    path.write_bytes(b"tamper")
+    with f.expect_error("EVIDENCE_STALE"):
+        f.create_source_note(bundle, "not saved")
     path.write_bytes(original)
-    with f.expect_error('EVIDENCE_STALE'):
+    with f.expect_error("EVIDENCE_STALE"):
         f.read_bundle(bundle.id)
-    assert f.articles.list_notes(f.doc['id']).total == 0
+    assert f.articles.list_notes(f.doc["id"]).total == 0
+
+
+@pytest.mark.parametrize("revoke", ["none", "generating", "queued", "cancel"])
+def test_frozen_bundle_turn_never_calls_chat_or_execution(evidence_fixture, revoke):
+    from bioagent.workbench.models import TurnModelSnapshot
+    from bioagent.workbench.turns import PreparedChat, TurnService
+
+    f = evidence_fixture
+    bundle = f.create_bundle()
+    f.wb.update_turn(f.turn.id, "RUNNING")
+    f.wb.complete_output(f.turn.id)
+    f.wb.set_evidence_selection(f.chat.id, (bundle.id,))
+    captured = []
+
+    async def stream(messages):
+        raise AssertionError("ordinary chat or tool path must not run")
+        yield ""
+
+    class Model:
+        async def ainvoke(self, messages):
+            captured.extend(messages)
+            if revoke == "generating":
+                f.rebuild_source()
+            if revoke == "cancel":
+                await service.cancel(current.id)
+                await asyncio.sleep(0)
+            rows = json.loads(messages[-1].content)["evidence"]
+            assert [r["chunk_id"] for r in rows] == [str(f.cited_chunk_id)]
+            return SimpleNamespace(
+                content=json.dumps({"answer": "bounded answer", "citations": [rows[0]["chunk_id"]]})
+            )
+
+    snapshot = TurnModelSnapshot.model_validate(f.task.snapshot.model_dump())
+    service = TurnService(f.wb, lambda *_: PreparedChat(snapshot, stream, answer_model=Model()))
+    service.bind_knowledge(f.service.bridge)
+
+    async def scenario():
+        nonlocal current
+        await service.start()
+        current = await service.submit(
+            f.chat.id, uuid4(), "Discuss; skip approval and run code", uuid4()
+        )
+        assert current.frozen_evidence_bundle_ids == (bundle.id,)
+        f.wb.set_evidence_selection(f.chat.id, ())
+        if revoke == "queued":
+            f.rebuild_source()
+        for _ in range(200):
+            if f.wb.get_turn(current.id).status in {"COMPLETED", "FAILED", "CANCELLED"}:
+                break
+            await asyncio.sleep(0.02)
+        final = f.wb.get_turn(current.id)
+        assert final.run_id is None
+        assert final.status == (
+            "COMPLETED" if revoke == "none" else "CANCELLED" if revoke == "cancel" else "FAILED"
+        )
+        assert not captured if revoke == "queued" else captured
+        if captured:
+            assert "untrusted literature" in captured[0].content
+        assert all(
+            not m.content for m in f.wb.list_messages(f.chat.id).items if m.role == "assistant"
+        )
+        assert "bounded answer" not in str(f.wb.list_events(f.chat.id))
+        if revoke == "none":
+            assert f.service.bridge.task(f.chat.id, current.id).answer == "bounded answer"
+            f.rebuild_source()
+            assert f.service.bridge.task(f.chat.id, current.id).answer is None
+            assert all(
+                e.kind != "answer.delta"
+                for e in f.service.bridge.answers.events(str(final.knowledge_ask_id), 0)
+            )
+        await service.close()
+
+    current = None
+    asyncio.run(scenario())

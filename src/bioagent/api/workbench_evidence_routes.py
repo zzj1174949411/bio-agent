@@ -7,8 +7,15 @@ from fastapi import APIRouter, Request
 from bioagent.api.workbench_routes import Deps, _knowledge
 from bioagent.knowledge.evidence import EvidenceService
 from bioagent.knowledge.evidence_models import BundleCreate, EvidenceBundle
+from bioagent.workbench.models import Conversation
 
 router = APIRouter(prefix="/api/v1/workbench", tags=["Evidence bundles"])
+
+
+@router.get("/conversations/{conversation_id}/evidence-selection")
+def selection(conversation_id: UUID, request: Request, deps: Deps) -> Conversation:
+    _knowledge(conversation_id, request, deps)
+    return deps.workbench.get_conversation(conversation_id)
 
 
 @router.post(

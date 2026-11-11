@@ -87,7 +87,7 @@ def test_pre_knowledge_json_records_restore_with_empty_defaults(tmp_path):
             for row in store._db.execute(f"SELECT id,record FROM {table}").fetchall():
                 record = json.loads(row["record"])
                 for field in tuple(record):
-                    if "knowledge" in field:
+                    if "knowledge" in field or "evidence_bundle" in field:
                         del record[field]
                 store._db.execute(
                     f"UPDATE {table} SET record=? WHERE id=?", (json.dumps(record), row["id"])
@@ -96,6 +96,8 @@ def test_pre_knowledge_json_records_restore_with_empty_defaults(tmp_path):
         assert store.get_conversation(chat.id).selected_knowledge_base_ids == ()
         restored = store.get_turn(turn.id)
         assert restored.knowledge_base_ids == restored.knowledge_revisions == ()
+        assert restored.frozen_evidence_bundle_ids == ()
+        assert store.get_conversation(chat.id).selected_evidence_bundle_ids == ()
         assert restored.knowledge_ask_id is None
         assert store.list_messages(chat.id).items[0].knowledge_ask_id is None
 

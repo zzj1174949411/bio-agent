@@ -38,6 +38,24 @@ def evidence_bytes(items: list[BundleItem]) -> int:
 
 
 class EvidenceService:
+    def resolve(self, conversation: UUID, identities: tuple[UUID, ...]) -> tuple[Any, ...]:
+        """Resolve only explicitly selected citations; never widen to a base search."""
+        if len(identities) > 4:
+            raise KnowledgeError("EVIDENCE_LIMIT")
+        items, hits = {}, {}
+        # Each get owns its sticky-revocation transaction. Do not wrap in another db context.
+        for identity in identities:
+            bundle = self.get(conversation, identity)
+            for item in bundle.items:
+                key = item.reference.chunk_id
+                items[key] = item
+                hit = self.bridge.hit(conversation, bundle.turn_id, key)
+                chunk = self.bridge.answers.engine.validate(hit.reference, (hit,))
+                hits[key] = hit.model_copy(update={"chunk": chunk})
+        if len(items) > 6 or evidence_bytes(list(items.values())) > 24000:
+            raise KnowledgeError("EVIDENCE_LIMIT")
+        return tuple(hits.values())
+
     def __init__(
         self,
         bridge: WorkbenchKnowledge,

@@ -12,6 +12,10 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
+  evidenceSelection(chat:string):Promise<Conversation> {return this.request(`/workbench/conversations/${chat}/evidence-selection`);}
+  evidenceBundle(chat:string,id:string):Promise<import('./evidence').EvidenceBundle> {return this.request(`/workbench/conversations/${chat}/evidence-bundles/${id}`);}
+  createEvidenceBundle(chat:string,turn:string,ask:string,ids:string[]):Promise<import('./evidence').EvidenceBundle> {return this.request(`/workbench/conversations/${chat}/evidence-bundles`,{method:'POST',body:JSON.stringify({turn_id:turn,ask_id:ask,chunk_ids:ids})});}
+  createSourceNote(doc:string,payload:Record<string,unknown>):Promise<ArticleNote> {return this.request(`/knowledge/documents/${doc}/notes`,{method:'POST',body:JSON.stringify(payload)});}
   articleMetadata(id: string): Promise<ArticleMetadata> { return this.request(`/knowledge/documents/${id}/metadata`); }
   saveArticleMetadata(id: string, payload: MetadataUpdate): Promise<ArticleMetadata> { return this.request(`/knowledge/documents/${id}/metadata`, {method:'PATCH', body:JSON.stringify(payload)}); }
   articles(base: string, query: URLSearchParams): Promise<ArticlePage<Article>> { return this.request(`/knowledge/bases/${base}/articles?${query}`); }
@@ -46,7 +50,7 @@ export class ApiClient {
   updateProject(id: string, payload: { title?: string; archived?: boolean }): Promise<Project> { return this.request(`/workbench/projects/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
   conversations(projectId: string): Promise<{ items: Conversation[] }> { return this.request(`/workbench/conversations?project_id=${encodeURIComponent(projectId)}`); }
   createConversation(projectId: string, title: string): Promise<Conversation> { return this.request("/workbench/conversations", { method: "POST", body: JSON.stringify({ project_id: projectId, title }) }); }
-  updateConversation(id: string, payload: { title?: string; archived?: boolean; selected_profile_id?: string | null; selected_knowledge_base_ids?: string[]; knowledge_mode?: "rag" | "hybrid" }): Promise<Conversation> { return this.request(`/workbench/conversations/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
+  updateConversation(id: string, payload: { title?: string; archived?: boolean; selected_profile_id?: string | null; selected_knowledge_base_ids?: string[]; knowledge_mode?: "rag" | "hybrid"; selected_evidence_bundle_ids?: string[] }): Promise<Conversation> { return this.request(`/workbench/conversations/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
   messages(conversationId: string): Promise<{ items: Message[] }> { return this.request(`/workbench/conversations/${conversationId}/messages`); }
   submitTurn(conversationId: string, text: string, datasetIds: string[] = [], profileId?: string): Promise<Turn> {
     return this.request(`/workbench/conversations/${conversationId}/turns`, { method: "POST", body: JSON.stringify({ client_request_id: crypto.randomUUID(), text, dataset_ids: datasetIds, profile_id: profileId }) });

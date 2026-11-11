@@ -1,3 +1,14 @@
+## Task56 工作台证据与研究笔记（2026-11-11）
+
+- 执行聊天`01a1ca5e-2e22-7882-be6c-c9946821f5e2`；统筹`01a1ca18-8649-74c0-966f-ebb324c0592a`。既有worktree/agent分支，起点f886c86，唯一实现写入者，无子代理或新聊天。
+- 会话最多4包，提交冻结；跨包去重6条/完整原文证据24000 UTF8 bytes。旧JSON默认空。模型前、发布前、历史/SSE/预览重验；get各自保留sticky撤销事务，不因外层失败复活旧来源。实际送模chunk从规范索引校验返回，历史ask正文副本篡改不能成为模型输入。
+- 带包轮次仅讨论显式所选引用，走原AnswerService能力ID发布链，无普通消息正文或工作台事件文本副本，不追加检索或进入工具执行。无包行为保留，原科研计划/hash/审批契约不改；需要发起分析时先移除证据选择。当前未实现自动结果解读工作流。
+- 前端引用选择/用于研究/移除/失效预览、原文批注与研究笔记显式保存；文章详情可读来源及状态，用户文字与系统来源分开。来源失效/离线隐藏正文而保留草稿；CAS旧revision与保存锁保留。按会话key隔离迟到返回。run关联继续使用55后端完整性验证，UI本轮只显式关联ask/bundle。
+- 业务红灯1 failed/38 passed（缺resolve）；另历史ask正文篡改红灯1 failed后修复。最终规定Python集合221 passed/69.08s，无跳过，5条既有matrix operation ID警告；真实TestClient冻结/回答/撤销闭环单文件3 passed/9.94s。Ruff通过（既有ACL warning），mypy121源文件通过。前端28文件/66项通过，typecheck/build通过；规定Playwright4 passed/3 skipped，跳过为未启用旧本地真实解析/模型服务器环境开关。新浏览器用例为Mock HTTP fixture，不能当服务端验收；另有真实SQLite/索引/引用验证TestClient链路，模型为Mock。
+- 1280/390px截图位于ignored data/task56/screenshots，已目视检查选择说明、窄屏、文本转义、失效后用户文字可编辑；文档与精确文件/失败修复/门禁见docs/reviews/2026-11-11-task56-integration.md和docs/personal-articles.md。pre-commit/cached/commit结果以收尾记录和Git为准。
+- 54–56整体复盘：元数据、私人文字、可撤销原文能力分层完成；引用身份/存活不代表语义支持或问答准确率提升。当前带包讨论为固定证据上下文，不是自动科研结果解读。Jev/Zotero/网页/Markdown/重排/新统计流程均未实施。完成后停写，交统筹独立验收，不自行进入57。
+- renv/activate.R原SHA256保持A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A；不暂存用户文件、运行数据/产物或凭据，不读Key、不下载模型/升级依赖、不执行统计、不使用用户8000/旧付费额度、不push/merge。无Task56功能阻塞，3项旧浏览器环境验收保留限制。
+
 # Bio-Agent 当前状态
 
 **最后更新：** 2026-11-11

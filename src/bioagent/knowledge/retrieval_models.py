@@ -117,7 +117,7 @@ class SearchHit(Record):
 
 
 class RetrievalInfo(Record):
-    method: Literal["bm25+dense-rrf60"]
+    method: Literal["bm25+dense-rrf60", "explicit-bundles"]
     model_identity: str
     dimension: int
     index_revisions: tuple[UUID, ...]
@@ -215,6 +215,8 @@ class ModelAnswer(Record):
 
 
 class AskTask(Record):
+    evidence_conversation_id: UUID | None = None
+    evidence_bundle_ids: tuple[UUID, ...] = ()
     id: UUID
     status: Literal[
         "QUEUED",

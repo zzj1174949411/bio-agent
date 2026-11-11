@@ -429,9 +429,7 @@ class ConfiguredChatFactory:
                     args = json.loads("".join(fragments))
                 except json.JSONDecodeError as error:
                     raise ValueError("MODEL_ACTION_INVALID") from error
-                action = _validated_model_action(
-                    pending_names.get(call_id), args, mcp_names
-                )
+                action = _validated_model_action(pending_names.get(call_id), args, mcp_names)
                 marker = json.dumps(action, sort_keys=True, separators=(",", ":"))
                 actions[marker] = action
             for action in actions.values():
@@ -626,6 +624,14 @@ class TurnService:
             self._capacity()
             selected = profile_id or conversation.selected_profile_id
             bases = conversation.selected_knowledge_base_ids
+            bundle_ids = conversation.selected_evidence_bundle_ids
+            if bundle_ids:
+                if self._knowledge is None:
+                    raise WorkbenchError("KNOWLEDGE_NOT_SELECTED")
+                hits = await asyncio.to_thread(
+                    self._knowledge.resolve_bundles, conversation_id, bundle_ids
+                )
+                bases = tuple(dict.fromkeys(h.reference.base_id for h in hits))
             revisions = (
                 await asyncio.to_thread(self._knowledge.snapshot, bases)
                 if self._knowledge and bases
@@ -650,8 +656,9 @@ class TurnService:
                 requested_profile_id=profile_id,
                 knowledge_base_ids=bases,
                 knowledge_revisions=revisions,
-                knowledge_mode=conversation.knowledge_mode,
+                knowledge_mode="rag" if bundle_ids else conversation.knowledge_mode,
                 knowledge_wiki_snapshot=wiki_snapshot,
+                frozen_evidence_bundle_ids=bundle_ids,
             )
             self._pending.append(_Job(turn.id, prepared))
             self._wake.set()
@@ -744,6 +751,16 @@ class TurnService:
             if self._closed or self.store.get_turn(job.turn_id).status != TurnStatus.QUEUED:
                 return
             turn = self.store.update_turn(job.turn_id, TurnStatus.RUNNING)
+            if turn.frozen_evidence_bundle_ids:
+                user = next(
+                    m
+                    for m in self.store.list_messages(turn.conversation_id).items
+                    if m.turn_id == turn.id and m.role == "user"
+                )
+                await self._run_knowledge(
+                    turn, KnowledgeAskAction(kind="knowledge_ask", question=user.content), job.model
+                )
+                return
             buffered: list[str] = []
             buffered_bytes = 0
 

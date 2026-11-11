@@ -158,3 +158,9 @@ th,td { text-align: left; border: 1px solid var(--line); padding: 7px 9px; overf
 .article-detail form input, .article-detail form select { width: 100%; }
 .article-detail form input[type=checkbox] { width: auto; }
 @media (max-width: 600px) { .article-library .article-detail .article-fields { grid-template-columns: minmax(0, 1fr); } }
+[aria-label='研究证据选择'] { flex-shrink: 0; width: 100%; max-width: clamp(840px, 82%, 1200px); margin: 0 auto; padding: 0 30px 10px; max-height: 25vh; overflow: auto; overflow-wrap: anywhere; }
+[aria-label='研究证据选择']:empty { display: none; }
+[aria-label='引用选择与笔记'] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+[aria-label='引用选择与笔记'] label:has(textarea) { display: grid; gap: 6px; flex: 1 0 100%; }
+[aria-label='引用选择与笔记'] textarea { width: 100%; min-height: 80px; }
+@media(max-width:899px) { [aria-label='研究证据选择'] { max-width: 100%; padding: 0 14px 10px; } }
