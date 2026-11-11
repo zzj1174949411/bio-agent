@@ -6,9 +6,11 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task55后端已完成本地验收，等待统筹独立验收；Task56未开始，未经统筹验收不进入下一任务。
+**当前阶段：** Task55后端在7b52561实现，统筹独立31项回归通过，已准许进入Task56工作台接入与研究笔记闭环。
 
 ## Task55 有限证据包与来源笔记（2026-11-11）
+
+统筹验收：7b52561的13份文件与撤销/预算/归属实现已核对，父窗口独立31 passed/23.49s，提交diff检查通过，原renv SHA256未变。执行聊天55已停写；下一项56由统筹新建聊天，聊天ID创建后登记。详见[Task55复核](../reviews/2026-11-11-task55-evidence.md)。
 
 - 协调：执行聊天`01a1ca44-de0f-7d71-90f7-07f9d08f93df`，统筹`01a1ca18-8649-74c0-966f-ebb324c0592a`；起点9c1c08f，唯一实现写入者。本任务完成后停写，无新聊天/子代理。
 - 新EvidenceService与独立workbench_evidence_routes；包创建仅接受turn_id/ask_id/实际引用chunk IDs，限制1–6条与整个items规范JSON24000 UTF8字节，不截断。固定source SHA256、parse/index/epoch、mode/wiki与审计，规范hash稳定；新增持久化记录只有ID/坐标/快照hash，不复制原文/回答/Wiki陈述。元数据不撤销，新文章不扩大包。

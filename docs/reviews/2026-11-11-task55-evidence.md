@@ -53,3 +53,7 @@ Python统一前缀`uv --cache-dir data/task54-planning/uv-cache run --no-sync --
 - 无前端修改，按计划不重复浏览器测试。完整集合含基础安装导入测试。既有用户renv哈希未变。
 
 收尾：13份任务文件pre-commit退出0，5 hooks Passed，YAML/TOML/JSON因无适用文件3项Skipped；首次共享缓存只读失败，按工具权限流程正常本地重跑通过，无依赖下载。指定文件diff检查退出0。明确暂存/cached检查与任务提交后以Git最终状态为准；仅保留用户renv改动。
+
+## 统筹独立验收
+
+执行聊天停写后，统筹核对提交7b52561及13份文件，复核持久记录不含Wiki正文、完整SourceSpan预算、来源批注范围、锁顺序和持久撤销实现。独立运行test_evidence.py、test_workbench_evidence.py、test_knowledge_articles.py，隔离`data/task55/parent-acceptance`：31 passed in23.49s，退出0。提交diff检查退出0，工作区只保留用户renv且SHA256与起点一致。结合执行聊天完整152项与静态检查证据，同意进入Task56；未运行外部模型或统计拟合。
