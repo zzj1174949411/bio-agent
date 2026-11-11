@@ -49,7 +49,7 @@
 
 **依赖：** 新规格已批准；不依赖证据包、真实LLM、解析模型或统计运行。
 
-- [ ] **54.1 编写存储与API失败测试。** 新建 test_articles.py、test_knowledge_articles.py。用 KnowledgeStore.import_pdf 导入最小PDF字节，不启动Docling。以下为明确的存储接口及核心测试起点；实现可返回Pydantic记录，测试使用属性访问。
+- [x] **54.1 编写存储与API失败测试。** 新建 test_articles.py、test_knowledge_articles.py。用 KnowledgeStore.import_pdf 导入最小PDF字节，不启动Docling。以下为明确的存储接口及核心测试起点；实现可返回Pydantic记录，测试使用属性访问。
 
 ```python
 from bioagent.knowledge.articles import ArticleStore
@@ -74,10 +74,10 @@ def test_edit_does_not_rebuild_or_lose_metadata(tmp_path):
 
 额外覆盖：默认读不创建行；重复DOI提示但不合并；title/author/doi/year/tags/reading_status/favorite全部边界和严格类型；全量更新旧revision409；标签AND、文本筛选与稳定分页；跨库和删除不可见；个人笔记增删改/重启/并发/不执行HTML；禁止客户端填写AI标志、来源字段或路径。
 
-- [ ] **54.2 运行红灯。** `uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline pytest tests/unit/knowledge/test_articles.py tests/integration/api/test_knowledge_articles.py -q`。预期因ArticleStore/契约不存在或目标行为缺失失败，记录实际输出。现有知识测试不得因导入重模型而失败。
-- [ ] **54.3 实现模型、事务与API。** ArticleStore接收KnowledgeStore，使用其现有事务/目录边界。article_metadata独立于documents；默认revision0，修改CAS revision+1；notes新建revision1。元数据GET/PATCH、articles列表和notes GET/POST/PATCH/DELETE依规格路径。删除笔记使用expected_revision查询参数；PATCH使用JSON expected_revision。先只开放personal，source_comment/research必须返回明确不支持请求，不伪造来源功能。notes表为后续来源链接预留独立可空引用JSON列，不复制原文或模型回答。list方法返回items、total、limit、offset；重复DOI标志仅比较当前库活跃文章。更新title不改filename。注册路由与错误码，基础安装不导入重依赖。
-- [ ] **54.4 先写前端失败测试并实现界面。** ArticleDetail/ArticleNotes侧重元数据和个人文本；KnowledgeManager新增筛选、收藏、阅读状态和详情入口，保留上传/解析/索引/Wiki功能。为切换库/文章时的迟到响应、409保留未保存编辑、标签与作者输入、空默认值、读写错误写测试。保存后显示服务端规范值，跨库筛选条件不得偷偷扩大范围。新增articles.spec.ts，fixture API覆盖实际用户操作；浏览器至少1280px与390px。先运行单测确认缺失行为红灯，再实现。
-- [ ] **54.5 验收与提交。** 运行下列命令并记录计数、退出码、真实跳过/失败及修复：
+- [x] **54.2 运行红灯。** `uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline pytest tests/unit/knowledge/test_articles.py tests/integration/api/test_knowledge_articles.py -q`。预期因ArticleStore/契约不存在或目标行为缺失失败，记录实际输出。现有知识测试不得因导入重模型而失败。
+- [x] **54.3 实现模型、事务与API。** ArticleStore接收KnowledgeStore，使用其现有事务/目录边界。article_metadata独立于documents；默认revision0，修改CAS revision+1；notes新建revision1。元数据GET/PATCH、articles列表和notes GET/POST/PATCH/DELETE依规格路径。删除笔记使用expected_revision查询参数；PATCH使用JSON expected_revision。先只开放personal，source_comment/research必须返回明确不支持请求，不伪造来源功能。notes表为后续来源链接预留独立可空引用JSON列，不复制原文或模型回答。list方法返回items、total、limit、offset；重复DOI标志仅比较当前库活跃文章。更新title不改filename。注册路由与错误码，基础安装不导入重依赖。
+- [x] **54.4 先写前端失败测试并实现界面。** ArticleDetail/ArticleNotes侧重元数据和个人文本；KnowledgeManager新增筛选、收藏、阅读状态和详情入口，保留上传/解析/索引/Wiki功能。为切换库/文章时的迟到响应、409保留未保存编辑、标签与作者输入、空默认值、读写错误写测试。保存后显示服务端规范值，跨库筛选条件不得偷偷扩大范围。新增articles.spec.ts，fixture API覆盖实际用户操作；浏览器至少1280px与390px。先运行单测确认缺失行为红灯，再实现。
+- [x] **54.5 验收与提交。** 运行下列命令并记录计数、退出码、真实跳过/失败及修复：
 
 ```powershell
 uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline pytest tests/unit/knowledge/test_articles.py tests/unit/knowledge/test_store.py tests/integration/api/test_knowledge_articles.py tests/integration/api/test_knowledge.py -q

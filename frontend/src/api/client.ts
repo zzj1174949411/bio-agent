@@ -1,4 +1,5 @@
 import type { MatrixDraft } from "../features/chat/MatrixImport";
+import type { Article, ArticleMetadata, ArticleNote, ArticlePage, MetadataUpdate } from './articles';
 import type { Conversation, GeoImportState, GeoSearchRequest, GeoSearchState, GeoSelection, GeoSourceState, McpServer, Message, ModelProfile, Project, SkillDetail, SkillRecord, ToolDescriptor, ToolPolicy, Turn } from "./types";
 import { parseEventBlock, type WorkbenchEvent } from "./events";
 import { wikiPath, type WikiRequest, type WikiPreflight, type WikiList, type WikiPage, type WikiJob } from "./wiki";
@@ -11,6 +12,13 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
+  articleMetadata(id: string): Promise<ArticleMetadata> { return this.request(`/knowledge/documents/${id}/metadata`); }
+  saveArticleMetadata(id: string, payload: MetadataUpdate): Promise<ArticleMetadata> { return this.request(`/knowledge/documents/${id}/metadata`, {method:'PATCH', body:JSON.stringify(payload)}); }
+  articles(base: string, query: URLSearchParams): Promise<ArticlePage<Article>> { return this.request(`/knowledge/bases/${base}/articles?${query}`); }
+  articleNotes(id: string, offset=0): Promise<ArticlePage<ArticleNote>> { return this.request(`/knowledge/documents/${id}/notes?offset=${offset}`); }
+  createArticleNote(id: string, body: string): Promise<ArticleNote> { return this.request(`/knowledge/documents/${id}/notes`, {method:'POST',body:JSON.stringify({body,kind:'personal'})}); }
+  updateArticleNote(id: string, note: string, body: string, revision: number): Promise<ArticleNote> { return this.request(`/knowledge/documents/${id}/notes/${note}`, {method:'PATCH',body:JSON.stringify({body,expected_revision:revision})}); }
+  deleteArticleNote(id: string, note: string, revision: number): Promise<void> { return this.request(`/knowledge/documents/${id}/notes/${note}?expected_revision=${revision}`, {method:'DELETE'}); }
   private csrf: string | null = null;
   constructor(private readonly base = "/api/v1") {}
 

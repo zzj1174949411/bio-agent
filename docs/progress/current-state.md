@@ -6,13 +6,23 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** 用户已批准个人文章知识库书面设计，授权每个完整编号任务新建聊天，由原聊天统筹。Task54→55→56依次实施，当前下一项为Task54文章管理与个人笔记；新功能尚未实现。
+**当前阶段：** Task54文章管理与个人笔记已实现并通过下列检查，等待统筹独立验收；仅统筹验收后派发Task55。Task55/56未实施，不自动启动。
+
+## Task54 文章管理与个人笔记（2026-11-11）
+
+- 协调：执行聊天`01a1ca2a-4b0b-7041-90cd-bf83896f033c`，统筹`01a1ca18-8649-74c0-966f-ebb324c0592a`；起点61c6f77，既有worktree与agent/bio-agent-mvp，唯一实现写入者为本执行聊天。不新建worktree/聊天，不派子代理。
+- 独立article_metadata与article_notes表复用KnowledgeStore事务；默认读不创建元数据行、CAS修订、跨重启、Unicode标签/DOI规范化、当前库重复DOI提示、参数化SQL筛选/分页。元数据编辑不更改原文/hash/parse/index。个人笔记纯文本，有独立可空source_reference_json预留；API拒绝客户端来源/AI字段，source_comment/research明确422/NOTE_KIND_UNSUPPORTED。删除文档/库后接口不可见。
+- 前端新增文章列表/筛选/详情与个人笔记，保留原上传/解析/索引/Wiki。切换库/文章忽略迟到响应；409保留草稿。统筹预审指出草稿竞态后，先补红灯3失败/2通过，再修为5通过：保存字段暂时禁用、笔记刷新保留dirty文字及原revision。
+- TDD：后端首次1个收集错误（article_models不存在）；前端两个新组件分别因尚不存在而失败。明确种类错误码红灯1 failed（REQUEST_INVALID不满足NOTE_KIND_UNSUPPORTED），修复后纳入最终回归。语法错误/环境临时目录错误不计功能红灯。
+- 最终指定Python集合36 passed in12.89s；Vitest26文件/63 passed；typecheck/build退出0；Playwright articles.spec.ts两个宽度1280/390px为2 passed in3.4s。Ruff通过（既有ACL warning），mypy118 source files通过。旧检索/Wiki/工作台专项55 passed in30.91s。21份任务文件pre-commit退出0：5 hooks通过，3项YAML/TOML/JSON无适用文件跳过。使用Mock和合成PDF，不调用真实模型/读取凭据/联网下载或重跑统计拟合。
+- 使用说明docs/personal-articles.md；精确文件、命令和限制见docs/reviews/2026-11-11-task54-articles.md。提交前hooks/cached检查及commit以Git收尾为准。保留renv原SHA256 A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A，根data/runs与旧调用台账不操作，未使用用户8000、不push/merge。
+- Task55契约：ArticleStore(raw)复用catalog.sqlite事务；NoteRecord(id/base_id/document_id/kind/body/revision/created_at/updated_at)目前仅personal，article_notes.source_reference_json可空且当前接口不暴露正文引用；扩展来源类型时必须加入实际证据与撤销验证，不能让个人笔记变成RAG证据。元数据修订不撤销来源；原document UUID仍为唯一文章身份。
 
 ## 个人文章知识库设计（2026-11-11）
 
 用户确认“仓库内独立知识模块＋统一接口”，首轮聚焦文章管理、笔记与证据包接入。已核对现有 document/retrieval/answer/workbench 契约，设计见 [个人文章知识库与证据接入](../superpowers/specs/2026-11-11-personal-article-knowledge-design.md)。先复用现有 PDF 导入；元数据独立于解析/索引，笔记与原文事实分层，证据包沿用来源版本、归属和撤销校验。Jev、Zotero、Markdown/网页与重排分别留作独立扩展，原文 RAG 继续默认。
 
-本轮仅新增设计文档与本进度记录，不运行付费模型、不改实现/依赖、不重启服务、不迁移数据。保留已有 `renv/activate.R` 未提交改动及主目录 data/runs。书面规格自检已核对范围、版本/撤销、接口、并发与验收条件；提交前检查结果见下文。
+设计阶段仅新增设计文档与本进度记录，不运行付费模型、不改实现/依赖、不重启服务、不迁移数据。保留已有 `renv/activate.R` 未提交改动及主目录 data/runs。书面规格自检已核对范围、版本/撤销、接口、并发与验收条件；提交前检查结果见下文。
 
 验证：指定两份文档的 pre-commit 检查退出0，冲突标记、大小写冲突、大文件、私钥检查4项通过，Ruff/YAML/TOML/JSON因无适用文件跳过。首次 uv 默认缓存写入失败，改用项目 ignored 缓存；随后 pre-commit 共享数据库只读，经授权执行同一离线检查通过。全仓 `git diff --check` 报既有 `renv/activate.R` 空白，未修改该文件；本次文档单独 diff 检查通过。没有运行功能测试，文档检查不能代表新增功能已实现。
 

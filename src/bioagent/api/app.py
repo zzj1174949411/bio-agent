@@ -19,6 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from bioagent.api.dependencies import build_dependencies
 from bioagent.api.extension_routes import router as extension_router
 from bioagent.api.geo_routes import router as geo_router
+from bioagent.api.knowledge_article_routes import router as knowledge_article_router
 from bioagent.api.knowledge_retrieval_routes import router as retrieval_router
 from bioagent.api.knowledge_routes import router as knowledge_router
 from bioagent.api.local_access import LocalAccessMiddleware, is_workbench_path
@@ -152,6 +153,10 @@ def create_app(
     @app.exception_handler(KnowledgeError)
     async def knowledge_error(request: Request, error: KnowledgeError) -> JSONResponse:
         codes = {
+            "REVISION_CONFLICT": 409,
+            "NOTE_NOT_FOUND": 404,
+            "NOTE_KIND_UNSUPPORTED": 422,
+            "REQUEST_INVALID": 422,
             "BASE_NOT_FOUND": 404,
             "DOCUMENT_NOT_FOUND": 404,
             "JOB_NOT_FOUND": 404,
@@ -315,6 +320,7 @@ def create_app(
     app.include_router(geo_router)
     app.include_router(extension_router)
     app.include_router(knowledge_router)
+    app.include_router(knowledge_article_router)
     app.include_router(retrieval_router)
     app.include_router(wiki_router)
 
