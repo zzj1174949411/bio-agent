@@ -67,3 +67,9 @@ npm --prefix frontend run e2e -- articles.spec.ts evidence.spec.ts knowledge.spe
 收尾完整Python重跑：**221 passed, 5 warnings /69.08s**，无跳过；此前测试/前端环境失败均已区分，不计业务红灯。
 
 提交门禁：明确29份任务文件的pre-commit退出0（5 hooks通过，YAML/TOML/JSON无适用文件跳过）。首次cached检查发现6个前端文件EOF多余空行，已修复后重跑；最终cached/status以Git收尾为准。
+
+## 统筹独立验收与本轮结案
+
+执行聊天停写后，统筹核对提交24b64e6及任务文件，并独立重跑完整知识库/工作台/API集合：221 passed、5条既有OpenAPI warnings、70.14s，退出0；前端全量28文件、66 passed、4.22s，退出0。提交diff检查通过，renv SHA256保持起点值，工作区未混入任务外文件。实际模型上下文、排队/取消/撤销、旧JSON和API闭环测试已检查，1280px选择截图已独立目视核对；执行聊天宽窄屏/构建/静态证据及3项旧环境跳过均保留，不以Mock替代供应商验收。
+
+54–56由三个用户可见新聊天串行完成，统筹在每次验收后才派发下一项；预审发现的草稿竞态、Wiki正文复制、SourceSpan预算和历史正文副本问题均在对应任务先补红灯再修复。规格首轮范围已覆盖，本轮不新增57或Jev/Zotero等扩展，不push/merge。用户已有运行中的后端未重启，新Python功能需服务使用者重启当前开发版本后使用。
