@@ -72,3 +72,7 @@ Python命令统一前缀：`uv --cache-dir data/task54-planning/uv-cache run --n
 Task55可扩展ArticleStore与NoteRecord/source_reference_json，但来源正文必须动态核验及撤销，不能将引用复制为个人文本来绕过校验。文档UUID为唯一文章身份。元数据编辑不撤销原文；原文删除和重建继续沿用旧版本边界。Task55/56均未开始，54提交后停写，统筹验收后再派发。
 
 限制：单本地用户；全量字段替换，省略恢复默认；切换文章/库不会保存未提交草稿，需先保存或复制。冲突不自动合并。PDF入口复用已有受控原文接口，不另建预览缓存。相同DOI只是提示。本文工程验收不说明文献问答质量提高。
+
+## 统筹独立验收
+
+统筹在执行聊天停写后核对提交c67d797的21份文件与源代码，预审发现的两处草稿竞态已补红绿回归。独立重新运行本任务指定Python四文件集合，使用隔离`data/task54/parent-acceptance`：36 passed in13.09s；重新运行ArticleDetail/ArticleNotes/ArticleLibrary前端测试：3文件、6项通过。提交差异`git diff HEAD~1 HEAD --check`退出0，最终工作区只有既有renv/activate.R且SHA256与起点一致。执行聊天记录的全量前端、静态与宽窄屏浏览器证据已核对。统筹同意进入Task55；本轮未重复真实供应商或统计运行。

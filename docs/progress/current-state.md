@@ -6,9 +6,11 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task54文章管理与个人笔记已实现并通过下列检查，等待统筹独立验收；仅统筹验收后派发Task55。Task55/56未实施，不自动启动。
+**当前阶段：** Task54已在c67d797实现并通过统筹独立验收；当前下一项Task55有限证据包与有来源批注。由统筹创建新聊天依次实施，Task56尚未开始。
 
 ## Task54 文章管理与个人笔记（2026-11-11）
+
+统筹验收：执行聊天停写后，独立Python四文件回归36 passed/13.09s，前端详情/笔记/列表3文件6项通过，提交diff检查通过；renv SHA256与起点一致。核对21份提交与前端/浏览器证据后批准进入55。详见[Task54复核](../reviews/2026-11-11-task54-articles.md)。当前执行聊天54已停写，下一执行聊天55创建后登记ID；统筹不与执行者同时编辑。
 
 - 协调：执行聊天`01a1ca2a-4b0b-7041-90cd-bf83896f033c`，统筹`01a1ca18-8649-74c0-966f-ebb324c0592a`；起点61c6f77，既有worktree与agent/bio-agent-mvp，唯一实现写入者为本执行聊天。不新建worktree/聊天，不派子代理。
 - 独立article_metadata与article_notes表复用KnowledgeStore事务；默认读不创建元数据行、CAS修订、跨重启、Unicode标签/DOI规范化、当前库重复DOI提示、参数化SQL筛选/分页。元数据编辑不更改原文/hash/parse/index。个人笔记纯文本，有独立可空source_reference_json预留；API拒绝客户端来源/AI字段，source_comment/research明确422/NOTE_KIND_UNSUPPORTED。删除文档/库后接口不可见。
