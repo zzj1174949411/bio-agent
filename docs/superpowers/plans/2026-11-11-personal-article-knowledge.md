@@ -95,7 +95,7 @@ npm --prefix frontend run e2e -- articles.spec.ts --workers=1
 
 **依赖：** 54经统筹验收。该任务交付后端可用API，不增加聊天上下文或自动保存行为。
 
-- [ ] **55.1 编写失败测试。** 新建test_evidence.py、test_workbench_evidence.py，复用test_retrieval中的Mock embedding/vector fixture和既有工作台/AnswerService fixture，构造COMPLETED ask的真实citations，不运行供应商。核心案例名称/断言：
+- [x] **55.1 编写失败测试。** 新建test_evidence.py、test_workbench_evidence.py，复用test_retrieval中的Mock embedding/vector fixture和既有工作台/AnswerService fixture，构造COMPLETED ask的真实citations，不运行供应商。核心案例名称/断言：
 
 ```python
 def test_retrieved_but_uncited_chunk_cannot_enter_bundle(evidence_fixture):
@@ -118,12 +118,12 @@ def test_rebuild_revokes_bundle_and_source_note(evidence_fixture):
 
 evidence_fixture必须在本任务测试中实际定义以上辅助方法，用既有服务构造数据并验证调用，不以无意义桩返回目标状态。额外覆盖1/6/7条、UTF8字节限额、不截断、规范哈希、会话/turn/ask归属、未完成任务、scope/mode/wiki冻结、内容篡改、并发撤销、元数据编辑不失效、新增文章不扩大范围、重启持久化、不在消息/事件/记录新列复制原文。
 
-- [ ] **55.2 运行红灯。** `uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline pytest tests/unit/knowledge/test_evidence.py tests/integration/api/test_workbench_evidence.py -q`，须为缺失功能失败。记录失败原因，再实现。
-- [ ] **55.3 实现EvidenceService和API。** 服务依赖KnowledgeStore、AnswerService、WorkbenchStore，读取任务走既有WorkbenchKnowledge.task/hit与答案存活校验。输入只包含turn_id、ask_id、chunk_ids；服务端核验会话。持久化bundle身份、原文ref/SourceSpan坐标、快照、hash和审计，动态解析quote/context并核验规范hash；不存第二份易失效正文。bundle身份及created_at固定，hash只覆盖确定性版本化payload，不因读取时间变化。输出schema版本evidence-bundle.v1；正文与context上限24000 UTF8 bytes。公开source_status只表示引用存活，不表示语义正确。
+- [x] **55.2 运行红灯。** `uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline pytest tests/unit/knowledge/test_evidence.py tests/integration/api/test_workbench_evidence.py -q`，须为缺失功能失败。记录失败原因，再实现。
+- [x] **55.3 实现EvidenceService和API。** 服务依赖KnowledgeStore、AnswerService、WorkbenchStore，读取任务走既有WorkbenchKnowledge.task/hit与答案存活校验。输入只包含turn_id、ask_id、chunk_ids；服务端核验会话。持久化bundle身份、原文ref/SourceSpan坐标、快照、hash和审计，动态解析quote/context并核验规范hash；不存第二份易失效正文。bundle身份及created_at固定，hash只覆盖确定性版本化payload，不因读取时间变化。输出schema版本evidence-bundle.v1；正文与context上限24000 UTF8 bytes。公开source_status只表示引用存活，不表示语义正确。
 
 批注source_comment要求bundle_id与选中chunk的精确锚点；客户端不能提供来源正文或更换服务端scope。服务端解析并验证quote/SourceSpan，任意客户端偏移均需验证完整范围和原文字节。notes私人body与动态source_content分开。research保存机制供56调用，此时服务契约和归属校验须就绪，包所属会话与run关联以WorkbenchStore为准，所属文章必须是包来源之一。没有run时允许只关联知识回答。新增独立workbench_evidence_routes并装配，不扩大owner可见性。
-- [ ] **55.4 检查权限和撤销回归。** 沿用Host/Origin/CSRF、owner及稳定错误码；证据读取前后核验，迟到发布失败。删除document/base隐藏其笔记，重建只隐藏系统来源正文并保留用户文本。记录数据库快照与磁盘哈希之间竞态如何沿用现有来源epoch处理，禁止自动复活旧版本。
-- [ ] **55.5 验收与提交。**
+- [x] **55.4 检查权限和撤销回归。** 沿用Host/Origin/CSRF、owner及稳定错误码；证据读取前后核验，迟到发布失败。删除document/base隐藏其笔记，重建只隐藏系统来源正文并保留用户文本。记录数据库快照与磁盘哈希之间竞态如何沿用现有来源epoch处理，禁止自动复活旧版本。
+- [x] **55.5 验收与提交。**
 
 ```powershell
 uv --cache-dir data/task54-planning/uv-cache run --no-sync --offline pytest tests/unit/knowledge tests/integration/api/test_knowledge_articles.py tests/integration/api/test_workbench_evidence.py tests/integration/api/test_workbench_knowledge.py tests/integration/api/test_knowledge_retrieval.py tests/integration/api/test_wiki.py -q

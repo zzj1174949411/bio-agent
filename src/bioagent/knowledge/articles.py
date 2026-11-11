@@ -1,7 +1,10 @@
 """Transactional article catalog; no parser, model or network dependencies."""
 
+from __future__ import annotations
+
 import json
-from typing import Any
+from contextlib import nullcontext
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from bioagent.knowledge.article_models import (
@@ -15,11 +18,16 @@ from bioagent.knowledge.article_models import (
     NoteUpdate,
     ReadingStatus,
 )
+from bioagent.knowledge.evidence_models import SourceNoteCreate
 from bioagent.knowledge.store import KnowledgeError, KnowledgeStore, _now, identifier
+
+if TYPE_CHECKING:
+    from bioagent.knowledge.evidence import EvidenceService
 
 
 class ArticleStore:
-    def __init__(self, store: KnowledgeStore):
+    def __init__(self, store: KnowledgeStore, evidence: EvidenceService | None = None):
+        self.evidence = evidence
         self.store = store
         with store._db() as db:
             # Execute individually: executescript would commit an enclosing transaction.
@@ -31,7 +39,10 @@ class ArticleStore:
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL, source_reference_json TEXT)""")
 
     def metadata(self, document_id: str) -> ArticleMetadata:
-        with self.store._db() as db:
+        with (
+            self.evidence.bridge.answers.engine._lock if self.evidence else nullcontext(),
+            self.store._db() as db,
+        ):
             self.store.document(document_id)
             row = db.execute(
                 "SELECT payload FROM article_metadata WHERE document_id=?", (document_id,)
@@ -39,7 +50,10 @@ class ArticleStore:
             return ArticleMetadata.model_validate_json(row[0]) if row else ArticleMetadata()
 
     def update_metadata(self, document_id: str, update: MetadataUpdate) -> ArticleMetadata:
-        with self.store._db() as db:
+        with (
+            self.evidence.bridge.answers.engine._lock if self.evidence else nullcontext(),
+            self.store._db() as db,
+        ):
             current = self.metadata(document_id)
             if current.revision != update.expected_revision:
                 raise KnowledgeError("REVISION_CONFLICT")
@@ -78,7 +92,10 @@ class ArticleStore:
             or any(not t.strip() or len(t.strip()) > 64 for t in tags)
         ):
             raise KnowledgeError("REQUEST_INVALID")
-        with self.store._db() as db:
+        with (
+            self.evidence.bridge.answers.engine._lock if self.evidence else nullcontext(),
+            self.store._db() as db,
+        ):
             self.store.base(base_id)
             db.create_function("casefold", 1, lambda value: (value or "").casefold())
             params = {
@@ -134,7 +151,10 @@ class ArticleStore:
 
     def list_notes(self, document_id: str, *, limit: int = 50, offset: int = 0) -> NotePage:
         self._page(limit, offset)
-        with self.store._db() as db:
+        with (
+            self.evidence.bridge.answers.engine._lock if self.evidence else nullcontext(),
+            self.evidence._publication() if self.evidence else self.store._db() as db,
+        ):
             self.store.document(document_id)
             total = db.execute(
                 "SELECT count(*) FROM article_notes WHERE document_id=?", (document_id,)
@@ -151,18 +171,49 @@ class ArticleStore:
                 offset=offset,
             )
 
-    @staticmethod
-    def _note(row: dict[str, Any]) -> NoteRecord:
-        row.pop("source_reference_json", None)
+    def _note(self, row: dict[str, Any]) -> NoteRecord:
+        reference = row.pop("source_reference_json", None)
+        if reference:
+            payload = SourceNoteCreate.model_validate({**json.loads(reference), "body": ""})
+            row["source_reference"] = payload.model_dump(
+                mode="json", exclude={"body", "kind"}, exclude_none=True
+            )
+            row["source_status"] = "stale"
+            if self.evidence:
+                try:
+                    row["source_content"] = self.evidence.note_source(row["document_id"], payload)
+                    row["source_status"] = "valid"
+                except (KnowledgeError, ValueError):
+                    pass
         return NoteRecord(**row)
 
-    def create_note(self, document_id: str, payload: NoteCreate) -> NoteRecord:
-        with self.store._db() as db:
+    def create_note(self, document_id: str, payload: NoteCreate | SourceNoteCreate) -> NoteRecord:
+        with (
+            self.evidence.bridge.answers.engine._lock if self.evidence else nullcontext(),
+            self.evidence._publication() if self.evidence else self.store._db() as db,
+        ):
             doc = self.store.document(document_id)
+            reference = None
+            if isinstance(payload, SourceNoteCreate):
+                if self.evidence is None:
+                    raise KnowledgeError("EVIDENCE_INVALID")
+                self.evidence.note_source(document_id, payload)
+                reference = payload.model_dump_json(exclude={"body"}, exclude_none=True)
+                # Private user text is stored only in body; reference keeps no source text.
             now, key = _now(), str(uuid4())
             db.execute(
-                "INSERT INTO article_notes VALUES(?,?,?,?,?,?,?,?,NULL)",
-                (key, document_id, doc["base_id"], payload.kind, payload.body, 1, now, now),
+                "INSERT INTO article_notes VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    key,
+                    document_id,
+                    doc["base_id"],
+                    payload.kind,
+                    payload.body,
+                    1,
+                    now,
+                    now,
+                    reference,
+                ),
             )
             return self._note(
                 dict(db.execute("SELECT * FROM article_notes WHERE id=?", (key,)).fetchone())
@@ -170,7 +221,10 @@ class ArticleStore:
 
     def _current_note(self, document_id: str, note_id: str, revision: int) -> NoteRecord:
         self.store.document(document_id)
-        with self.store._db() as db:
+        with (
+            self.evidence.bridge.answers.engine._lock if self.evidence else nullcontext(),
+            self.evidence._publication() if self.evidence else self.store._db() as db,
+        ):
             row = db.execute(
                 "SELECT * FROM article_notes WHERE id=? AND document_id=?",
                 (identifier(note_id), document_id),
@@ -183,7 +237,10 @@ class ArticleStore:
             return note
 
     def update_note(self, document_id: str, note_id: str, payload: NoteUpdate) -> NoteRecord:
-        with self.store._db() as db:
+        with (
+            self.evidence.bridge.answers.engine._lock if self.evidence else nullcontext(),
+            self.evidence._publication() if self.evidence else self.store._db() as db,
+        ):
             note = self._current_note(document_id, note_id, payload.expected_revision)
             result = note.model_copy(
                 update={"body": payload.body, "revision": note.revision + 1, "updated_at": _now()}
@@ -195,6 +252,9 @@ class ArticleStore:
             return result
 
     def delete_note(self, document_id: str, note_id: str, expected_revision: int) -> None:
-        with self.store._db() as db:
+        with (
+            self.evidence.bridge.answers.engine._lock if self.evidence else nullcontext(),
+            self.evidence._publication() if self.evidence else self.store._db() as db,
+        ):
             self._current_note(document_id, note_id, expected_revision)
             db.execute("DELETE FROM article_notes WHERE id=?", (note_id,))

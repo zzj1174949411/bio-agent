@@ -27,6 +27,7 @@ from bioagent.api.matrix_routes import router as matrix_router
 from bioagent.api.model_routes import router as model_router
 from bioagent.api.routes import router
 from bioagent.api.wiki_routes import router as wiki_router
+from bioagent.api.workbench_evidence_routes import router as evidence_router
 from bioagent.api.workbench_routes import router as workbench_router
 from bioagent.config import Settings
 from bioagent.extensions.policy import ExtensionError
@@ -181,6 +182,8 @@ def create_app(
             "INDEX_OWNER_CONFLICT": 409,
             "INDEX_INTEGRITY_FAILED": 503,
             "EVIDENCE_INVALID": 422,
+            "EVIDENCE_LIMIT": 422,
+            "EVIDENCE_NOT_FOUND": 404,
             "EVIDENCE_STALE": 409,
             "ASK_NOT_FOUND": 404,
             "ASK_QUEUE_FULL": 429,
@@ -321,6 +324,7 @@ def create_app(
     app.include_router(extension_router)
     app.include_router(knowledge_router)
     app.include_router(knowledge_article_router)
+    app.include_router(evidence_router)
     app.include_router(retrieval_router)
     app.include_router(wiki_router)
 

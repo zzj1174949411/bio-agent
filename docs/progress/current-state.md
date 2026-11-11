@@ -6,7 +6,18 @@
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task54已在c67d797实现并通过统筹独立验收；当前下一项Task55有限证据包与有来源批注。由统筹创建新聊天依次实施，Task56尚未开始。
+**当前阶段：** Task55后端已完成本地验收，等待统筹独立验收；Task56未开始，未经统筹验收不进入下一任务。
+
+## Task55 有限证据包与来源笔记（2026-11-11）
+
+- 协调：执行聊天`01a1ca44-de0f-7d71-90f7-07f9d08f93df`，统筹`01a1ca18-8649-74c0-966f-ebb324c0592a`；起点9c1c08f，唯一实现写入者。本任务完成后停写，无新聊天/子代理。
+- 新EvidenceService与独立workbench_evidence_routes；包创建仅接受turn_id/ask_id/实际引用chunk IDs，限制1–6条与整个items规范JSON24000 UTF8字节，不截断。固定source SHA256、parse/index/epoch、mode/wiki与审计，规范hash稳定；新增持久化记录只有ID/坐标/快照hash，不复制原文/回答/Wiki陈述。元数据不撤销，新文章不扩大包。
+- source_comment/research兼容原notes API，body与能力引用分开；来源动态解析，重建/删除/篡改隐藏系统正文，保留用户文字。研究笔记run经当前会话归属及完整manifest/计划/GEO来源/所有结果hash验证；没有run可只关联ask。没有owner验证能力时不公开来源正文。
+- 重要修复：统筹预审后先补红灯2失败，去除Wiki导航陈述持久化并把SourceSpan正文计入预算；文件恢复后不可复活先1失败，再让_publication提交已观察的Ask撤销后返回错误，来源笔记也沿用此事务边界。
+- 最终计划指定Python集合152 passed in60.49s，无跳过；5条既有matrix路由OpenAPI operation ID警告。Ruff通过（既有ACL warning），mypy121 source files通过。基础安装不导入Torch/Docling回归包含在集合内。模型与embedding为Mock，索引/SQLite/TestClient/规范hash/合成manifest产物hash为真实本地验证，无供应商/统计执行。
+- 说明及准确调用接口见docs/personal-articles.md；红绿、完整文件清单、事务竞态限制见docs/reviews/2026-11-11-task55-evidence.md。收尾pre-commit/cached检查/commit以Git及review追加记录为准。
+- 保留用户renv SHA256 A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A；不操作用户8000、根data/runs、科研产物、凭据/旧付费额度，不下载或升级依赖，不push/merge。
+- 下一步仅供统筹：独立验收55后派发56，新增会话选择/提交冻结/模型前与发布前get校验，UI与研究笔记显式保存。Task55没有聊天上下文或前端选择能力，不能声称已完成54–56闭环。
 
 ## Task54 文章管理与个人笔记（2026-11-11）
 

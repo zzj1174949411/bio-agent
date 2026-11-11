@@ -16,3 +16,17 @@ API（前缀 `/api/v1/knowledge`，沿用本机Host/Origin/CSRF）：
 - PATCH `/documents/{id}/notes/{note_id}`：body与expected_revision；DELETE使用查询参数expected_revision。笔记按created_at、id降序。
 
 非法字段/类型/限额返回422/REQUEST_INVALID；source_comment与research创建当前明确返回422/NOTE_KIND_UNSUPPORTED。来源批注、有限证据包和聊天上下文接入留待Task55/56，不是本任务已交付功能。客户端不能写AI标记、来源锚点或主机路径。规范存储位于原知识库catalog.sqlite的独立表；不导出或复制原文/模型回答。
+
+## Task55 后端证据包与来源笔记
+
+证据包只接收当前会话已完成问答的实际引用，最多6项；整个items的规范JSON（包括SourceSpan.text、上下文与JSON开销）最多24000 UTF-8字节，超限整体422/EVIDENCE_LIMIT，不截断。source_status仅说明引用存活，不代表论文支持某个结论。
+
+- POST `/api/v1/workbench/conversations/{conversation_id}/evidence-bundles`，JSON为`{turn_id, ask_id, chunk_ids}`，返回201及evidence-bundle.v1。
+- GET 同路径`/{bundle_id}`，重新核验owner、turn冻结范围/mode/wiki、来源epoch、文件哈希及规范包SHA256；失效409/EVIDENCE_STALE。身份与created_at固定。
+- POST `/api/v1/knowledge/documents/{document_id}/notes` 保留`{kind:"personal", body}`。原文批注使用`{kind:"source_comment", body, conversation_id, bundle_id, chunk_id}`；来源锚点由服务器解析，不接收quote/偏移/路径。source_content.items只含选中chunk。
+- 研究笔记使用`{kind:"research", body, conversation_id, bundle_id? , chunk_id?, turn_id?, ask_id?, run_id?}`。必须提供bundle或完整turn_id/ask_id组合；文章必须是所给包来源之一，或仅提供ask时属于其实际引用。可同时提供bundle与ask。run必须属于当前会话，且已完成manifest、计划、GEO来源及所有结果文件哈希有效。无run可保存知识回答关联。
+- GET notes仍分页；返回用户body、source_reference（仅能力ID）、source_status（none/valid/stale）和动态source_content。PATCH body与DELETE仍用expected_revision；失效时可继续编辑用户文字。文档/库删除后笔记不可见。无法核验owner时来源正文隐藏。
+
+包与笔记的新增数据库列不复制原文、回答或Wiki陈述正文。来源重建/删除/篡改撤销；观察到篡改后，即使文件恢复也不复活旧ask。元数据修改不撤销，新文章不扩大旧包。纯文本笔记不参与检索或Wiki。
+
+Task55未修改前端，尚无选择证据用于下一轮、聊天冻结或保存笔记按钮；Task56负责UI和上下文闭环。上述接口沿用本机Host/Origin/CSRF及工作台owner cookie，不授予统计执行权限。

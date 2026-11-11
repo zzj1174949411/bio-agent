@@ -1,6 +1,6 @@
 """Article fields are user text, independent of immutable source revisions."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -96,7 +96,12 @@ class NoteUpdate(BaseModel):
     expected_revision: Annotated[StrictInt, Field(ge=1)]
 
 
-class NoteRecord(NoteCreate):
+class NoteRecord(BaseModel):
+    kind: Literal["personal", "source_comment", "research"]
+    body: str
+    source_status: Literal["none", "valid", "stale"] = "none"
+    source_content: dict[str, Any] | None = None
+    source_reference: dict[str, Any] | None = None
     id: str
     base_id: str
     document_id: str
