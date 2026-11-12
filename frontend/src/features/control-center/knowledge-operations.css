@@ -15,7 +15,7 @@
 .knowledge-operation-body ul { list-style:none; padding:0; margin:0; display:grid; gap:10px; }
 .knowledge-operation-body li { border:1px solid var(--line); border-radius:10px; padding:16px; display:grid; gap:10px; min-width:0; overflow-wrap:anywhere; }
 .knowledge-operation-body li button { white-space:normal; text-align:left; overflow-wrap:anywhere; }
-.knowledge-operation-body li span { font-size:13px; color:#365e52; }
+.knowledge-status { font-size:13px; width:fit-content; padding:3px 8px; border-radius:5px; color:var(--status-ink); background:var(--status-surface); border:1px solid var(--status-mark); }
 .knowledge-operation-body small { color:var(--muted); }
 .knowledge-operation-body small.knowledge-operation-error { color:#895219; }
 .knowledge-operation-detail { min-width:0; padding:18px; border:1px solid var(--line); border-radius:12px; overflow-wrap:anywhere; }

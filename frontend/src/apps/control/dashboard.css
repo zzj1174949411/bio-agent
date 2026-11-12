@@ -68,18 +68,19 @@
 .wall-bars { display:grid; gap:14px; min-height:154px; align-content:center; }
 .wall-bars>div { display:grid; grid-template-columns:65px 1fr 35px; gap:13px; align-items:center; font-size:11px; color:#9eb3ca; }
 .wall-bars>div>div { background:#1b3048; height:5px; border-radius:3px; overflow:hidden; }
-.wall-bars i { display:block; height:100%; border-radius:3px; }
+.wall-bars i { display:block; height:100%; border-radius:3px; background:var(--status-mark); }
 .wall-bars strong { text-align:right; color:#d3e1ed; font-weight:450; }
 .wall-footnote { margin:18px 0 0; color:#5c7b96; font-size:9px; }
 .wall-donut-layout { display:flex; align-items:center; gap:25px; min-height:154px; }
 .wall-donut { width:175px; height:175px; position:relative; flex:0 0 175px; }
 .wall-donut svg { width:100%; height:100%; }
+.wall-donut circle.control-status { stroke:var(--status-mark); }
 .wall-donut>div { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; }
 .wall-donut strong { font-weight:350; font-size:31px; letter-spacing:1px; }
 .wall-donut span { font-size:10px; color:#748faa; }
 .wall-legend { display:grid; gap:11px; padding:0; list-style:none; flex:1; font-size:11px; color:#9cb1c9; }
 .wall-legend li { display:flex; align-items:center; gap:8px; }
-.wall-legend i { display:block; width:6px; height:6px; border-radius:2px; }
+.wall-legend i { display:block; width:6px; height:6px; border-radius:2px; background:var(--status-mark); }
 .wall-legend strong { margin-left:auto; font-weight:450; color:#d9e4ef; }
 .wall-record-table { font-size:11px; }
 .record-head,.record-row { display:grid; grid-template-columns:minmax(0,1fr) 100px 145px; align-items:center; gap:14px; }
@@ -89,8 +90,7 @@
 .record-row strong { font-weight:450; color:#bdcfe1; }
 .record-row small { display:block; color:#537591; font-size:9px; font-family:monospace; overflow-wrap:anywhere; }
 .record-row time { color:#7391ad; font-size:10px; }
-.record-status { width:fit-content; padding:2px 8px; font-size:10px; color:#79cbb6; border:1px solid #3ab99433; border-radius:4px; background:#3ab9940c; }
-.state-failed,.state-unknown { color:#efc78f; border-color:#a77c3b55; background:#a77c3b11; }
+.record-status { width:fit-content; padding:2px 8px; font-size:10px; color:var(--status-ink); border:1px solid var(--status-mark); border-radius:4px; background:var(--status-surface); }
 .wall-source { display:flex; align-items:center; gap:9px; padding:17px 0; border-bottom:1px solid #21354a; font-size:11px; }
 .wall-source strong { font-weight:450; color:#a9bfd4; }
 .wall-source>span:last-child { margin-left:auto; color:#6888a3; font-size:10px; }
@@ -105,9 +105,7 @@
 .wall-footer nav { display:flex; gap:20px; }
 .wall-detail-view { padding:20px 0; }
 .operations-wall .control-sources article,.operations-wall .knowledge-operation-libraries { background:#132b3b; }
-.operations-wall .control-badge { background:#19443e; color:#8be1cd; }
 .operations-wall .control-notice { background:#5a422522; color:#ebc289; border:1px solid #5a4225; }
-.operations-wall .knowledge-operation-body li span { color:#88c8be; }
 @media(min-width:1600px) { .operations-wall { padding-left:4vw; padding-right:4vw; } .wall-intro { margin:30px 0; } .wall-panel { padding:24px 28px; } .wall-bars { min-height:170px; } .wall-donut { width:190px; height:190px; flex-basis:190px; } }
 @media(max-width:1450px) { .wall-grid { grid-template-columns:1.1fr 1fr; } .wall-sources { grid-column:2; grid-row:2; } .wall-recent { grid-column:1; grid-row:2; } .wall-donut-layout { gap:15px; } .wall-donut { width:150px; height:150px; flex-basis:150px; } .portal-icon { width:50px; flex-basis:50px; } .portal-action { display:none; } .wall-portal h2 span { display:block; margin-left:0; } .record-head,.record-row { grid-template-columns:minmax(0,1fr) 80px; } .record-head>span:last-child,.record-row time { display:none; } }
 @media(max-width:900px) { .wall-header { grid-template-columns:1fr auto; min-height:90px; } .wall-title { grid-row:2; grid-column:1/-1; padding-bottom:20px; } .wall-brand { padding-top:15px; } .wall-clock { padding-top:15px; } .wall-title h1 { font-size:24px; } .wall-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } .wall-portals { grid-template-columns:1fr; } .wall-scope { display:none; } .wall-live { font-size:10px; } }

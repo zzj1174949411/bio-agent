@@ -22,8 +22,7 @@
 .control-tasks li { padding: 16px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; display: grid; gap: 10px; }
 .control-tasks li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
 .control-tasks button { text-align: left; overflow-wrap: anywhere; white-space: normal; max-width: 100%; font-family: monospace; }
-.control-badge { border-radius: 5px; padding: 4px 8px; background: #eaf0ef; color: #365e52; }
-.control-badge.failed, .control-badge.unknown { background: #fff0df; color: #895219; }
+.control-badge { border-radius: 5px; padding: 4px 8px; background: var(--status-surface); color: var(--status-ink); border:1px solid var(--status-mark); }
 .control-detail { position: sticky; top: 0; border: 1px solid var(--line); border-radius: 12px; padding: 20px; overflow-wrap: anywhere; min-width: 0; }
 .control-detail h2 { margin-top: 0; font-size: 17px; }
 .control-detail dt { color: var(--muted); font-size: 12px; margin-top: 15px; }
