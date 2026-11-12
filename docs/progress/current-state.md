@@ -1,12 +1,24 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-11-11
+**最后更新：** 2026-11-12
+
+## Task57 科研中台（已完成，本地提交）
+
+用户确认本地单用户、复用工作台的六阶段方案。本聊天只领取 Task57 中台总览与只读任务中心，不启动58–62。设计：`docs/superpowers/specs/2026-11-12-research-control-center-design.md`；实施：`docs/superpowers/plans/2026-11-12-control-center-task57.md`。来源固定本机Bio-Agent/RAG，状态快照不证明进程存活、不虚构百分比。后续任务顺序为知识库运营、评测结果中心、复盘、用量台账、模型/API、评测执行闭环。
+
+分支agent/bio-agent-mvp，worktree `.worktrees/bio-agent-mvp`，起点b657fac。保留用户 `renv/activate.R`；不动根data/runs、旧模型预算、用户8000，不真实调用模型、不执行统计、不push/merge。验证与完成状态以本节收尾记录和Git为准。
+
+已实现固定本机Bio-Agent/RAG只读汇总、来源健康、任务筛选/详情、5秒串行刷新和断线历史快照；PARSED等待索引，坏manifest不算成功，损坏记录更新时间为null。使用与限制见[科研管理中台](../control-center.md)，完整红绿、环境问题、门禁与文件边界见[Task57验证](../reviews/2026-11-12-task57-control-center.md)。
+
+最终指定Python集合69 passed/1 skipped/105.48s，跳过为Windows符号链接权限，5条既有matrix OpenAPI警告；Ruff通过、mypy125源文件通过。前端原工作区71项/typecheck/build通过；针对仅含本任务的索引导出快照再次29文件71 passed/5.64s，typecheck/build退出0。Playwright宽窄屏2 passed/2.8s，截图已目视检查。23份精确暂存文件pre-commit适用5项Passed、3项无适用文件Skipped，cached diff通过。全部为本地合成数据/Mock，未运行真实模型、解析或统计。
+
+并发边界：用户与统筹确认会话归属隔离聊天暂停，Git索引由本聊天收尾。其workbench_owner/routes、ownerSession及相关前端/后端测试改动不纳入Task57提交；保留给该聊天继续。renv原SHA256保持不变。本任务23文件已在本地提交，commit hook适用检查通过且已恢复其他未暂存改动，最终提交号以Git为准。本次结束后下一项Task58知识库运营需单独细化规格和计划，不自动实施58。
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task54–56已分别在三个新聊天实现、提交并通过统筹独立验收；整体复盘完成，本轮停止扩展，不自动启动Task57。功能提交为c67d797、7b52561、24b64e6，均在agent/bio-agent-mvp本地，未push/merge。
+**上一轮阶段（2026-11-11）：** Task54–56已分别在三个新聊天实现、提交并通过统筹独立验收；整体复盘完成后停止扩展。2026-11-12用户另行授权Task57中台，最新状态见顶部。54–56功能提交为c67d797、7b52561、24b64e6，均在agent/bio-agent-mvp本地，未push/merge。
 
 统筹最终验收：在三个执行聊天全部停写后，独立重跑最终知识库/工作台/API集合221 passed/70.14s（5条既有matrix OpenAPI警告），前端全量28文件66 passed/4.22s；提交diff检查通过，renv原SHA256未变。核对Task56代码、能力ID发布链、队列/撤销与实际模型上下文测试及浏览器截图。执行聊天的静态/typecheck/build检查通过；浏览器4通过、3旧环境用例跳过的限制保留。详见[Task56验收与整体复盘](../reviews/2026-11-11-task56-integration.md)。用户使用步骤见[个人文章知识库](../personal-articles.md)。
 

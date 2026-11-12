@@ -3,6 +3,19 @@ import { expect, test, vi } from "vitest";
 import { App } from "./App";
 import { ApiClient } from "./api/client";
 
+test("control center opens from sidebar and returns to chat", async () => {
+  const api = new ApiClient();
+  vi.spyOn(api, "bootstrap").mockResolvedValue();
+  vi.spyOn(api, "projects").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "profiles").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "knowledgeBases").mockResolvedValue({ items: [] });
+  render(<App api={api} />);
+  fireEvent.click(await screen.findByRole('button', { name: '管理中台' }));
+  expect(await screen.findByRole('heading', { name: '科研管理中台' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回聊天' }));
+  expect(screen.queryByRole('heading', { name: '科研管理中台' })).toBeNull();
+});
+
 test("a late conversation creation cannot navigate away from the user's new project", async () => {
   localStorage.clear(); const api = new ApiClient(); const projects = [{ id: "a", title: "项目A", archived: false }, { id: "b", title: "项目B", archived: false }];
   vi.spyOn(api, "bootstrap").mockResolvedValue(); vi.spyOn(api, "projects").mockResolvedValue({ items: projects });

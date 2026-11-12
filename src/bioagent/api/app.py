@@ -16,6 +16,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from bioagent.api.control_center_routes import router as control_center_router
 from bioagent.api.dependencies import build_dependencies
 from bioagent.api.extension_routes import router as extension_router
 from bioagent.api.geo_routes import router as geo_router
@@ -316,6 +317,7 @@ def create_app(
         matrix_request_bytes=max_request_bytes,
     )
     app.include_router(router)
+    app.include_router(control_center_router)
     app.include_router(model_router)
     app.include_router(workbench_router)
     app.include_router(matrix_router)

@@ -12,6 +12,7 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
+  controlSnapshot(): Promise<import('./controlCenter').ControlSnapshot> { return this.request('/control-center/snapshot'); }
   evidenceSelection(chat:string):Promise<Conversation> {return this.request(`/workbench/conversations/${chat}/evidence-selection`);}
   evidenceBundle(chat:string,id:string):Promise<import('./evidence').EvidenceBundle> {return this.request(`/workbench/conversations/${chat}/evidence-bundles/${id}`);}
   createEvidenceBundle(chat:string,turn:string,ask:string,ids:string[]):Promise<import('./evidence').EvidenceBundle> {return this.request(`/workbench/conversations/${chat}/evidence-bundles`,{method:'POST',body:JSON.stringify({turn_id:turn,ask_id:ask,chunk_ids:ids})});}

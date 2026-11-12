@@ -1,0 +1,46 @@
+import { test, expect } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+
+for (const width of [1280, 390]) test(`control center sources, filtering and offline snapshot ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 });
+  const identity = 'b8b439c9-c576-4f87-ae41-69e0810c38c9';
+  let offline = false;
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/bootstrap')) return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path.endsWith('/control-center/snapshot')) {
+      if (offline) return route.fulfill({ status: 503, json: { detail: { code: 'UNAVAILABLE' } } });
+      return route.fulfill({ json: {
+        observed_at: '2026-11-12T08:00:00Z',
+        sources: [
+          { id: 'bioagent', label: 'Bio-Agent 分析', availability: 'AVAILABLE', observed_at: '2026-11-12T08:00:00Z', truncated: false, issue_count: 0, error_code: null },
+          { id: 'rag', label: 'RAG 文献处理', availability: 'DEGRADED', observed_at: '2026-11-12T08:00:00Z', truncated: false, issue_count: 1, error_code: null },
+        ],
+        tasks: [
+          { id: `bioagent:${identity}`, native_id: identity, source_id: 'bioagent', kind: 'analysis', raw_status: 'AWAITING_APPROVAL', status: 'WAITING', stage: 'AWAITING_APPROVAL', updated_at: '2026-11-12T07:00:00Z', started_at: null, qc_status: 'WARN', evidence_status: 'INDEX_ONLY' },
+          { id: 'rag:paper', native_id: 'paper', source_id: 'rag', kind: 'document', raw_status: 'PARSED', status: 'WAITING', stage: 'PARSED', updated_at: '2026-11-12T06:00:00Z', started_at: null, qc_status: null, evidence_status: 'SOURCE_RECORD' },
+        ], counts: { PREPARING: 0, QUEUED: 0, WAITING: 2, RUNNING: 0, SUCCEEDED: 0, FAILED: 0, CANCELLED: 0, UNKNOWN: 0 },
+      } });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto('/');
+  if (width === 390) await page.getByRole('button', { name: '项目与对话', exact: true }).click();
+  await page.getByRole('button', { name: '管理中台', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '科研管理中台' })).toBeVisible();
+  await page.getByRole('button', { name: `查看任务 ${identity}` }).click();
+  await expect(page.getByLabel('任务详情')).toContainText('WARN');
+  await page.getByLabel('任务来源', { exact: true }).selectOption('rag');
+  await expect(page.getByLabel('任务列表')).toContainText('paper');
+  await expect(page.getByLabel('任务列表')).not.toContainText(identity);
+  await page.getByLabel('任务来源', { exact: true }).selectOption('');
+  await page.getByRole('button', { name: `查看任务 ${identity}` }).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await mkdir('../data/task57/screenshots', { recursive: true });
+  await page.getByLabel('科研管理中台', { exact: true }).evaluate(element => { element.scrollTop = 0; });
+  await page.screenshot({ path: `../data/task57/screenshots/control-${width}.png`, fullPage: true });
+  offline = true;
+  await page.getByRole('button', { name: '刷新任务' }).click();
+  await expect(page.getByRole('alert')).toHaveText('连接中断，以下为历史快照。');
+  await expect(page.getByRole('button', { name: `查看任务 ${identity}` })).toBeVisible();
+});

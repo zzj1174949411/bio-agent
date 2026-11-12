@@ -18,6 +18,7 @@ def is_workbench_path(path: str) -> bool:
             "/api/v1/geo",
             "/api/v1/extensions",
             "/api/v1/knowledge",
+            "/api/v1/control-center",
         )
     )
 
