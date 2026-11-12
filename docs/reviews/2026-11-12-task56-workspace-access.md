@@ -28,4 +28,16 @@ Python命令统一前缀 `uv --cache-dir data/task54-planning/uv-cache run --no-
 
 仅本任务API四文件、后端五份测试、ownerSession/ChatWorkspace/EvidenceSelection及测试、owner-session浏览器回归、规格/计划/review/current-state及两份使用文档。中台App/布局/client、静态路由及用户renv不暂存。统筹已给独占提交窗口；pre-commit/cached/commit及隔离测试结果在收尾追加。
 
+## 统筹独立验收与本机部署
+
+修复提交为8f573be；随后独立入口提交6d09eef，双方停写后统一部署。统筹独立静态审查无阻塞项，提出的有效standalone Cookie不能绕过错误聊天关联回归已补充并通过。
+
+ignored `data/task56/workspace-access/parent_acceptance.py`先在旧逻辑复现无Cookie证据选择403，再对最终提交复跑退出0：旧绑定/未绑定、畸形Cookie、清Cookie后的资料读取与保存、Mock消息完成、独立新app重启和请求防护均通过。仅一次合成Mock调用，无真实模型。另导出cf0804a源码并确认实际导入路径，对同一个openai_compatible参数作隔离对照，1 passed/36.41s；新旧隔离均通过，不将此前扩展波动归因于本修复，也不抹去失败记录。
+
+现场先用SQLite backup API备份，确认无QUEUED/RUNNING/WAITING_USER聊天后，仅停止核对过的本项目PID34464，通过既有启动脚本在127.0.0.1:8000启动新PID33244。启动脚本执行R依赖加载检查，未执行统计分析。health200；根、中台、Agent、知识库及Agent深链均200。最终dist/index.html SHA256为1daeef085f59e0be9e15e0bad35abcce50a745334958094e82627f6ecb9316f6，Agent HTML为b093365469c6a1b870877fcca86eb62da2933c30eceab555dfc66f491274bf73，与构建者报告一致。
+
+真实HTTP请求不携带旧Cookie时，旧chat与first的evidence-selection、first矩阵和消息列表均200。真实Chrome从127.0.0.1切换到localhost的独立站点存储后，选择旧first，历史消息正常显示，无原资源核验错误或恢复链接；这是独立站点会话验收，两个浏览器context及清Cookie由前述自动化覆盖。未删除用户浏览器Cookie，未发送实际聊天消息或调用真实模型。截图位于ignored `data/task56/workspace-access/live/clean-session-first.jpg`。
+
+更新前后对conversations、messages、conversation_owners的全部行排序序列化并比较SHA256，三表均完全相同，数量分别3/34/3。备份与仅含计数/摘要的before、after记录保存在ignored `data/task56/workspace-access/live`；用户renv原SHA256不变。后续Task58.2中台状态颜色修复属于另一聊天新范围，不纳入本次访问修复结论。
+
 收尾：精确暂存22文件；pre-commit适用5项Passed、YAML/TOML/JSON无适用文件Skipped，cached diff --check退出0。最后Ruff通过、mypy129源文件通过。已获统筹独占提交窗口，创建含任务56编号的本地commit，提交号及未提交状态以最终Git为准。中台58.1和用户renv保持未提交，不部署，不启动59。
