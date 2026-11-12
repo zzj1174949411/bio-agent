@@ -10,6 +10,13 @@ const snapshot = {
   counts: { RUNNING: 1, QUEUED: 0, WAITING: 0, FAILED: 0, SUCCEEDED: 0, CANCELLED: 0, PREPARING: 0, UNKNOWN: 0 },
 };
 
+test('opens knowledge operations tab', async () => {
+  const api = { controlSnapshot: vi.fn().mockResolvedValue(snapshot), controlKnowledge: vi.fn().mockResolvedValue({observed_at:'2026-11-12T00:00:00Z',bases:[],bases_truncated:false,scope_total:0,status_counts:{},filtered_total:0,items:[],limit:25,offset:0}) } as unknown as ApiClient;
+  render(<ControlCenter api={api} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole('tab',{name:'知识库运营'}));
+  expect(await screen.findByRole('heading',{name:'知识库运营'})).toBeTruthy();
+});
+
 test('shows source stages, filters and explains monitoring limits', async () => {
   const api = { controlSnapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as ApiClient;
   render(<ControlCenter api={api} onClose={() => {}} />);

@@ -4,12 +4,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
+from bioagent.api.control_center_knowledge_routes import router as knowledge_router
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
 from bioagent.api.routes import list_runs
 from bioagent.control_center.models import ControlSnapshot, SourceBatch, TaskSummary
 from bioagent.control_center.service import build_snapshot, normalize_status
 
 router = APIRouter(prefix="/api/v1/control-center", tags=["Control center"])
+router.include_router(knowledge_router)
 Deps = Annotated[DependencyContainer, Depends(get_dependencies)]
 
 

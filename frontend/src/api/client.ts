@@ -12,6 +12,7 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
+  controlKnowledge(query: URLSearchParams, signal?: AbortSignal): Promise<import('./controlKnowledge').KnowledgeSnapshot> { return this.request(`/control-center/knowledge?${query}`, { signal }); }
   controlSnapshot(): Promise<import('./controlCenter').ControlSnapshot> { return this.request('/control-center/snapshot'); }
   evidenceSelection(chat:string):Promise<Conversation> {return this.request(`/workbench/conversations/${chat}/evidence-selection`);}
   evidenceBundle(chat:string,id:string):Promise<import('./evidence').EvidenceBundle> {return this.request(`/workbench/conversations/${chat}/evidence-bundles/${id}`);}
