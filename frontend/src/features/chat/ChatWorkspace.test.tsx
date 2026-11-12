@@ -1,11 +1,13 @@
+import * as ownerSession from "../../api/ownerSession";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
-import { ApiClient } from "../../api/client";
+import { ApiClient, ApiError } from "../../api/client";
 import { ChatWorkspace, emptyDraft, type ChatDraft } from "./ChatWorkspace";
 
 const chat = (id: string) => ({ id, project_id: "p", title: id, archived: false, selected_profile_id: "model" });
 function apiFixture() {
+  vi.spyOn(ownerSession, "ensureOwnerSession").mockResolvedValue(undefined);
   const api = new ApiClient();
   vi.spyOn(api, "messages").mockResolvedValue({ items: [] });
   vi.spyOn(api, "matrixLatest").mockResolvedValue(null);
@@ -19,6 +21,56 @@ function apiFixture() {
   return api;
 }
 const profiles = [{ id: "model", label: "Mock", provider: "ollama", model: "mock", base_url: "http://localhost", credential_configured: false }];
+
+test('owner conflict retains the message draft and explains access recovery', async () => {
+  const api = apiFixture();
+  vi.mocked(api.submitTurn).mockRejectedValue(new ApiError('CONVERSATION_OWNER_CONFLICT',409));
+  render(<Harness api={api}/>);
+  fireEvent.change(screen.getByLabelText('消息'), {target:{value:'保留我的草稿'}});
+  fireEvent.click(screen.getByLabelText('发送'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('需要恢复访问授权');
+  expect(screen.getAllByRole('link', {name:'查看访问恢复步骤'})[0]).toHaveAttribute('href','/api/v1/workbench/owner-help');
+  expect(screen.getByLabelText('消息')).toHaveValue('保留我的草稿');
+});
+
+test('workspace initializes ownership before reading protected resources', async () => {
+  const api = apiFixture(); let ready!: () => void;
+  vi.spyOn(ownerSession, 'ensureOwnerSession').mockImplementation(() => new Promise<void>(resolve => {ready = resolve;}));
+  vi.spyOn(api, 'evidenceSelection').mockResolvedValue(chat('a'));
+  render(<Harness api={api}/>);
+  expect(api.messages).not.toHaveBeenCalled();
+  expect(api.matrixLatest).not.toHaveBeenCalled();
+  expect(api.evidenceSelection).not.toHaveBeenCalled();
+  await act(async () => {ready();});
+  await waitFor(() => expect(api.messages).toHaveBeenCalledWith('a'));
+  expect(api.evidenceSelection).toHaveBeenCalledWith('a');
+});
+
+test('network failure keeps connection guidance and draft', async () => {
+  const api = apiFixture();
+  vi.mocked(api.submitTurn).mockRejectedValue(new TypeError('offline'));
+  render(<Harness api={api}/>);
+  fireEvent.change(screen.getByLabelText('消息'), {target:{value:'离线草稿'}});
+  fireEvent.click(screen.getByLabelText('发送'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('请检查连接');
+  expect(screen.getByLabelText('消息')).toHaveValue('离线草稿');
+});
+
+test('initialization failure prevents resource reads and submission while retaining draft', async () => {
+  const api = apiFixture();
+  vi.spyOn(ownerSession, 'ensureOwnerSession').mockRejectedValue(new TypeError('offline'));
+  vi.spyOn(api, 'evidenceSelection');
+  render(<Harness api={api}/>);
+  await screen.findByText(/无法初始化浏览器授权/);
+  fireEvent.change(screen.getByLabelText('消息'), {target:{value:'初始化失败草稿'}});
+  fireEvent.click(screen.getByLabelText('发送'));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('请检查连接'));
+  expect(api.messages).not.toHaveBeenCalled();
+  expect(api.matrixLatest).not.toHaveBeenCalled();
+  expect(api.evidenceSelection).not.toHaveBeenCalled();
+  expect(api.submitTurn).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('消息')).toHaveValue('初始化失败草稿');
+});
 function Harness({ api }: { api: ApiClient }) {
   const [id, setId] = useState("a"); const [drafts, setDrafts] = useState<Record<string, ChatDraft>>({});
   return <><button onClick={() => setId("a")}>聊天A</button><button onClick={() => setId("b")}>聊天B</button><ChatWorkspace key={id} api={api} conversation={chat(id)} profiles={profiles} knowledgeBases={[]} draft={drafts[id] ?? emptyDraft()} onDraftChange={(draft) => setDrafts((current) => ({ ...current, [id]: draft }))} onConversationChange={vi.fn()} onOpenSettings={vi.fn()} onOpenKnowledge={vi.fn()} /></>;
@@ -31,9 +83,11 @@ test("drafts, import files and late responses belong to their conversation", asy
   fireEvent.change(screen.getByLabelText("消息"), { target: { value: "A草稿" } });
   fireEvent.click(screen.getByRole("button", { name: "添加" })); fireEvent.click(screen.getByRole("button", { name: "导入分析数据" }));
   fireEvent.change(screen.getByLabelText("counts 文件"), { target: { files: [new File(["a"], "a.csv")] } });
+  await waitFor(() => expect(resolveA).toBeDefined());
   fireEvent.click(screen.getByText("聊天B"));
   expect(screen.getByLabelText("消息")).toHaveValue("");
   expect(screen.queryByText("a.csv")).toBeNull();
+  await waitFor(() => expect(resolveA).toBeDefined());
   resolveA({ items: [{ id: "late", role: "assistant", content: "A迟到消息", dataset_ids: [], partial: false }] } as never);
   await waitFor(() => expect(screen.queryByText("A迟到消息")).toBeNull());
   fireEvent.click(screen.getByText("聊天A"));

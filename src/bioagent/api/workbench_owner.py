@@ -8,18 +8,21 @@ from fastapi import Request, Response
 
 _WORKBENCH_OWNER_COOKIE = "bioagent_workbench_owner"
 _OWNER_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+OWNER_MAX_AGE_SECONDS = 365 * 24 * 60 * 60
 
 
 def ensure_workbench_owner(request: Request, response: Response) -> str:
     token = _workbench_owner(request)
     if token is None:
         token = token_urlsafe(32)
-        response.set_cookie(
-            _WORKBENCH_OWNER_COOKIE,
-            token,
-            httponly=True,
-            samesite="strict",
-        )
+    # Renew valid tokens too: upgrade legacy session cookies without changing ownership.
+    response.set_cookie(
+        _WORKBENCH_OWNER_COOKIE,
+        token,
+        max_age=OWNER_MAX_AGE_SECONDS,
+        httponly=True,
+        samesite="strict",
+    )
     return _owner_hash(token)
 
 

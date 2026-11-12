@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import FileResponse, HTMLResponse, StreamingResponse
 
@@ -27,6 +27,46 @@ Cursor = Annotated[str | None, Query(max_length=1024)]
 class CreateProject(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=200)
+
+
+@router.get("/owner-session", status_code=204)
+def owner_session(request: Request) -> Response:
+    response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+    ensure_workbench_owner(request, response)
+    return response
+
+
+@router.get("/owner-help", response_class=HTMLResponse)
+def owner_help() -> HTMLResponse:
+    guide = Path(__file__).resolve().parents[3] / "docs" / "workbench-owner-recovery.md"
+    content = (
+        guide.read_text(encoding="utf-8")
+        if guide.is_file()
+        else "聊天访问授权恢复：在当前浏览器新建聊天并核验资源可读，记录新旧聊天 UUID，"
+        "由本机操作者确认授权后，使用 python -m bioagent.workbench.owner_recovery "
+        "先备份再恢复单个聊天。清除 Cookie 或换浏览器需要显式恢复授权。"
+    )
+    return HTMLResponse(
+        "<!doctype html><meta charset='utf-8'><title>聊天访问授权恢复</title>"
+        "<pre style='white-space:pre-wrap;overflow-wrap:anywhere;max-width:70em;margin:2em auto'>"
+        + escape(content)
+        + "</pre>",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+        },
+    )
+
+
+def _bind_owner(
+    identity: UUID, request: Request, response: Response, deps: DependencyContainer
+) -> None:
+    try:
+        deps.workbench.bind_conversation_owner(identity, ensure_workbench_owner(request, response))
+    except WorkbenchError as exc:
+        if exc.code == "CONVERSATION_OWNER_CONFLICT":
+            raise HTTPException(409, detail={"code": exc.code}) from None
+        raise
 
 
 class CreateConversation(CreateProject):
@@ -109,7 +149,7 @@ def update_conversation(
         )
         deps.workbench.set_evidence_selection(identity, payload.selected_evidence_bundle_ids)
     if "selected_knowledge_base_ids" in payload.model_fields_set or payload.knowledge_mode:
-        deps.workbench.bind_conversation_owner(identity, ensure_workbench_owner(request, response))
+        _bind_owner(identity, request, response, deps)
         for base in payload.selected_knowledge_base_ids or ():
             deps.knowledge_service.store.base(str(base))
     result = deps.workbench.update_conversation(
@@ -246,7 +286,7 @@ def list_messages(
 async def submit_turn(
     identity: UUID, payload: SubmitTurn, request: Request, response: Response, deps: Deps
 ) -> Turn:
-    deps.workbench.bind_conversation_owner(identity, ensure_workbench_owner(request, response))
+    _bind_owner(identity, request, response, deps)
     for dataset_id in payload.dataset_ids:
         try:
             deps.dataset_repository.paths(str(dataset_id))

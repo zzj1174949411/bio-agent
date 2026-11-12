@@ -1,7 +1,14 @@
 import { render, screen } from '@testing-library/react';
 import { test, vi } from 'vitest';
-import { ApiClient } from '../../api/client';
+import { ApiClient, ApiError } from '../../api/client';
 import { EvidenceSelection } from './EvidenceSelection';
+
+test('protected resource rejection explains access recovery', async()=>{
+ const api=new ApiClient();
+ vi.spyOn(api,'evidenceSelection').mockRejectedValue(new ApiError('KNOWLEDGE_TURN_MISMATCH',403));
+ render(<EvidenceSelection api={api} conversationId='c'/>);
+ await screen.findByText(/需要恢复访问授权/);
+});
 test('selected evidence fails closed when preview cannot be verified', async()=>{
  const api=new ApiClient();
  vi.spyOn(api,'evidenceSelection').mockResolvedValue({id:'c',selected_evidence_bundle_ids:['bundle']} as never);
