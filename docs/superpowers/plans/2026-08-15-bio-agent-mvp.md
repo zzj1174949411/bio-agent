@@ -1717,3 +1717,7 @@ R 安装修复后的严格状态检查发现 16 个 Bioconductor 包残留镜像
 - [Streamlit testing](https://docs.streamlit.io/develop/api-reference/app-testing)
 - [DESeq2 官方手册](https://bioconductor.org/packages/release/bioc/manuals/DESeq2/man/DESeq2.pdf)
 - [renv restore](https://rstudio.github.io/renv/reference/restore.html)
+
+## Task47.1 用户授权侧栏修复（2026-11-12）
+
+- [x] 受控菜单、独立展开、已归档/回收站与持久恢复、删除任务冲突及导航竞态回归；单任务范围与验收见[Task47.1计划](2026-11-12-task47-1-sidebar.md)。代码与Mock浏览器验证完成，统筹负责8000现场部署验收。下一编号59未启动。

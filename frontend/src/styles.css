@@ -166,3 +166,14 @@ th,td { text-align: left; border: 1px solid var(--line); padding: 7px 9px; overf
 [aria-label='引用选择与笔记'] label:has(textarea) { display: grid; gap: 6px; flex: 1 0 100%; }
 [aria-label='引用选择与笔记'] textarea { width: 100%; min-height: 80px; }
 @media(max-width:899px) { [aria-label='研究证据选择'] { max-width: 100%; padding: 0 14px 10px; } }
+
+/* Task47.1: inline controlled panels keep project toggles reachable on narrow screens. */
+.sidebar-action { position: relative; flex-shrink: 0; }
+.sidebar-popover { position: absolute; right: 0; top: 100%; z-index: 10; width: min(220px, calc(100vw - 40px)); padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0002; overflow-wrap: anywhere; }
+.sidebar-scroll > .sidebar-action .sidebar-popover { left: 0; right: auto; }
+.sidebar-popover input { width: 100%; min-width: 0; }
+.sidebar-popover button { margin-top: 5px; }
+.sidebar-library { padding: 8px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.sidebar-library span { display: block; }
+.sidebar-management { display: flex; gap: 8px; margin: 18px 0 8px; }
+.sidebar-notice { padding: 8px 20px; margin: 0; }

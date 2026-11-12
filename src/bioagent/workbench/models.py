@@ -45,6 +45,7 @@ class Project(TimedRecord):
     id: UUID
     title: Title
     archived: bool = False
+    deleted: bool = False
 
     @field_validator("title")
     @classmethod

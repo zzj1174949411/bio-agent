@@ -120,6 +120,30 @@ def create_conversation(
     return conversation
 
 
+@router.delete("/projects/{identity}")
+def delete_project(identity: UUID, deps: Deps) -> Project:
+    return deps.workbench.set_deleted(identity, conversation=False, deleted=True)
+
+
+@router.post("/projects/{identity}/restore")
+def restore_project(identity: UUID, deps: Deps) -> Project:
+    return deps.workbench.set_deleted(identity, conversation=False, deleted=False)
+
+
+@router.delete("/conversations/{identity}")
+def delete_conversation(identity: UUID, deps: Deps) -> Conversation:
+    result = deps.workbench.set_deleted(identity, conversation=True, deleted=True)
+    assert isinstance(result, Conversation)
+    return result
+
+
+@router.post("/conversations/{identity}/restore")
+def restore_conversation(identity: UUID, deps: Deps) -> Conversation:
+    result = deps.workbench.set_deleted(identity, conversation=True, deleted=False)
+    assert isinstance(result, Conversation)
+    return result
+
+
 @router.get("/conversations")
 def list_conversations(
     project_id: UUID, deps: Deps, limit: Limit = 50, cursor: Cursor = None
@@ -277,6 +301,10 @@ async def submit_turn(
     identity: UUID, payload: SubmitTurn, request: Request, response: Response, deps: Deps
 ) -> Turn:
     _prepare_local_access(identity, request, response, deps)
+    chat = deps.workbench.get_conversation(identity)
+    parent = deps.workbench.get_project(chat.project_id)
+    if chat.deleted or parent.deleted:
+        raise WorkbenchError("WORKBENCH_DELETED")
     for dataset_id in payload.dataset_ids:
         try:
             deps.dataset_repository.paths(str(dataset_id))

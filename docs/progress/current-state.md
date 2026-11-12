@@ -2,6 +2,14 @@
 
 **最后更新：** 2026-11-12
 
+## Task47.1 Agent侧栏交互（代码验证完成，待统筹现场部署验收）
+
+本次用户bugfix授权优先于59；起点e59c29c，最终基于已提交bf129bd（58.3浅色中台）继续，只修Agent侧栏与工作台生命周期。原worktree/agent分支，不派子代理、不启动59。保留下面58.3进度。受控菜单外点/Esc/互斥关闭，失败保留输入/提交锁、非模态删除确认；单项目展开独立于聊天选择，折叠保留主区与草稿。已归档/回收站显眼入口、所属项目及恢复去向提示，项目/聊天分页遍历；旧JSON默认deleted=false，持久软删除不物理删除消息/运行/产物，父恢复不改子状态。删除与提交由BEGIN IMMEDIATE串行，进行中任务删除409，删除后提交（含未选模型）明确409，原Host/Origin/CSRF/本机访问保留。
+
+红绿：store生命周期5失败→5通过；组件初始4失败→通过；统筹预审跨项目展开/恢复迟到/删除非当前项目3失败→通过；无模型已删除提交错误码1失败→通过。最终规定Python集合110 passed/116.75s；前端36文件102 passed/53.03s，typecheck/build退出0；Ruff通过、mypy129源文件通过。1280/390浏览器2 passed/5.6s，项目及聊天archive→恢复/delete→回收站恢复、取消、外点/Esc、折叠/恢复草稿均覆盖，最终截图已目视。全部Mock与临时SQLite，不访问模型/R；实际8000与用户SQLite、现场归档验收数据保持未动。
+
+完整边界/命令/精确文件和API兼容见[Task47.1审查](../reviews/2026-11-12-task47-1-sidebar.md)，使用说明见[侧栏管理](../sidebar-management.md)，[单任务计划](../superpowers/plans/2026-11-12-task47-1-sidebar.md)。最终构建当前frontend（bf129bd+本修复）到ignored data/sidebar-repair/dist，未覆盖frontend/dist或重启PID33244。原renv SHA256保持A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A；不提交数据/截图/Key/renv，不push/merge。功能代码无阻塞；pre-commit/cached/提交结果见收尾review及Git。下一步由统筹独立部署并亲自验收现场项目，然后停在59之前。
+
 ## Task58.3 浅色中台与可读性（实现与现场验证完成）
 
 用户反馈中台看不清，并明确选择浅灰底/白卡/蓝主色。本任务只改独立中台3份实现文件：去除网格发光、增大正文/日期/说明字号，指标/入口/图表和近期记录分组，任务行式布局和无详情时列表满宽；58.2语义配色使用浅底版本，三应用入口/API/审批边界保留。规格/计划为2026-11-12-control-center-readability-design与control-center-task58-3，不启动59。

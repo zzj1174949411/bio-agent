@@ -253,3 +253,39 @@ def test_missing_model_is_actionable_and_does_not_create_turn(client):
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "MODEL_NOT_CONFIGURED"
     assert client.get(f"/api/v1/workbench/conversations/{c['id']}/messages").json()["items"] == []
+
+
+@pytest.mark.parametrize("kind", ["projects", "conversations"])
+def test_sidebar_delete_restore_and_security(client, kind):
+    from bioagent.workbench.models import TurnStatus
+
+    c = conversation(client)
+    identity = c["project_id"] if kind == "projects" else c["id"]
+    path = f"/api/v1/workbench/{kind}/{identity}"
+    assert client.delete(path, headers={"X-CSRF-Token": "bad"}).status_code == 403
+    assert client.delete(path, headers={"Origin": "http://evil.example"}).status_code == 403
+    turn = client.app.state.dependencies.workbench.begin_turn(c["id"], uuid4(), "hello", None)
+    assert client.delete(path).status_code == 409
+    client.app.state.dependencies.workbench.update_turn(turn.id, TurnStatus.CANCELLED)
+    assert client.delete(path).json()["deleted"]
+    response = client.post(
+        f"/api/v1/workbench/conversations/{c['id']}/turns",
+        json={"client_request_id": str(uuid4()), "text": "hello", "profile_id": str(uuid4())},
+    )
+    assert response.status_code == 409
+    restored = client.post(path + "/restore")
+    assert restored.json()["deleted"] is False
+    if kind == "conversations":
+        assert restored.json()["project_id"] == c["project_id"]
+        assert "selected_profile_id" in restored.json()
+
+
+def test_deleted_chat_rejects_submission_without_profile(client):
+    c = conversation(client)
+    client.delete(f"/api/v1/workbench/conversations/{c['id']}")
+    response = client.post(
+        f"/api/v1/workbench/conversations/{c['id']}/turns",
+        json={"client_request_id": str(uuid4()), "text": "hello"},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "WORKBENCH_DELETED"

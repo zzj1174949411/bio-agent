@@ -25,6 +25,7 @@ test("a late conversation creation cannot navigate away from the user's new proj
   let finish!: (value: never) => void; vi.spyOn(api, "createConversation").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
   vi.spyOn(api, "messages").mockResolvedValue({ items: [] }); vi.spyOn(api, "events").mockImplementation(async function* () {});
   render(<App api={api} />); await screen.findByRole("button", { name: "项目A" });
+  fireEvent.click(screen.getByLabelText("新建聊天"));
   fireEvent.change(screen.getByLabelText("新对话名称"), { target: { value: "A迟到聊天" } });
   // Testing Library can target the closed creation form; native browser behavior is covered separately.
   fireEvent.submit(screen.getByLabelText("新对话名称").closest("form")!);

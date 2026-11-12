@@ -47,10 +47,19 @@ export class ApiClient {
   matrixPreview(chat: string, id: string, direction: string): Promise<MatrixDraft> { return this.request(`/workbench/conversations/${chat}/matrices/${id}?direction=${direction}`); }
   matrixConfirm(chat: string, id: string, payload: Record<string, unknown>): Promise<MatrixDraft> { return this.request(`/workbench/conversations/${chat}/matrices/${id}/confirm`, { method: "POST", body: JSON.stringify(payload) }); }
   async matrixUpload(chat: string, file: File): Promise<MatrixDraft> { const form = new FormData(); form.append("file", file); const response = await fetch(`${this.base}/workbench/conversations/${chat}/matrices`, { method: "POST", body: form, headers: this.csrf ? { "X-CSRF-Token": this.csrf } : {} }); if (!response.ok) { const body = await response.json(); throw new Error(body.detail?.code ?? "MATRIX_UPLOAD_FAILED"); } return response.json(); }
-  projects(): Promise<{ items: Project[] }> { return this.request("/workbench/projects"); }
+  private async allPages<T>(path: string): Promise<{ items: T[] }> {
+    const items: T[] = []; let cursor: string | null | undefined;
+    do { const page = await this.request<{ items: T[]; next_cursor?: string | null }>(`${path}${path.includes('?') ? '&' : '?'}limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`); items.push(...page.items); cursor = page.next_cursor; } while (cursor);
+    return { items };
+  }
+  projects(): Promise<{ items: Project[] }> { return this.allPages('/workbench/projects'); }
+  deleteProject(id:string):Promise<Project> { return this.request(`/workbench/projects/${id}`, {method:'DELETE'}); }
+  restoreProject(id:string):Promise<Project> { return this.request(`/workbench/projects/${id}/restore`, {method:'POST',body:'{}'}); }
+  deleteConversation(id:string):Promise<Conversation> { return this.request(`/workbench/conversations/${id}`, {method:'DELETE'}); }
+  restoreConversation(id:string):Promise<Conversation> { return this.request(`/workbench/conversations/${id}/restore`, {method:'POST',body:'{}'}); }
   createProject(title: string): Promise<Project> { return this.request("/workbench/projects", { method: "POST", body: JSON.stringify({ title }) }); }
   updateProject(id: string, payload: { title?: string; archived?: boolean }): Promise<Project> { return this.request(`/workbench/projects/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
-  conversations(projectId: string): Promise<{ items: Conversation[] }> { return this.request(`/workbench/conversations?project_id=${encodeURIComponent(projectId)}`); }
+  conversations(projectId: string): Promise<{ items: Conversation[] }> { return this.allPages(`/workbench/conversations?project_id=${encodeURIComponent(projectId)}`); }
   createConversation(projectId: string, title: string): Promise<Conversation> { return this.request("/workbench/conversations", { method: "POST", body: JSON.stringify({ project_id: projectId, title }) }); }
   updateConversation(id: string, payload: { title?: string; archived?: boolean; selected_profile_id?: string | null; selected_knowledge_base_ids?: string[]; knowledge_mode?: "rag" | "hybrid"; selected_evidence_bundle_ids?: string[] }): Promise<Conversation> { return this.request(`/workbench/conversations/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
   messages(conversationId: string): Promise<{ items: Message[] }> { return this.request(`/workbench/conversations/${conversationId}/messages`); }

@@ -213,7 +213,9 @@ class WorkbenchStore:
             updated_at=now,
         )
         with self._transaction() as db:
-            self._get(db, "projects", project_id, Project, "PROJECT_NOT_FOUND")
+            parent = self._get(db, "projects", project_id, Project, "PROJECT_NOT_FOUND")
+            if parent.deleted:
+                raise WorkbenchError("WORKBENCH_DELETED")
             db.execute(
                 """INSERT INTO conversations (id, project_id, updated_at, record)
                           VALUES (?, ?, ?, ?)""",
@@ -306,6 +308,31 @@ class WorkbenchStore:
             select_profile,
         )
 
+    def set_deleted(self, identity: UUID | str, *, conversation: bool, deleted: bool) -> Project:
+        """Preserve all descendants and artifacts; serialize deletion with turn creation."""
+        table = "conversations" if conversation else "projects"
+        model = Conversation if conversation else Project
+        code = "CONVERSATION_NOT_FOUND" if conversation else "PROJECT_NOT_FOUND"
+        with self._transaction() as db:
+            original = self._get(db, table, identity, model, code)
+            if deleted:
+                predicate = "t.conversation_id=?" if conversation else "c.project_id=?"
+                active = db.execute(
+                    "SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id "
+                    f"WHERE {predicate} AND t.status IN ('QUEUED','RUNNING','WAITING_USER')",
+                    (_id(identity),),
+                ).fetchone()
+                if active is not None:
+                    raise WorkbenchError("DELETE_ACTIVE_TURN")
+            changed = original.model_copy(
+                update={"deleted": deleted, "updated_at": datetime.now(UTC)}
+            )
+            db.execute(
+                f"UPDATE {table} SET updated_at=?, record=? WHERE id=?",
+                (changed.updated_at.isoformat(), changed.model_dump_json(), _id(identity)),
+            )
+            return changed
+
     def begin_turn(
         self,
         conversation_id: UUID | str,
@@ -364,7 +391,12 @@ class WorkbenchStore:
             ).encode("utf-8")
         ).hexdigest()
         with self._transaction() as db:
-            self._get(db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND")
+            chat = self._get(
+                db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND"
+            )
+            parent = self._get(db, "projects", chat.project_id, Project, "PROJECT_NOT_FOUND")
+            if chat.deleted or parent.deleted:
+                raise WorkbenchError("WORKBENCH_DELETED")
             duplicate = db.execute(
                 "SELECT record, request_hash FROM turns "
                 "WHERE conversation_id=? AND client_request_id=?",
@@ -558,6 +590,10 @@ class WorkbenchStore:
                 {"status": status.value, "error_code": turn.error_code},
             )
         return turn
+
+    def get_project(self, project_id: UUID | str) -> Project:
+        with self._lock:
+            return self._get(self._db, "projects", project_id, Project, "PROJECT_NOT_FOUND")
 
     def get_conversation(self, conversation_id: UUID | str) -> Conversation:
         with self._lock:
