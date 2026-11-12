@@ -1,6 +1,5 @@
 import { ApiClient, ApiError } from './client';
 
-export const OWNER_ACCESS_MESSAGE = '当前浏览器无法访问此聊天的受保护资源，需要恢复访问授权。请在当前浏览器新建聊天，并由本机操作者确认后恢复此聊天；草稿已保留。';
 const pending = new WeakMap<ApiClient, Promise<void>>();
 // Deduplicate concurrent mounts; each later workspace visit renews the cookie.
 export function ensureOwnerSession(api: ApiClient): Promise<void> {
@@ -18,9 +17,9 @@ export function ensureOwnerSession(api: ApiClient): Promise<void> {
 }
 
 export function accessFailure(error: unknown, fallback: string): string {
-  if (error instanceof ApiError && ['CONVERSATION_OWNER_CONFLICT', 'KNOWLEDGE_TURN_MISMATCH'].includes(error.code)) {
-    return OWNER_ACCESS_MESSAGE;
-  }
+  if (error instanceof ApiError && error.code === 'KNOWLEDGE_TURN_MISMATCH') return '资源关联校验失败，请重新选择当前聊天的资料；草稿已保留。';
+  if (error instanceof ApiError && error.code === 'CONVERSATION_OWNER_CONFLICT') return '工作台版本需要更新，请刷新页面；草稿已保留，请先复制保存。';
+  if (error instanceof ApiError && error.code === 'CONVERSATION_NOT_FOUND') return '聊天已不存在，请刷新聊天列表；草稿已保留。';
   if (error instanceof ApiError && error.code === 'CSRF_TOKEN_REQUIRED') return '页面安全校验已失效，请刷新工作台后重试；草稿仍保留在当前页面，请先复制保存。';
   if (error instanceof ApiError && error.code === 'LOCAL_ORIGIN_REJECTED') return '请求未通过同源安全校验，请从本机工作台地址重新打开页面。';
   if (error instanceof ApiError && error.code === 'LOCAL_HOST_REJECTED') return '请求地址未通过本机访问校验，请使用已允许的本机工作台地址。';

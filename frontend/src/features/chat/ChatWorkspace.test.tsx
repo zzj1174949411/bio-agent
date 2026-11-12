@@ -22,14 +22,14 @@ function apiFixture() {
 }
 const profiles = [{ id: "model", label: "Mock", provider: "ollama", model: "mock", base_url: "http://localhost", credential_configured: false }];
 
-test('owner conflict retains the message draft and explains access recovery', async () => {
+test('lineage error retains the message draft and explains resource selection', async () => {
   const api = apiFixture();
-  vi.mocked(api.submitTurn).mockRejectedValue(new ApiError('CONVERSATION_OWNER_CONFLICT',409));
+  vi.mocked(api.submitTurn).mockRejectedValue(new ApiError('KNOWLEDGE_TURN_MISMATCH',403));
   render(<Harness api={api}/>);
   fireEvent.change(screen.getByLabelText('消息'), {target:{value:'保留我的草稿'}});
   fireEvent.click(screen.getByLabelText('发送'));
-  expect(await screen.findByRole('alert')).toHaveTextContent('需要恢复访问授权');
-  expect(screen.getAllByRole('link', {name:'查看访问恢复步骤'})[0]).toHaveAttribute('href','/api/v1/workbench/owner-help');
+  expect(await screen.findByRole('alert')).toHaveTextContent('资源关联校验失败');
+  expect(screen.queryByRole('link', {name:'查看访问恢复步骤'})).toBeNull();
   expect(screen.getByLabelText('消息')).toHaveValue('保留我的草稿');
 });
 
@@ -61,7 +61,7 @@ test('initialization failure prevents resource reads and submission while retain
   vi.spyOn(ownerSession, 'ensureOwnerSession').mockRejectedValue(new TypeError('offline'));
   vi.spyOn(api, 'evidenceSelection');
   render(<Harness api={api}/>);
-  await screen.findByText(/无法初始化浏览器授权/);
+  await screen.findByText(/无法连接本机工作区/);
   fireEvent.change(screen.getByLabelText('消息'), {target:{value:'初始化失败草稿'}});
   fireEvent.click(screen.getByLabelText('发送'));
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('请检查连接'));

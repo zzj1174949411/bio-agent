@@ -14,9 +14,9 @@ test('initializes same-origin ownership before resource loading and retries fail
   fetcher.mockRestore();
 });
 
-test('authorization failures have recovery guidance; network failures keep connection guidance', () => {
-  expect(accessFailure(new ApiError('CONVERSATION_OWNER_CONFLICT',409),'连接失败')).toContain('需要恢复访问授权');
-  expect(accessFailure(new ApiError('KNOWLEDGE_TURN_MISMATCH',403),'连接失败')).toContain('需要恢复访问授权');
+test('lineage failures explain resources; network failures keep connection guidance', () => {
+  expect(accessFailure(new ApiError('CONVERSATION_OWNER_CONFLICT',409),'连接失败')).toContain('刷新');
+  expect(accessFailure(new ApiError('KNOWLEDGE_TURN_MISMATCH',403),'连接失败')).toContain('资源关联校验失败');
   expect(accessFailure(new TypeError('offline'),'连接失败')).toBe('连接失败');
 });
 

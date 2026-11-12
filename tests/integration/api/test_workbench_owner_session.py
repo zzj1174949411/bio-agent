@@ -1,4 +1,5 @@
 from http.cookies import SimpleCookie
+from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -90,28 +91,31 @@ def test_owner_initialization_persists_and_renews_existing_cookie(client):
     assert SimpleCookie(response.headers["set-cookie"])[COOKIE].value == token
 
 
-def test_foreign_owner_submit_conflict_keeps_original_access(client):
+def test_workspace_access_survives_independent_browsers_and_clear(client):
     chat = conversation(client)
     path = f"/api/v1/workbench/conversations/{chat['id']}"
-    token = client.cookies.get(COOKIE)
-    client.cookies.clear()
-    client.get("/api/v1/workbench/owner-session")
-    result = client.post(
-        path + "/turns",
-        json={"client_request_id": str(uuid4()), "text": "hello", "profile_id": str(uuid4())},
-    )
-    assert result.status_code == 409
-    assert result.json()["detail"]["code"] == "CONVERSATION_OWNER_CONFLICT"
-    assert client.get(path + "/evidence-selection").status_code == 403
-    client.cookies.clear()
-    client.cookies.set(COOKIE, token)
-    assert client.get(path + "/evidence-selection").status_code == 200
-    assert client.get(path + "/messages").json()["items"] == []
-    result = client.post(
-        path + "/turns",
-        json={"client_request_id": str(uuid4()), "text": "hello", "profile_id": str(uuid4())},
-    )
-    assert result.status_code == 202
+    # This is a distinct cookie jar, against the same running app (no second lifespan).
+    other = TestClient(client.app, base_url="http://127.0.0.1:8000")
+    other.portal = client.portal
+    try:
+        other.headers["X-CSRF-Token"] = other.get("/api/v1/workbench/bootstrap").json()[
+            "csrf_token"
+        ]
+        for cookie in (None, "malformed", "b" * 43):
+            other.cookies.clear()
+            if cookie:
+                other.cookies.set(COOKIE, cookie)
+            assert other.get(path + "/evidence-selection").status_code == 200
+            assert other.patch(path, json={"selected_knowledge_base_ids": []}).status_code == 200
+        assert client.get(path + "/evidence-selection").status_code == 200
+        result = other.post(
+            path + "/turns",
+            json={"client_request_id": str(uuid4()), "text": "hello", "profile_id": str(uuid4())},
+        )
+        assert result.status_code == 202, result.text
+        assert client.get(path + "/messages").status_code == 200
+    finally:
+        other.close()
 
 
 def test_owner_initialization_rejects_cross_site(client):
@@ -122,16 +126,108 @@ def test_owner_initialization_rejects_cross_site(client):
     assert "set-cookie" not in response.headers
 
 
-def test_owner_conflict_on_knowledge_selection_and_local_help(client):
+def test_cookie_change_allows_knowledge_selection_and_local_help(client):
     chat = conversation(client)
     path = f"/api/v1/workbench/conversations/{chat['id']}"
     client.cookies.clear()
     client.get("/api/v1/workbench/owner-session")
     result = client.patch(path, json={"selected_knowledge_base_ids": []})
-    assert result.status_code == 409
-    assert result.json()["detail"]["code"] == "CONVERSATION_OWNER_CONFLICT"
+    assert result.status_code == 200
     help_page = client.get("/api/v1/workbench/owner-help")
     assert help_page.status_code == 200
-    assert "聊天访问授权恢复" in help_page.text
+    assert "本机工作区" in help_page.text
     assert "owner_recovery" in help_page.text
     assert help_page.headers["cache-control"] == "no-store"
+
+
+def test_legacy_and_unbound_chats_after_restart(client):
+    from bioagent.workbench.store import WorkbenchStore
+
+    db = client.app.state.dependencies.workbench
+    project = db.create_project("legacy")
+    chats = [db.create_conversation(project.id, title) for title in ("old", "unbound")]
+    db.bind_conversation_owner(chats[0].id, "a" * 64)
+    # A reopened SQLite connection models process restart without changing private data.
+    reopened = WorkbenchStore(Path(db._db.execute("PRAGMA database_list").fetchone()[2]))
+    client.app.state.dependencies.workbench = reopened
+    try:
+        client.cookies.clear()
+        for chat in chats:
+            path = f"/api/v1/workbench/conversations/{chat.id}"
+            assert client.get(path + "/evidence-selection").status_code == 200
+            assert client.patch(path, json={"selected_knowledge_base_ids": []}).status_code == 200
+        assert (
+            reopened._db.execute(
+                "SELECT owner_token_sha256 FROM conversation_owners WHERE conversation_id=?",
+                (str(chats[0].id),),
+            ).fetchone()[0]
+            == "a" * 64
+        )
+        assert (
+            client.get(f"/api/v1/workbench/conversations/{uuid4()}/evidence-selection").status_code
+            != 200
+        )
+    finally:
+        client.app.state.dependencies.workbench = db
+        reopened.close()
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X-CSRF-Token": ""},
+        {"Origin": "https://evil.invalid"},
+        {"Host": "evil.invalid"},
+        {"Sec-Fetch-Site": "cross-site"},
+    ],
+)
+def test_workspace_mutations_keep_request_guards(client, headers):
+    chat = conversation(client)
+    response = client.patch(
+        f"/api/v1/workbench/conversations/{chat['id']}",
+        json={"selected_knowledge_base_ids": []},
+        headers=headers,
+    )
+    assert response.status_code in (400, 403)
+
+
+@pytest.mark.parametrize("standalone_owner", [False, True])
+def test_chat_geo_access_ignores_unrelated_search_cookie_but_checks_lineage(
+    client, standalone_owner
+):
+    from types import SimpleNamespace
+    from uuid import UUID
+
+    chat = conversation(client)
+    other = conversation(client)
+    deps = client.app.state.dependencies
+    search = uuid4()
+    deps.workbench.set_geo_search(chat["id"], search)
+    previous = deps.geo_search_service
+    deps.geo_search_service = SimpleNamespace(
+        is_conversation_search=lambda identity, owner: (
+            identity == search and str(owner) == chat["id"]
+        ),
+        owns=lambda *_: standalone_owner,
+        get=lambda _: {"id": str(search)},
+    )
+    try:
+        for cookie in (None, "broken", "a" * 43):
+            client.cookies.clear()
+            if cookie:
+                client.cookies.set("bioagent_geo_search_owner", cookie)
+            path = f"/api/v1/geo/searches/{search}"
+            assert client.get(path, params={"conversation_id": chat["id"]}).status_code == 200
+            assert client.get(path, params={"conversation_id": other["id"]}).status_code == 404
+            assert client.get(path).status_code == (
+                200 if standalone_owner and cookie == "a" * 43 else 404
+            )
+            assert (
+                client.post(path + "/cancel", params={"conversation_id": other["id"]}).status_code
+                == 404
+            )
+        deps.workbench.set_geo_search(UUID(other["id"]), search)
+        # Matching chat pointer alone is insufficient: search record must agree.
+        assert client.get(path, params={"conversation_id": other["id"]}).status_code == 404
+    finally:
+        deps.geo_search_service = previous

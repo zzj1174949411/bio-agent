@@ -30,8 +30,8 @@ def test_evidence_routes_owner_and_csrf(tmp_path):
         prefix = f"/api/v1/workbench/conversations/{chat['id']}/evidence-bundles"
         client.cookies.clear()
         response = client.get(prefix + "/00000000-0000-0000-0000-000000000001")
-        assert response.status_code == 403
-        assert response.json()["detail"]["code"] == "KNOWLEDGE_TURN_MISMATCH"
+        assert response.status_code == 404
+        assert response.json()["detail"]["code"] == "EVIDENCE_NOT_FOUND"
 
 
 def test_local_api_bundle_annotation_and_revocation(evidence_fixture, tmp_path):  # noqa: F811
@@ -64,6 +64,7 @@ def test_local_api_bundle_annotation_and_revocation(evidence_fixture, tmp_path):
         deps.workbench, deps.answer_service = f.wb, f.service.bridge.answers
         deps.knowledge_service = SimpleNamespace(store=f.engine.store)
         try:
+            client.cookies.clear()  # Legacy binding above must not restrict this workspace.
             route = f"/api/v1/workbench/conversations/{f.chat.id}/evidence-bundles"
             payload = {
                 "turn_id": str(f.turn.id),
@@ -74,6 +75,42 @@ def test_local_api_bundle_annotation_and_revocation(evidence_fixture, tmp_path):
             assert response.status_code == 201, response.text
             bundle = response.json()
             assert client.get(route + "/" + bundle["id"]).json() == bundle
+            other = TestClient(app, base_url="http://localhost")
+            other.portal = client.portal
+            try:
+                other.headers["X-CSRF-Token"] = other.get("/api/v1/workbench/bootstrap").json()[
+                    "csrf_token"
+                ]
+                assert other.get(route + "/" + bundle["id"]).json() == bundle
+                assert (
+                    other.get(
+                        f"/api/v1/workbench/conversations/{f.chat.id}/turns/{f.turn.id}/knowledge"
+                    ).status_code
+                    == 200
+                )
+                foreign = f.wb.create_conversation(f.chat.project_id, "another chat")
+                foreign_route = f"/api/v1/workbench/conversations/{foreign.id}"
+                assert (
+                    other.get(foreign_route + "/evidence-bundles/" + bundle["id"]).status_code
+                    != 200
+                )
+                assert (
+                    other.post(foreign_route + "/evidence-bundles", json=payload).status_code != 201
+                )
+                assert (
+                    other.patch(
+                        foreign_route, json={"selected_evidence_bundle_ids": [bundle["id"]]}
+                    ).status_code
+                    != 200
+                )
+                assert other.get(foreign_route + f"/turns/{f.turn.id}/knowledge").status_code != 200
+                selected = other.patch(
+                    f"/api/v1/workbench/conversations/{f.chat.id}",
+                    json={"selected_evidence_bundle_ids": [bundle["id"]]},
+                )
+                assert selected.status_code == 200
+            finally:
+                other.close()
             selection_route = f"/api/v1/workbench/conversations/{f.chat.id}"
             selected = client.patch(
                 selection_route, json={"selected_evidence_bundle_ids": [bundle["id"]]}
@@ -205,7 +242,7 @@ def test_local_api_bundle_annotation_and_revocation(evidence_fixture, tmp_path):
             assert visible["source_content"] is None
             assert all(n["source_content"] is None for n in client.get(note_route).json()["items"])
             client.cookies.clear()
-            assert client.get(route + "/" + bundle["id"]).status_code == 403
+            assert client.get(route + "/" + bundle["id"]).status_code == 409
         finally:
             deps.workbench, deps.answer_service, deps.knowledge_service = original
 

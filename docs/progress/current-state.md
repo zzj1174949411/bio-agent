@@ -2,6 +2,14 @@
 
 **最后更新：** 2026-11-12
 
+## Task56 本机工作区访问修复（实现与验收完成）
+
+本次用户已批准的Task56体验修复优先于下一编号59，不推进59。起点cf0804a、agent/bio-agent-mvp、既有worktree。正常API统一显式本机聊天存在检查，不再依赖/写入浏览器owner绑定；旧表/记录原样保留，旧聊天含未绑定聊天自动可用。换浏览器、清Cookie或重启后选择历史聊天即可继续，无需迁移。知识/证据/笔记/矩阵/聊天GEO同时适用；GEO保留双向真实关联和独立搜索Cookie边界，不新增远程认证。前端移除恢复步骤，关联错误不再归因Cookie，失败保留草稿。
+
+主后端162 passed/213.34s；最终owner/GEO/tool13 passed/9.54s；前端34文件91 passed、typecheck与独立目录build通过，浏览器两context宽窄屏2 passed/4.5s（HTTP Mock），截图已查看。Ruff及mypy129文件通过。额外openai_compatible既有Mock分析用例两次扩展运行失败后，隔离重跑1 passed/35.98s；历次结果如实记录于[验收记录](../reviews/2026-11-12-task56-workspace-access.md)，不混修分析范围。规格/单任务计划为2026-11-12-task56-workspace-access。
+
+保留renv原hash和并发Task58.1全部未提交内容；不重启用户8000、不覆盖frontend/dist、不改用户数据、不调用真实模型/R。统筹给独占提交窗口，精确暂存22文件；pre-commit适用5项通过、3项无适用文件跳过，cached diff检查退出0。创建任务56本地commit，提交号以Git为准；本聊天收尾停写，交统筹独立验收部署。不启动Task59。
+
 ## Task58 知识库运营（实现与验收完成）
 
 用户在Task57完成后要求“开始做”，本聊天只领取下一Task58。起点fb053c5，既有agent/bio-agent-mvp/worktree。设计与计划分别为`2026-11-12-control-center-knowledge-design.md`、`2026-11-12-control-center-task58.md`。只读库/资料汇总、筛选分页、解析与索引版本、失败定位及受控原文入口，不执行模型/解析/统计，不实现59–62。

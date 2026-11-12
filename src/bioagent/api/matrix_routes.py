@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
 
-from bioagent.api.workbench_owner import workbench_owner_hash
+from bioagent.api.workbench_owner import require_local_conversation
 from bioagent.api.workbench_routes import Deps
 from bioagent.domain.plans import AnalysisPlan
 from bioagent.services.datasets import DatasetImportError
@@ -72,9 +72,7 @@ def results(chat: UUID, identity: UUID, request: Request, deps: Deps) -> dict[st
 
 
 def service(chat: UUID, request: Request, deps: Any) -> MatrixService:
-    owner = workbench_owner_hash(request)
-    if not owner or not deps.workbench.owns_conversation(chat, owner):
-        raise WorkbenchError("KNOWLEDGE_TURN_MISMATCH")
+    require_local_conversation(deps.workbench, chat)
     return MatrixService(deps.settings.data_dir / "matrices.sqlite", deps.dataset_import_service)
 
 

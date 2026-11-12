@@ -5,13 +5,13 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
 from bioagent.api.knowledge_retrieval_routes import ask_events
-from bioagent.api.workbench_owner import ensure_workbench_owner, workbench_owner_hash
+from bioagent.api.workbench_owner import ensure_workbench_owner, require_local_conversation
 from bioagent.knowledge.preview import render_page
 from bioagent.knowledge.retrieval_models import AskTask
 from bioagent.workbench.events import event_cursor, stream_events
@@ -42,12 +42,10 @@ def owner_help() -> HTMLResponse:
     content = (
         guide.read_text(encoding="utf-8")
         if guide.is_file()
-        else "聊天访问授权恢复：在当前浏览器新建聊天并核验资源可读，记录新旧聊天 UUID，"
-        "由本机操作者确认授权后，使用 python -m bioagent.workbench.owner_recovery "
-        "先备份再恢复单个聊天。清除 Cookie 或换浏览器需要显式恢复授权。"
+        else "本机工作区：换浏览器或清除 Cookie 后刷新即可继续旧聊天，无需恢复授权。"
     )
     return HTMLResponse(
-        "<!doctype html><meta charset='utf-8'><title>聊天访问授权恢复</title>"
+        "<!doctype html><meta charset='utf-8'><title>本机工作区访问</title>"
         "<pre style='white-space:pre-wrap;overflow-wrap:anywhere;max-width:70em;margin:2em auto'>"
         + escape(content)
         + "</pre>",
@@ -58,15 +56,11 @@ def owner_help() -> HTMLResponse:
     )
 
 
-def _bind_owner(
+def _prepare_local_access(
     identity: UUID, request: Request, response: Response, deps: DependencyContainer
 ) -> None:
-    try:
-        deps.workbench.bind_conversation_owner(identity, ensure_workbench_owner(request, response))
-    except WorkbenchError as exc:
-        if exc.code == "CONVERSATION_OWNER_CONFLICT":
-            raise HTTPException(409, detail={"code": exc.code}) from None
-        raise
+    require_local_conversation(deps.workbench, identity)
+    ensure_workbench_owner(request, response)
 
 
 class CreateConversation(CreateProject):
@@ -122,9 +116,7 @@ def create_conversation(
     payload: CreateConversation, request: Request, response: Response, deps: Deps
 ) -> Conversation:
     conversation = deps.workbench.create_conversation(payload.project_id, payload.title)
-    deps.workbench.bind_conversation_owner(
-        conversation.id, ensure_workbench_owner(request, response)
-    )
+    ensure_workbench_owner(request, response)
     return conversation
 
 
@@ -149,7 +141,7 @@ def update_conversation(
         )
         deps.workbench.set_evidence_selection(identity, payload.selected_evidence_bundle_ids)
     if "selected_knowledge_base_ids" in payload.model_fields_set or payload.knowledge_mode:
-        _bind_owner(identity, request, response, deps)
+        _prepare_local_access(identity, request, response, deps)
         for base in payload.selected_knowledge_base_ids or ():
             deps.knowledge_service.store.base(str(base))
     result = deps.workbench.update_conversation(
@@ -173,9 +165,7 @@ def update_conversation(
 def _knowledge(
     conversation_id: UUID, request: Request, deps: DependencyContainer
 ) -> WorkbenchKnowledge:
-    owner = workbench_owner_hash(request)
-    if owner is None or not deps.workbench.owns_conversation(conversation_id, owner):
-        raise WorkbenchError("KNOWLEDGE_TURN_MISMATCH")
+    require_local_conversation(deps.workbench, conversation_id)
     return WorkbenchKnowledge(deps.workbench, deps.answer_service)
 
 
@@ -286,7 +276,7 @@ def list_messages(
 async def submit_turn(
     identity: UUID, payload: SubmitTurn, request: Request, response: Response, deps: Deps
 ) -> Turn:
-    _bind_owner(identity, request, response, deps)
+    _prepare_local_access(identity, request, response, deps)
     for dataset_id in payload.dataset_ids:
         try:
             deps.dataset_repository.paths(str(dataset_id))

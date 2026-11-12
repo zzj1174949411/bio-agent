@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
-from bioagent.api.workbench_owner import workbench_owner_hash
+from bioagent.api.workbench_owner import require_local_conversation
 from bioagent.geo.client import normalize_accession
 from bioagent.geo.models import SourceSelection
 from bioagent.geo.search_service import GeoSearchServiceError
@@ -224,26 +224,25 @@ def _require_search_owner(
     request: Request,
     deps: DependencyContainer,
 ) -> None:
-    owner_token = _search_owner(request)
-    if _SEARCH_OWNER_COOKIE in request.cookies:
-        if owner_token is not None and deps.geo_search_service.owns(
-            search_id, _owner_hash(owner_token)
+    if conversation_id is not None:
+        # A supplied chat must genuinely own this search. An unrelated standalone
+        # search cookie must neither block nor bypass that association.
+        try:
+            conversation = require_local_conversation(deps.workbench, conversation_id)
+        except ValueError as error:
+            raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND") from error
+        conversation_search = getattr(deps.geo_search_service, "is_conversation_search", None)
+        if (
+            conversation.geo_search_id == search_id
+            and callable(conversation_search)
+            and conversation_search(search_id, conversation_id)
         ):
             return
         raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
-    owner_hash = workbench_owner_hash(request)
-    if owner_hash is None or conversation_id is None:
-        raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
-    try:
-        conversation = deps.workbench.get_conversation(conversation_id)
-    except ValueError as error:
-        raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND") from error
-    if conversation.geo_search_id != search_id or not deps.workbench.owns_conversation(
-        conversation_id, owner_hash
+    owner_token = _search_owner(request)
+    if owner_token is not None and deps.geo_search_service.owns(
+        search_id, _owner_hash(owner_token)
     ):
-        raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
-    conversation_search = getattr(deps.geo_search_service, "is_conversation_search", None)
-    if callable(conversation_search) and conversation_search(search_id, conversation_id):
         return
     raise GeoSearchServiceError("GEO_SEARCH_NOT_FOUND")
 

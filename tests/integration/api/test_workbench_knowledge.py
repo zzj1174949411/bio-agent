@@ -134,8 +134,8 @@ def test_chat_knowledge_routes_require_owner_and_validate_selected_library(tmp_p
         client.cookies.clear()
         for suffix in ["knowledge", "knowledge/events", f"evidence/{uuid4()}/pdf"]:
             response = client.get(f"{prefix}/turns/{uuid4()}/{suffix}")
-            assert response.status_code == 403
-            assert response.json()["detail"]["code"] == "KNOWLEDGE_TURN_MISMATCH"
+            assert response.status_code == 404
+            assert response.json()["detail"]["code"] == "TURN_NOT_FOUND"
 
 
 def test_chat_freezes_selection_and_model_and_revokes_history(engine, tmp_path):  # noqa: F811

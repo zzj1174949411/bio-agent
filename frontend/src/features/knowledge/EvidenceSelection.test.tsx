@@ -3,11 +3,11 @@ import { test, vi } from 'vitest';
 import { ApiClient, ApiError } from '../../api/client';
 import { EvidenceSelection } from './EvidenceSelection';
 
-test('protected resource rejection explains access recovery', async()=>{
+test('protected resource rejection explains lineage failure', async()=>{
  const api=new ApiClient();
  vi.spyOn(api,'evidenceSelection').mockRejectedValue(new ApiError('KNOWLEDGE_TURN_MISMATCH',403));
  render(<EvidenceSelection api={api} conversationId='c'/>);
- await screen.findByText(/需要恢复访问授权/);
+ await screen.findByText(/资源关联校验失败/);
 });
 test('selected evidence fails closed when preview cannot be verified', async()=>{
  const api=new ApiClient();

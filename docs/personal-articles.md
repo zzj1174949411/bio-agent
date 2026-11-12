@@ -29,7 +29,7 @@ API（前缀 `/api/v1/knowledge`，沿用本机Host/Origin/CSRF）：
 
 包与笔记的新增数据库列不复制原文、回答或Wiki陈述正文。来源重建/删除/篡改撤销；观察到篡改后，即使文件恢复也不复活旧ask。元数据修改不撤销，新文章不扩大旧包。纯文本笔记不参与检索或Wiki。
 
-Task55未修改前端，尚无选择证据用于下一轮、聊天冻结或保存笔记按钮；Task56负责UI和上下文闭环。上述接口沿用本机Host/Origin/CSRF及工作台owner cookie，不授予统计执行权限。
+Task55未修改前端，尚无选择证据用于下一轮、聊天冻结或保存笔记按钮；Task56负责UI和上下文闭环。上述接口沿用本机Host/Origin/CSRF；资料属于本机工作区，Cookie不决定聊天归属，不授予统计执行权限。
 
 ## 在研究对话中使用文章证据（Task56）
 
@@ -41,3 +41,5 @@ Task55未修改前端，尚无选择证据用于下一轮、聊天冻结或保�
 6. 重建索引、删除来源或核验失败后，系统来源正文/回答/预览隐藏；用户文字保留。离线时不展示无法核验的系统来源，重新联网可重读。修订冲突保留草稿及原revision，复制草稿后重新读取再编辑。来源草稿仅在当前页面生命周期内缓存，刷新前请显式保存。
 
 会话PATCH新增`selected_evidence_bundle_ids`；GET `/api/v1/workbench/conversations/{id}/evidence-selection`读取归属校验后的选择，Turn返回`frozen_evidence_bundle_ids`。旧JSON缺字段默认空。带包回答仍使用原知识回答端点及可撤销ask ID；普通消息内容与持久工作台事件不保存其正文。来源存活不代表回答语义、因果或统计结论正确。
+
+本机访问：换浏览器、清 Cookie 或重启后，打开工作台并选择旧聊天即可继续，无需迁移；见[本机工作区访问](workbench-owner-recovery.md)。

@@ -114,10 +114,10 @@ def test_http_owner_revision_raw_idempotency_and_restore(tmp_path):
         other = setup(client)
         assert client.get(other + "/" + draft["id"]).status_code == 422
         client.cookies.clear()
-        assert client.get(prefix).status_code == 403
+        assert client.get(prefix).status_code == 200
     with TestClient(make_app(tmp_path), base_url="http://localhost") as client:
-        # Missing owner never gains access after process recovery.
-        assert client.get(prefix).status_code == 403
+        # Workspace matrices survive cookie loss and process recovery.
+        assert client.get(prefix).status_code == 200
         client.cookies.update(cookies)
         restored = client.get(prefix)
         assert restored.json()["dataset_id"] == result.json()["dataset_id"]

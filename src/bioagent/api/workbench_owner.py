@@ -1,10 +1,14 @@
-"""Opaque browser ownership for searches initiated from a workbench conversation."""
+"""Browser session compatibility and explicit local workspace access."""
 
 import re
 from hashlib import sha256
 from secrets import token_urlsafe
+from uuid import UUID
 
 from fastapi import Request, Response
+
+from bioagent.workbench.models import Conversation
+from bioagent.workbench.store import WorkbenchStore
 
 _WORKBENCH_OWNER_COOKIE = "bioagent_workbench_owner"
 _OWNER_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -15,7 +19,7 @@ def ensure_workbench_owner(request: Request, response: Response) -> str:
     token = _workbench_owner(request)
     if token is None:
         token = token_urlsafe(32)
-    # Renew valid tokens too: upgrade legacy session cookies without changing ownership.
+    # Renew the opaque session for compatibility; it does not authorize workspace data.
     response.set_cookie(
         _WORKBENCH_OWNER_COOKIE,
         token,
@@ -40,3 +44,12 @@ def _workbench_owner(request: Request) -> str | None:
     if not isinstance(token, str) or _OWNER_TOKEN.fullmatch(token) is None:
         return None
     return token
+
+
+def require_local_conversation(workbench: WorkbenchStore, conversation_id: UUID) -> Conversation:
+    """Local single-user access, behind Host/Origin/CSRF middleware.
+
+    Browser cookies never partition workspace data. Legacy owner rows remain
+    untouched for old-version maintenance; resource lineage is checked by callers.
+    """
+    return workbench.get_conversation(conversation_id)
