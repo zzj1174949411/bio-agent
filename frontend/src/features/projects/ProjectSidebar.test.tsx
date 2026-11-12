@@ -53,3 +53,7 @@ it('keeps only the loaded project expanded after switching projects',()=>{
 it('does not claim an empty archive while loading or failed, and clears error on retry',async()=>{
  let fail!:(e:Error)=>void;const load=vi.fn().mockImplementationOnce(()=>new Promise((_,reject)=>{fail=reject;})).mockResolvedValue({projects:[],conversations:[]});setup({onLoadLibrary:load});fireEvent.click(screen.getByRole('button',{name:'已归档'}));expect(screen.queryByText('暂无记录。')).toBeNull();expect(screen.getByRole('button',{name:'刷新列表'})).toBeDisabled();fail(new Error('offline'));await screen.findByRole('alert');expect(screen.queryByText('暂无记录。')).toBeNull();fireEvent.click(screen.getByRole('button',{name:'刷新列表'}));await screen.findByText('暂无记录。');expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('does not reload an open catalog for unrelated renders or a new callback identity',async()=>{
+ const load=vi.fn().mockResolvedValue({projects:[],conversations:[]});const props={projects,conversations,activeProjectId:'p',onProject:vi.fn(),onConversation:vi.fn()};const view=render(<ProjectSidebar {...props} onLoadLibrary={()=>load()}/>);fireEvent.click(screen.getByRole('button',{name:'已归档'}));await screen.findByText('暂无记录。');view.rerender(<ProjectSidebar {...props} onLoadLibrary={()=>load()}/>);fireEvent.click(screen.getByLabelText('项目操作 项目'));fireEvent.change(screen.getByLabelText('项目名称 项目'),{target:{value:'编辑中的名称'}});expect(load).toHaveBeenCalledTimes(1);
+});
