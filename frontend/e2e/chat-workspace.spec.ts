@@ -30,7 +30,7 @@ async function fixture(page: Page, waiting = false) {
     if (path.endsWith("/knowledge/bases")) return route.fulfill({ json: { items: [{ id: "kb", name: "本地文献" }] } });
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto("/");
+  await page.goto("/agent/");
   if (page.viewportSize()!.width < 900) await page.getByRole("button", { name: "项目与对话" }).click();
   await page.getByRole("button", { name: "研究项目", exact: true }).click();
   if (page.viewportSize()!.width < 900) await page.getByRole("button", { name: "项目与对话" }).click();

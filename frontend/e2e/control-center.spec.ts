@@ -8,6 +8,7 @@ for (const width of [1280, 390]) test(`control center sources, filtering and off
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/bootstrap')) return route.fulfill({ json: { csrf_token: 'fixture' } });
+    if (path.endsWith('/control-center/knowledge')) return route.fulfill({json:{observed_at:'2026-11-12T08:00:00Z',bases:[],bases_truncated:false,scope_total:0,status_counts:{},items:[],filtered_total:0,offset:0,limit:5}});
     if (path.endsWith('/control-center/snapshot')) {
       if (offline) return route.fulfill({ status: 503, json: { detail: { code: 'UNAVAILABLE' } } });
       return route.fulfill({ json: {
@@ -24,10 +25,9 @@ for (const width of [1280, 390]) test(`control center sources, filtering and off
     }
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto('/');
-  if (width === 390) await page.getByRole('button', { name: '项目与对话', exact: true }).click();
-  await page.getByRole('button', { name: '管理中台', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '科研管理中台' })).toBeVisible();
+  await page.goto('/control-center/');
+  await expect(page.getByRole('heading', { name: '科研智能管理中台' })).toBeVisible();
+  await page.getByRole('tab',{name:'任务监控',exact:true}).click();
   await page.getByRole('button', { name: `查看任务 ${identity}` }).click();
   await expect(page.getByLabel('任务详情')).toContainText('WARN');
   await page.getByLabel('任务来源', { exact: true }).selectOption('rag');

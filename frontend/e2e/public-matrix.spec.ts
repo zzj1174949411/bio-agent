@@ -47,7 +47,7 @@ for (const width of [1280, 390]) test(`public GSE60450 evidence displays at ${wi
     }
     return route.fulfill({json:{items:[]}});
   });
-  await page.goto("/");
+  await page.goto("/agent/");
   if(width<900) await page.getByRole("button",{name:"项目与对话"}).click();
   await page.getByRole("button",{name:"真实公开矩阵",exact:true}).click();
   await page.getByRole("button",{name:"添加",exact:true}).click();

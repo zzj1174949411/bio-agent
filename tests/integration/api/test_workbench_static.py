@@ -66,3 +66,21 @@ def test_missing_dist_returns_a_build_message(tmp_path: Path) -> None:
         response = client.get("/")
     assert response.status_code == 503
     assert "npm run build" in response.text
+
+
+def test_independent_html_entries_and_deep_links_keep_their_application(tmp_path: Path) -> None:
+    static = tmp_path / "multi-page"
+    static.mkdir()
+    (static / "index.html").write_text("independent dashboard", encoding="utf-8")
+    for app in ("agent", "knowledge", "control-center"):
+        (static / app).mkdir()
+        (static / app / "index.html").write_text(f"standalone {app}", encoding="utf-8")
+    with TestClient(_app(tmp_path, static)) as client:
+        assert client.get("/").text == "independent dashboard"
+        for app in ("agent", "knowledge", "control-center"):
+            assert client.get(f"/{app}/").text == f"standalone {app}"
+            response = client.get(f"/{app}/nested/view")
+            assert response.status_code == 200
+            assert response.text == f"standalone {app}"
+            assert response.headers["cache-control"] == "no-store"
+        assert client.get("/api/v1/not-a-route").status_code == 404

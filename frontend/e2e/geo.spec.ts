@@ -73,7 +73,7 @@ async function mockGeoBackend(page: Page) {
 test("GEO source selection, mapping, approval, and results use local fixtures", async ({ page }) => {
   test.setTimeout(30_000);
   await mockGeoBackend(page);
-  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.goto("/agent/", { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "GEO 演示", exact: true }).click();
   await page.getByRole("button", { name: "GEO 分析", exact: true }).click();
   await page.getByRole("textbox", { name: "消息" }).fill("分析 GSE12345");

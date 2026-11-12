@@ -28,7 +28,7 @@ async function fixture(page: Page) {
     if (path.endsWith("/index")) return route.fulfill({ json: { latest_job: null, index_revision: null } });
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto("/");
+  await page.goto("/agent/");
   // Restore an existing conversation without scrolling the long project sidebar first.
   await page.evaluate(() => localStorage.setItem("bioagent.workbench.chat", JSON.stringify({ project: "p0", chat: "c1" })));
   await page.reload();
@@ -65,14 +65,14 @@ test("desktop chat and optional files scroll independently; settings and knowled
   await page.getByRole("button", { name: "保存模型", exact: true }).scrollIntoViewIfNeeded();
   await expect(page.getByRole("button", { name: "保存模型", exact: true })).toBeInViewport();
   await expect.poll(() => page.locator(".settings-view").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-  await page.getByRole("button", { name: "知识库", exact: true }).click();
+  await page.goto(new URL("/knowledge/", page.url()).href);
   const last = page.locator(".knowledge-document").last(); await last.scrollIntoViewIfNeeded();
   await expect(last.getByRole("button", { name: "删除文献" })).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test("100 synthetic PDFs upload automatically with progress, failure recovery and visible size limits", async ({ page }, testInfo) => {
-  const uploads = await fixture(page); await page.getByRole("button", { name: "知识库", exact: true }).click();
+  const uploads = await fixture(page); await page.goto(new URL("/knowledge/", page.url()).href);
   const input = page.getByLabel("本地 PDF", { exact: true });
   // Playwright's buffer transport caps at 50 MB; create synthetic browser Files locally.
   await input.evaluate((el) => { const files = new DataTransfer(); files.items.add(new File([new Uint8Array(50 * 1024 ** 2 + 10486)], "oversize.pdf", { type: "application/pdf" })); files.items.add(new File([new Uint8Array(12 * 1024 ** 2)], "valid.pdf", { type: "application/pdf" })); (el as HTMLInputElement).files = files.files; el.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -97,17 +97,18 @@ test("390 and 1000 wide screens keep resources, settings and knowledge controls 
     await page.setViewportSize({ width, height: 844 });
     await page.getByRole("link", { name: "下载 result-79.csv", exact: true }).scrollIntoViewIfNeeded();
     await expect(page.getByRole("link", { name: "下载 result-79.csv", exact: true })).toBeInViewport();
+
     if (width < 900) await page.getByRole("button", { name: "项目与对话" }).click();
     await page.getByRole("button", { name: "设置", exact: true }).click();
     await page.getByRole("button", { name: "保存模型", exact: true }).scrollIntoViewIfNeeded();
     await expect(page.getByRole("button", { name: "保存模型", exact: true })).toBeInViewport();
-    if (width < 900) await page.getByRole("button", { name: "项目与对话" }).click();
-    await page.getByRole("button", { name: "知识库", exact: true }).click();
+
+    await page.goto(new URL("/knowledge/", page.url()).href);
     await page.locator(".knowledge-document").last().getByRole("button", { name: "删除文献" }).scrollIntoViewIfNeeded();
     await expect(page.locator(".knowledge-document").last().getByRole("button", { name: "删除文献" })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: testInfo.outputPath(`knowledge-${width}.png`) });
-    await page.getByRole("button", { name: "返回聊天" }).click();
+    await page.goto("/agent/");
     await page.getByLabel("消息", { exact: true }).scrollIntoViewIfNeeded();
     await expect(page.getByLabel("消息", { exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

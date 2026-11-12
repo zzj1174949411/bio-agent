@@ -9,7 +9,7 @@ type UploadItem = { file: File; status: "pending" | "uploading" | "uploaded" | "
 const uploadStatus = { pending: "尚未上传", uploading: "上传中", uploaded: "已上传，解析状态见下方文献列表", failed: "上传失败" };
 const mib = (bytes: number) => bytes / 1024 ** 2;
 
-export function KnowledgeManager({ api, onChanged, onClose }: { api: ApiClient; onChanged: () => void; onClose: () => void }) {
+export function KnowledgeManager({ api, onChanged, onClose, closeLabel = '返回聊天' }: { api: ApiClient; onChanged: () => void; onClose: () => void; closeLabel?: string }) {
   const [bases, setBases] = useState<KnowledgeBase[]>([]); const [selected, setSelected] = useState("");
   const [wikiOpen, setWikiOpen] = useState(false);
   const [name, setName] = useState(""); const [rename, setRename] = useState(""); const [confirmDelete, setConfirmDelete] = useState(false);
@@ -72,7 +72,7 @@ export function KnowledgeManager({ api, onChanged, onClose }: { api: ApiClient; 
     void api.knowledgeDocuments(context.base).then((result) => { if (viewRevision.current === revision && !uploadRef.current) setDocuments(result.items); }).catch(() => undefined);
   };
   return <section className="knowledge-manager" aria-label="知识库管理">
-    <div className="settings-header"><h1>知识库管理</h1><button onClick={onClose}>返回聊天</button></div>
+    <div className="settings-header"><h1>知识库管理</h1><button onClick={onClose}>{closeLabel}</button></div>
     <p>PDF 在本机解析并建立索引。只有“可检索 READY”文献能参与回答。</p>
     <p><a href="/api/v1/workbench/knowledge-guide" target="_blank" rel="noreferrer">安装、准备模型与使用说明</a></p>
     <div className="knowledge-readiness">{[["本地解析", parser, parserError], ["本地检索", retrieval, retrievalError]].map(([label, value, failure]) => { const state = value as KnowledgeReady | null; return <p key={String(label)}>{String(label)}：{failure ? String(failure) : state?.ready ? "已就绪" : state?.code ?? "检查中…"}{state && !state.ready && <span>；请按安装说明准备依赖与权重。{state.prepare_command && <code>{state.prepare_command}</code>}</span>}</p>; })}</div>

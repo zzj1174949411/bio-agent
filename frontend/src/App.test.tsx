@@ -3,16 +3,15 @@ import { expect, test, vi } from "vitest";
 import { App } from "./App";
 import { ApiClient } from "./api/client";
 
-test("control center opens from sidebar and returns to chat", async () => {
+test("agent links to independent control and knowledge pages", async () => {
   const api = new ApiClient();
   vi.spyOn(api, "bootstrap").mockResolvedValue();
   vi.spyOn(api, "projects").mockResolvedValue({ items: [] });
   vi.spyOn(api, "profiles").mockResolvedValue({ items: [] });
   vi.spyOn(api, "knowledgeBases").mockResolvedValue({ items: [] });
   render(<App api={api} />);
-  fireEvent.click(await screen.findByRole('button', { name: '管理中台' }));
-  expect(await screen.findByRole('heading', { name: '科研管理中台' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '返回聊天' }));
+  expect((await screen.findByRole('link', { name: '管理中台' })).getAttribute('href')).toBe('/control-center/');
+  expect(screen.getByRole('link', { name: '知识库' }).getAttribute('href')).toBe('/knowledge/');
   expect(screen.queryByRole('heading', { name: '科研管理中台' })).toBeNull();
 });
 

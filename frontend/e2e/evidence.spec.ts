@@ -33,10 +33,10 @@ for (const width of [1280,390]) test(`Mock evidence discussion and research note
   if(path.endsWith('/matrices'))return route.fulfill({json:null});
   return route.fulfill({json:{items:[]}});
  });
- await page.goto('/');
- const knowledge=async()=>{if(width===390)await page.getByRole('button',{name:'项目与对话',exact:true}).click();await page.getByRole('button',{name:'知识库',exact:true}).click();};
+ await page.goto('/agent/');
+ const knowledge=async()=>{await page.goto('/knowledge/');};
  await knowledge();await page.getByRole('button',{name:'paper.pdf',exact:true}).click();
- await page.getByRole('button',{name:'返回聊天',exact:true}).click();
+ await page.goto('/agent/');
  await page.getByLabel('选择第 1 页引用').check();await page.getByRole('button',{name:'用于当前研究',exact:true}).click();
  await expect(page.getByLabel('研究证据选择')).toContainText('有效证据');
  await page.getByLabel('消息',{exact:true}).fill('Discuss the selected paper');await page.getByRole('button',{name:'发送',exact:true}).click();await expect.poll(()=>submitted).toBe(true);
@@ -47,6 +47,6 @@ for (const width of [1280,390]) test(`Mock evidence discussion and research note
  stale=true;await page.getByRole('button',{name:'重新读取笔记'}).click();await expect(page.getByText(/来源失效/)).toBeVisible();
  await page.getByLabel('编辑个人笔记').fill('still editable');expect(await page.locator('script').count()).toBeLessThan(5);
  await mkdir('../data/task56/screenshots',{recursive:true});await page.screenshot({path:`../data/task56/screenshots/evidence-${width}.png`,fullPage:true});
- await page.getByRole('button',{name:'返回聊天',exact:true}).click();await expect(page.getByLabel('研究证据选择')).toContainText('来源失效');await expect(page.locator('.knowledge-answer-text')).toHaveCount(0);
+ await page.goto('/agent/');await expect(page.getByLabel('研究证据选择')).toContainText('来源失效');await expect(page.locator('.knowledge-answer-text')).toHaveCount(0);
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });

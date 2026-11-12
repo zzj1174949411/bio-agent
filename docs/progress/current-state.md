@@ -10,6 +10,18 @@
 
 保留renv原hash和并发Task58.1全部未提交内容；不重启用户8000、不覆盖frontend/dist、不改用户数据、不调用真实模型/R。统筹给独占提交窗口，精确暂存22文件；pre-commit适用5项通过、3项无适用文件跳过，cached diff检查退出0。创建任务56本地commit，提交号以Git为准；本聊天收尾停写，交统筹独立验收部署。不启动Task59。
 
+## Task58.1 独立中台与三应用入口（实现与验收完成）
+
+用户明确纠正57/58内嵌式入口：中台应独立数字大屏，点击进入Agent和知识库，二者也可回中台。已改为Vite多HTML/独立挂载：根`/`与`/control-center/`为Dashboard，`/agent/`为研究工作台，`/knowledge/`为KnowledgePortal；Agent内嵌中台/知识管理分支已移除。Agent导航新页打开以保留原页草稿。三处跳转和API地址可构建配置，后端/数据库暂共享，未声称完成服务迁移。
+
+大屏真实状态指标、条形/环形图与近期记录，1920聚合布局/1280两列/390单列；无API时横线，断线历史值显著标记，无假Token/趋势。静态路由按应用回退且兼容Windows分隔符，根页不再是Agent，README/启动说明已同步。业务API、模型凭据、审批和原文完整性边界保留。
+
+前端34文件91 passed/9.40s、typecheck通过；静态/中台Python35 passed/11.40s、Ruff/mypy129通过；完整浏览器31 passed/28.3s、5项真实环境开关跳过。截图已目视；图表演示数来自合成HTTP fixture，不当作用户真实资产。详见[58.1验收与整体复盘](../reviews/2026-11-12-task58-1-independent-console.md)、[中台指南](../control-center.md)。
+
+同期Task56由统筹提交8f573be，保留上方完整记录。本聊天ready后停写/让出Git与dist窗口，获准后独占完成最终生产build；不自行重启8000，交统筹组合部署。只提交58.1精确清单，保留renv原hash，不混Task56 owner/相关测试，不push/merge。最终产物hash与本地提交号以review/Git为准。
+
+57/58/58.1整体复盘已完成：数据层复用，但页面入口必须独立，不能把隐藏侧栏当拆分应用；未来拆后端需统一身份/API来源/数据迁移方案。下一Task59仍为评测结果中心，另行设计，不在本次启动。
+
 ## Task58 知识库运营（实现与验收完成）
 
 用户在Task57完成后要求“开始做”，本聊天只领取下一Task58。起点fb053c5，既有agent/bio-agent-mvp/worktree。设计与计划分别为`2026-11-12-control-center-knowledge-design.md`、`2026-11-12-control-center-task58.md`。只读库/资料汇总、筛选分页、解析与索引版本、失败定位及受控原文入口，不执行模型/解析/统计，不实现59–62。

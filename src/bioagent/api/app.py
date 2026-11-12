@@ -103,7 +103,13 @@ class FrontendStaticFiles(StaticFiles):
         except StarletteHTTPException as error:
             if error.status_code != 404 or "." in Path(path).name:
                 raise
-            response = await super().get_response("index.html", scope)
+            entry = "index.html"
+            application_path = path.replace("\\", "/").lstrip("/")
+            for application in ("agent", "knowledge", "control-center"):
+                if application_path.startswith(application + "/"):
+                    entry = application + "/index.html"
+                    break
+            response = await super().get_response(entry, scope)
         if response.status_code == 200:
             if Path(path).suffix.lower() in {".js", ".mjs"}:
                 # Windows may register JavaScript as text/plain. ES modules are

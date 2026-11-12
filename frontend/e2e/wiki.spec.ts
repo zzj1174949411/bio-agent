@@ -8,14 +8,14 @@ test("real local Wiki preflight build links evidence cancel and revocation", asy
   const root = "http://127.0.0.1:4183"; const name = `Wiki UI ${Date.now()}`;
   const output = resolve("../data/task43/ui-acceptance"); mkdirSync(output, { recursive: true });
   let builds = 0; page.on("request", (req) => { if (req.url().endsWith("/wiki/build")) builds++; });
-  await page.goto(root);
+  await page.goto(root + "/agent/");
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByLabel("名称", { exact: true }).fill(name); await page.getByLabel("接口协议").selectOption("ollama");
   await page.getByLabel("模型", { exact: true }).fill("mock-wiki-ui-slow"); await page.getByLabel("API Base URL").fill("http://127.0.0.1:11434");
   await page.getByRole("button", { name: "保存模型", exact: true }).click();
   await expect(page.getByLabel("已保存模型")).not.toHaveValue("");
   await page.getByRole("button", { name: "返回聊天", exact: true }).click();
-  await page.getByRole("button", { name: "知识库", exact: true }).click();
+  await page.goto(new URL("/knowledge/", page.url()).href);
   await page.getByLabel("新知识库名称").fill(name); await page.getByRole("button", { name: "创建知识库", exact: true }).click();
   await expect(page.getByLabel("本地 PDF")).toBeEnabled({ timeout: 30_000 });
   await page.getByLabel("本地 PDF").setInputFiles(resolve("../data/task38/samples/scan_ocr.pdf"));

@@ -20,7 +20,7 @@ for (const width of [1280,390,320]) test(`single matrix confirms groups and resu
     if(path.endsWith("/r/cancel")){status="CANCELLED";return route.fulfill({json:{status}});}
     return route.fulfill({json:{items:[]}});
   });
-  await page.goto("/");if(width<900)await page.getByRole("button",{name:"项目与对话"}).click();await page.getByRole("button",{name:"矩阵聊天",exact:true}).click();
+  await page.goto("/agent/");if(width<900)await page.getByRole("button",{name:"项目与对话"}).click();await page.getByRole("button",{name:"矩阵聊天",exact:true}).click();
   await page.getByRole("button",{name:"添加",exact:true}).click();await page.getByRole("button",{name:"上传单表达矩阵"}).click();await page.getByLabel("单表达矩阵文件").setInputFiles({name:"matrix.csv",mimeType:"text/csv",buffer:Buffer.from("gene,A,B,C,D\ng1,10,20,30,40")});
   for(const name of ["A","B","C","D"])await page.getByLabel(`分组 ${name}`,{exact:true}).fill(["A","B"].includes(name)?"Control":"AD");
   await page.getByLabel("实验组",{exact:true}).fill("AD");await page.getByLabel("对照组",{exact:true}).fill("Control");await page.getByLabel("数据类型",{exact:true}).selectOption("RAW_COUNTS");await page.getByLabel("矩阵来源").fill("合成原始counts，未经归一化");await page.getByLabel("矩阵研究目标").fill("比较处理相对对照");await page.getByRole("button",{name:"确认分组并生成待审批方案"}).click();

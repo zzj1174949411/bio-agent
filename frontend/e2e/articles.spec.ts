@@ -20,9 +20,9 @@ for (const width of [1280,390]) test(`personal articles metadata and notes at ${
   if(path.endsWith('/notes/n')){if(req.method()==='DELETE'){notes=[];return route.fulfill({status:204});}notes[0]={...notes[0],body:req.postDataJSON().body,revision:2};return route.fulfill({json:notes[0]});}
   return route.fulfill({json:{items:[]}});
  });
- await page.goto('/');
- if(width===390)await page.getByRole('button',{name:'项目与对话',exact:true}).click();
- await page.getByRole('button',{name:'知识库',exact:true}).click();
+ await page.goto('/knowledge/');
+
+
  await page.getByRole('button',{name:'paper.pdf',exact:true}).click();
  await page.getByLabel('文章标题',{exact:true}).fill(' Article ');
  await page.getByLabel('作者（每行一位）').fill('A\nB');

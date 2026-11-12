@@ -11,6 +11,7 @@ for(const width of [1280,390]) test(`knowledge operations versions, paging and o
     const url=new URL(route.request().url()),path=url.pathname;
     if(path.endsWith('/bootstrap'))return route.fulfill({json:{csrf_token:'fixture'}});
     if(path.endsWith('/control-center/snapshot'))return route.fulfill({json:{observed_at:'2026-11-12T00:00:00Z',sources:[],tasks:[],counts:{}}});
+    if(path.endsWith('/control-center/snapshot'))return route.fulfill({json:{observed_at:'2026-11-12T00:00:00Z',sources:[],tasks:[],counts:{}}});
     if(path.endsWith('/control-center/knowledge')){
       if(offline)return route.fulfill({status:503,json:{detail:{code:'KNOWLEDGE_MONITOR_UNAVAILABLE'}}});
       if(url.searchParams.get('failed_only')==='true')seenFailureFilter=true;
@@ -24,10 +25,8 @@ for(const width of [1280,390]) test(`knowledge operations versions, paging and o
     }
     return route.fulfill({json:{items:[]}});
   });
-  await page.goto('/');
-  if(width===390)await page.getByRole('button',{name:'项目与对话',exact:true}).click();
-  await page.getByRole('button',{name:'管理中台',exact:true}).click();
-  await page.getByRole('tab',{name:'知识库运营',exact:true}).click();
+  await page.goto('/control-center/');
+  await page.getByRole('tab',{name:'知识运营',exact:true}).click();
   await page.getByRole('button',{name:`查看资料 ${filename}`,exact:true}).click();
   await expect(page.getByLabel('资料版本详情')).toContainText('fixture-parser-v1');
   await expect(page.getByLabel('资料版本详情')).toContainText('INDEX_INTERRUPTED');

@@ -74,7 +74,7 @@ Rscript -e "renv::restore(prompt = FALSE)"
 powershell -ExecutionPolicy Bypass -File scripts/start-workbench.ps1
 ```
 
-打开工作台，在“设置 → 模型与 API”配置自己的模型，然后在聊天输入区选择它。可用仓库中的示例 counts 试跑，或用 GEO 搜索公开矩阵。[本地工作台](http://127.0.0.1:8000/) · [首次分析](docs/getting-started.md#首次分析) · [无需密钥的演示](docs/demo.md)
+启动后默认进入独立科研大屏，从入口卡打开Agent或知识库。进入Agent后，在“设置 → 模型与 API”配置自己的模型，然后在聊天输入区选择它。可用示例counts试跑，或用GEO搜索公开矩阵。[管理中台](http://127.0.0.1:8000/control-center/) · [Agent工作台](http://127.0.0.1:8000/agent/) · [知识库](http://127.0.0.1:8000/knowledge/) · [首次分析](docs/getting-started.md#首次分析) · [无需密钥的演示](docs/demo.md)。三入口与后续地址配置见[中台指南](docs/control-center.md)。
 
 ## 模型与 API 配置
 

@@ -20,7 +20,7 @@ async function mockExtensionsBackend(page: Page) {
 
 test("extension settings explain local MCP transport without a model key", async ({ page }) => {
   await mockExtensionsBackend(page);
-  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.goto("/agent/", { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("tab", { name: "MCP", exact: true }).click();
   await expect(page.getByRole("button", { name: "添加 MCP 服务" })).toBeVisible();

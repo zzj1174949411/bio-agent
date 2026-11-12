@@ -21,7 +21,7 @@ export function ControlCenter({ api, onClose }: { api: ApiClient; onClose: () =>
   </section>;
 }
 
-function TaskMonitor({api}:{api:ApiClient}) {
+export function TaskMonitor({api}:{api:ApiClient}) {
   const [snapshot, setSnapshot] = useState<ControlSnapshot | null>(null);
   const [error, setError] = useState(false), [busy, setBusy] = useState(true);
   const [source, setSource] = useState(''), [status, setStatus] = useState(''), [selected, setSelected] = useState('');

@@ -19,7 +19,7 @@ async function mockBackend(page: Page) {
 }
 
 test("workbench supports keyboard composer, model switching, refresh, and narrow layout", async ({ page }) => {
-  test.setTimeout(20_000); await mockBackend(page); await page.goto("/", {waitUntil:"domcontentloaded"});
+  test.setTimeout(20_000); await mockBackend(page); await page.goto("/agent/", {waitUntil:"domcontentloaded"});
   await expect(page.getByRole("heading", {name:"Bio-Agent"})).toBeVisible(); await page.getByRole("button", {name:"演示项目", exact:true}).click(); await page.getByRole("button", {name:"演示对话", exact:true}).click();
   await expect(page.getByRole("textbox", {name:"消息"})).toBeVisible(); await expect(page.getByRole("button", {name:"发送", exact:true})).toBeVisible();
   await page.getByLabel("本轮模型").selectOption("profile-1"); await expect(page.getByLabel("本轮模型")).toHaveValue("profile-1");
@@ -78,7 +78,7 @@ test("model settings keep editing separate, remember conversations, and create a
     if (path.endsWith("/r1/artifacts")) return route.fulfill({ json: { artifacts: [] } });
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto("/");
+  await page.goto("/agent/");
   await page.getByRole("button", { name: "模型测试", exact: true }).click();
   await page.getByRole("button", { name: "对话一", exact: true }).click();
   await page.getByRole("button", { name: "管理模型" }).click();
