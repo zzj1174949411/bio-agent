@@ -51,3 +51,5 @@
 提交窗口收尾：统筹确认Task58已暂停写入/Git后开放窗口。提交前复跑独立授权/恢复集合 **10 passed /12.85s**，Ruff/mypy通过。隔离fb053c5＋最终修复的前端全量 **30 files /79 passed /5.81s**，tsc/build退出0。没有用含Task58在途代码的活跃前端重新build。
 
 验证过的dist位于 `C:/Users/zake/Desktop/ai_study/bio_agent/.worktrees/bio-agent-mvp/data/task56/owner-repair/verification/frontend/dist`，已复制回同worktree的 `frontend/dist`；index、JS和CSS逐文件SHA256相等。index SHA256为 `3998BABDC6B9B70598AB1E7883A6FCAA6618DEA9D3E30520095DC4831BB0221F`，哈希清单保存在ignored `data/task56/owner-repair/deployed-dist-hashes.json`。构建产物不入Git，未重启用户服务。15份文件精确门禁与提交命令见Git结果；提交后停写，由统筹接手现场重启与旧聊天复验。
+
+统筹结案：08ccf43已提交，父窗口独立专项10 passed/8.42s；用户授权后旧chat单行归属恢复（先SQLite备份），消息/产物不改。确认无活跃/待审批对话后重启8000，新服务health200、owner-session204，持久Cookie三项属性验证通过。真实浏览器旧chat刷新后无原报错、草稿保留；没有发送消息或调用模型。现场证据与边界见本任务review追加段落。Task58仍保留在途修改，由其原聊天继续，当前工作区不应被称为全量干净。

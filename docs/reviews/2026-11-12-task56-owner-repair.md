@@ -31,3 +31,13 @@ Python测试：`tests/integration/api/test_workbench_owner_session.py`、`tests/
 15份文件显式pre-commit：5 hooks通过、3种无适用文件跳过；tracked diff检查通过。统筹要求等待Task58暂停再提交，当前尚未暂存、cached检查或commit。未修改current-state/app.py/client.ts或Task58文件；renv原SHA256未变。
 
 提交窗口已由统筹在Task58停写后开放。最终提交前授权/恢复回归10 passed/12.85s，Ruff/mypy通过；隔离fb053c5＋修复的前端79 passed/5.81s及tsc/build通过。该dist已复制到活跃worktree `frontend/dist`，3个产物与隔离构建逐文件SHA256一致；没有打包Task58在途实现。部署/重启由统筹处理。精确提交仅包含上述15份修复文件，提交前pre-commit/cached检查与commit结果以Git为准。
+
+## 统筹独立验收与现场应用
+
+修复提交08ccf43，15份文件，未包含Task58或renv。统筹独立运行owner-session与owner-recovery两个测试文件：10 passed/8.42s，使用隔离目录与Mock，无真实模型请求。
+
+用户在本聊天明确要求恢复并防止复发后，统筹先完整SQLite备份，再以事务/CAS仅修改旧聊天chat的一行归属，使其关联当前浏览器已可读取的“连接检查”聊天凭据；未打印Cookie/hash，未改消息/文件/分析数据。备份位于ignored data/task56/owner-recovery。现场切回旧chat后原两条资源错误消失。
+
+Task58确认停写后，核对8000监听进程确属指定worktree的uvicorn，读取工作台记录确认RUNNING/QUEUED/WAITING_USER均为0，才重启原服务；启动脚本隐藏运行，日志仅留ignored data/task56/owner-repair/service。新服务health=200、owner-session=204；Set-Cookie的一年Max-Age、HttpOnly、SameSite=strict属性均只读验证为true，没有输出凭据值。浏览器旧chat刷新后标题/历史正常、无提交或资源连接错误，输入草稿保留。现场没有发送测试消息，真实模型调用数为0；提交接受路径由Mock/API测试覆盖。
+
+现场截图为ignored data/task56/owner-repair/old-chat-restored.jpg。正常关闭重开浏览器的预防机制是持久Cookie并滑动续期；主动清Cookie、换浏览器或超期仍需显式恢复，不能承诺任何情况下永不丢失凭据。Task58在途修改完整保留，部署窗口结束后可继续其实现；没有将其未完成前端打包发布。
