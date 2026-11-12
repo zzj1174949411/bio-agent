@@ -1,3 +1,4 @@
+import { announceModelsChanged } from './modelDirectoryEvents';
 import type { MatrixDraft } from "../features/chat/MatrixImport";
 import type { Article, ArticleMetadata, ArticleNote, ArticlePage, MetadataUpdate } from './articles';
 import type { Conversation, GeoImportState, GeoSearchRequest, GeoSearchState, GeoSelection, GeoSourceState, McpServer, Message, ModelProfile, Project, SkillDetail, SkillRecord, ToolDescriptor, ToolPolicy, Turn } from "./types";
@@ -104,17 +105,32 @@ export class ApiClient {
     if (!response.ok) throw new ApiError("DATASET_UPLOAD_FAILED", response.status);
     return (await response.json()) as { dataset_id: string };
   }
-  profiles(): Promise<{ items: ModelProfile[] }> { return this.request("/model-profiles"); }
-  saveProfile(payload: Record<string, unknown>): Promise<ModelProfile> { return this.request("/model-profiles", { method: "POST", body: JSON.stringify(payload) }); }
+  async profiles(): Promise<{ items: ModelProfile[] }> {
+    const items = new Map<string, ModelProfile>(), seen = new Set<string>();
+    let cursor: string | null | undefined;
+    do {
+      const query = new URLSearchParams({ limit: '100' });
+      if (cursor) query.set('cursor', cursor);
+      const page = await this.request<{ items: ModelProfile[]; next_cursor?: string | null }>(`/model-profiles?${query}`);
+      for (const item of page.items) items.set(item.id, item);
+      cursor = page.next_cursor;
+      if (cursor) { if (seen.has(cursor) || seen.size >= 100) throw new Error('MODEL_DIRECTORY_INVALID'); seen.add(cursor); }
+    } while (cursor);
+    return { items: [...items.values()] };
+  }
+  private async mutateModel<T>(path: string, init: RequestInit): Promise<T> {
+    const value = await this.request<T>(path, init); announceModelsChanged(); return value;
+  }
+  saveProfile(payload: Record<string, unknown>): Promise<ModelProfile> { return this.mutateModel("/model-profiles", { method: "POST", body: JSON.stringify(payload) }); }
   updateProfile(profileId: string, expectedRevision: number, payload: Record<string, unknown>): Promise<ModelProfile> {
-    return this.request(`/model-profiles/${profileId}`, { method: "PATCH", body: JSON.stringify({ ...payload, expected_revision: expectedRevision }) });
+    return this.mutateModel<ModelProfile>(`/model-profiles/${profileId}`, { method: "PATCH", body: JSON.stringify({ ...payload, expected_revision: expectedRevision }) });
   }
   deleteProfile(profileId: string, expectedRevision: number): Promise<void> {
-    return this.request(`/model-profiles/${profileId}?expected_revision=${expectedRevision}`, { method: "DELETE" }).then(() => undefined);
+    return this.mutateModel<void>(`/model-profiles/${profileId}?expected_revision=${expectedRevision}`, { method: "DELETE" }).then(() => undefined);
   }
-  saveCredential(profileId: string, key: string): Promise<ModelProfile> { return this.request(`/model-profiles/${profileId}/credential`, { method: "PUT", body: JSON.stringify({ key }) }); }
-  clearCredential(profileId: string): Promise<ModelProfile> { return this.request(`/model-profiles/${profileId}/credential`, { method: "DELETE" }); }
-  probeProfile(profileId: string): Promise<{ ok: boolean; code?: string }> { return this.request(`/model-profiles/${profileId}/test`, { method: "POST", body: "{}" }); }
+  saveCredential(profileId: string, key: string): Promise<ModelProfile> { return this.mutateModel<ModelProfile>(`/model-profiles/${profileId}/credential`, { method: "PUT", body: JSON.stringify({ key }) }); }
+  clearCredential(profileId: string): Promise<ModelProfile> { return this.mutateModel<ModelProfile>(`/model-profiles/${profileId}/credential`, { method: "DELETE" }); }
+  probeProfile(profileId: string): Promise<{ ok: boolean; code?: string }> { return this.request<{ ok: boolean; code?: string }>(`/model-profiles/${profileId}/test`, { method: "POST", body: "{}" }); }
   geoSource(sourceId: string): Promise<GeoSourceState> { return this.request(`/geo/sources/${encodeURIComponent(sourceId)}`); }
   createGeoSearch(payload: GeoSearchRequest): Promise<GeoSearchState> { return this.request("/geo/searches", { method: "POST", body: JSON.stringify(payload) }); }
   private geoSearchPath(searchId: string, suffix = "", conversationId?: string): string {

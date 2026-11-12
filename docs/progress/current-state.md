@@ -2,6 +2,16 @@
 
 **最后更新：** 2026-11-12
 
+## Task61 中台统一模型目录（实现、同步与现场验证完成）
+
+用户批准用量方向并追加“中台API管理，Agent/RAG同步中台模型直接使用”，明确评测放RAG。优先执行61统一目录，下一60用量台账，59/62评测迁RAG后另行设计。本次只执行61：中台模型与API页（`/control-center/#models`）、复用model-profiles/keyring、完整目录分页、写成功无敏感信息通知、焦点/可见页30秒串行刷新；Agent和Wiki共用，不自动换选项。编辑快照保留草稿/原revision，凭据部分失败不重复创建；Wiki模型变更使预检失效，Embedding保持独立版本。旧Agent兼容设置仍共用目录，编辑暂停自动刷新但首次目录照常加载。
+
+从8a88dfc草稿到00ab737隔离合并，等待统筹47.1现场完成后基于bae135d写回；App仅目录hook的最小补丁，DataManagement/catalogRevision/catalogWrite/新Agent样式及草稿契约保留。共享最终40文件123 passed/6.34s、typecheck/build通过；模型store/API50 passed/10.35s；完整隔离浏览器47 passed/29.2s、5真实环境开关跳过。最后首次设置加载竞态红灯后修复，最终共享源码定向浏览器7 passed/6.4s。见[61验收](../reviews/2026-11-12-task61-shared-models.md)、[单任务计划](../superpowers/plans/2026-11-12-control-center-task61.md)、[模型指南](../model-directory.md)。
+
+生产静态构建已更新三应用，不重启PID8356；8000新Chrome只读确认中台/Agent/Wiki均为相同3模型、四入口200，Agent数据管理仍在，写请求0、无真实供应商调用。截图已目视，原renv SHA256不变，原47.1已完成现场段保留。精确22文件pre-commit/cached/本地提交以review/Git收尾为准，不提交产物/数据/Key，不push/merge。
+
+58.2/58.3/61整体复盘已完成：页面与配置都应有单一权威来源，集中目录不等于远程网关或已记账。下一Task60先设计逐次调用/重试/未知用量/价格版本契约与Mock测试；本轮不自动跨任务执行。
+
 ## Task47.1 用户UI修订：设置内数据管理与Agent视觉（已发布并完成现场验收）
 
 用户现场明确要求归档/回收站进设置，并调整整体Agent观感；此新要求覆盖下面原侧栏入口说明。起点8a88dfc，已包含bf129bd中台及c168c51后端；只改Agent前端。归档/回收站迁入设置→数据管理内部选项卡，正常侧栏仅项目/聊天/底部导航。App持有catalogRevision；写请求成功即递增，并先应用返回状态，后续GET失败单独提示“已保存/已恢复，但列表刷新失败”，不再误报操作失败。管理页保留读取/失败/空状态、分页/归属/恢复去向、最新请求与卸载保护。设置期间聊天hidden保留，往返草稿不丢。

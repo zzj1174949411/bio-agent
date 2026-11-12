@@ -1,3 +1,4 @@
+import { useModelDirectory } from './features/models/modelDirectory';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiClient } from "./api/client";
 import type { Conversation, McpServer, ModelProfile, Project, ToolDescriptor } from "./api/types";
@@ -23,10 +24,11 @@ export function App({ api: suppliedApi }: { api?: ApiClient }) {
   const selectedRef=useRef(selected); selectedRef.current=selected;
   const projectsRef=useRef(projects); projectsRef.current=projects;
   const [drafts, setDrafts] = useState<Record<string, ChatDraft>>({});
-  const [profiles, setProfiles] = useState<ModelProfile[]>([]), [editingProfileId, setEditingProfileId] = useState("");
+  const [editingProfileId, setEditingProfileId] = useState("");
   const [skillRoot, setSkillRoot] = useState(""), [skills, setSkills] = useState<SkillView[]>([]), [skillErrors, setSkillErrors] = useState<Array<{ relative_path: string; code: string }>>([]);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]), [tools, setTools] = useState<ToolDescriptor[]>([]);
   const [showExtensions, setShowExtensions] = useState(false), [extensionTab, setExtensionTab] = useState<"models" | "skills" | "mcp" | "data">("models");
+  const { profiles, setProfiles } = useModelDirectory(api, !(showExtensions && extensionTab === "models"));
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false), [error, setError] = useState("");
   const [notice,setNotice]=useState("");
   const [catalogRevision,setCatalogRevision]=useState(0);
@@ -44,7 +46,7 @@ export function App({ api: suppliedApi }: { api?: ApiClient }) {
   const refreshKnowledge = () => void api.knowledgeBases().then((result) => setKnowledgeBases(result.items)).catch(() => undefined);
   const projectRefresh = useRef(0);
   const refreshProjects = async () => { const request = ++projectRefresh.current; const result = await api.projects(); if(request !== projectRefresh.current) return; setProjects(result.items); const visible=result.items.filter(p=>!p.archived&&!p.deleted); setActiveProjectId(id=> { if(visible.some(p=>p.id===id))return id; let remembered=''; try { remembered=JSON.parse(localStorage.getItem('bioagent.workbench.chat')??'null')?.project; } catch {} return visible.find(p=>p.id===remembered)?.id??visible[0]?.id??''; }); setSelected(current=>current&&visible.some(p=>p.id===current.project_id)?current:null); };
-  useEffect(() => { void api.bootstrap().then(() => { void refreshProjects().catch(()=>setError("无法读取项目列表。")); refreshKnowledge(); void api.profiles().then((result) => setProfiles(result.items)); }).catch(() => setError("后端尚未连接，请检查本地 API。")); }, [api]);
+  useEffect(() => { void api.bootstrap().then(() => { void refreshProjects().catch(()=>setError("无法读取项目列表。")); refreshKnowledge(); }).catch(() => setError("后端尚未连接，请检查本地 API。")); }, [api]);
   useEffect(() => { if (!activeProjectId) { setConversations([]); setSelected(null); return; } let live = true; const version=navigation.current; void api.conversations(activeProjectId).then((result) => { if (!live || version!==navigation.current) return; const items = result.items.filter((item) => !item.archived && !item.deleted && item.project_id === activeProjectId); setConversations(items); let remembered = ""; try { const saved = JSON.parse(localStorage.getItem("bioagent.workbench.chat") ?? "null"); if (saved?.project === activeProjectId) remembered = saved.chat; } catch {} setSelected((current) => current?.project_id === activeProjectId && items.some((item) => item.id === current.id) ? current : items.find((item) => item.id === remembered) ?? null); }).catch(() => { if (live) setError("无法读取项目对话。"); }); return () => { live = false; }; }, [api, activeProjectId]);
   useEffect(() => { if (selected) localStorage.setItem("bioagent.workbench.chat", JSON.stringify({ project: selected.project_id, chat: selected.id })); }, [selected?.id]);
   const updateConversation = (value: Conversation) => { setConversations((items) => items.map((item) => item.id === value.id ? value : item)); setSelected((current) => current?.id === value.id ? value : current); };

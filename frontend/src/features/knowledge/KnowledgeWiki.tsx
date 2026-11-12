@@ -1,3 +1,5 @@
+import { useModelDirectory } from '../models/modelDirectory';
+import { appLinks } from '../../apps/links';
 import { EvidenceSurface } from "../../components/FilePreview";
 import { useEffect, useRef, useState } from "react";
 import { ApiClient } from "../../api/client";
@@ -10,7 +12,7 @@ const active = (job: WikiJob | null) => !!job && ["QUEUED", "BUILDING"].includes
 const kinds = { paper: "论文摘要", concept: "概念 / 方法", topic: "主题综合" };
 
 export function KnowledgeWiki({ api, base }: { api: ApiClient; base: string }) {
-  const [profiles, setProfiles] = useState<ModelProfile[]>([]); const [profile, setProfile] = useState("");
+  const { profiles, busy: directoryBusy, error: directoryError } = useModelDirectory(api); const [profile, setProfile] = useState(""); const initializedModel = useRef(false);
   const [calls, setCalls] = useState(32); const [preflight, setPreflight] = useState<WikiPreflight | null>(null);
   const [list, setList] = useState<WikiList | null>(null); const [job, setJob] = useState<WikiJob | null>(null);
   const [page, setPage] = useState<WikiPage | null>(null); const [preview, setPreview] = useState<{ page: string; chunk: string; value: EvidencePreview } | null>(null);
@@ -18,7 +20,6 @@ export function KnowledgeWiki({ api, base }: { api: ApiClient; base: string }) {
   const pageId = useRef<string | null>(null); const navigation = useRef(0);
   useEffect(() => {
     live.current = true; let loading = false;
-    void api.profiles().then((value) => { if (live.current) { setProfiles(value.items); setProfile(value.items[0]?.id ?? ""); } }).catch(() => { if (live.current) setError("Wiki 模型配置读取失败，请重新打开。"); });
     const refresh = async () => { if (loading) return; loading = true; try {
       const [pages, current] = await Promise.all([api.wikiPages(base), api.wikiStatus(base)]);
       if (!live.current) return; setList(pages); setJob(current);
@@ -27,6 +28,12 @@ export function KnowledgeWiki({ api, base }: { api: ApiClient; base: string }) {
     void refresh(); const timer = setInterval(() => void refresh(), 1500);
     return () => { live.current = false; navigation.current++; clearInterval(timer); };
   }, [api, base]);
+  useEffect(() => {
+    if (!directoryBusy && !initializedModel.current) { initializedModel.current = true; setProfile(profiles[0]?.id ?? ''); }
+    else if (profile && !profiles.some(item => item.id === profile)) { setProfile(''); setPreflight(null); }
+  }, [profiles, directoryBusy, profile]);
+  const chosen = profiles.find(item => item.id === profile);
+  useEffect(() => { setPreflight(null); }, [profile, chosen?.revision, chosen?.base_url, chosen?.model, chosen?.credential_configured]);
   const act = async (operation: () => Promise<void>) => { if (busy) return; setBusy(true); setError(""); try { await operation(); } catch (reason) { if (live.current) { setError(reason instanceof Error ? reason.message : "Wiki 操作失败"); setPreview(null); } } finally { if (live.current) setBusy(false); } };
   const inspect = async () => { const value = await api.wikiPreflight(base, { model_profile_id: profile, max_calls: calls }); if (live.current) setPreflight(value); };
   const start = async (retry = false) => { if (!preflight) return; const value = await api.wikiBuild(base, { model_profile_id: profile, max_calls: calls, preflight_sha256: preflight.preflight_sha256 }, retry ? job?.id : undefined); if (live.current) { setJob(value); setPreflight(null); } };
@@ -35,9 +42,11 @@ export function KnowledgeWiki({ api, base }: { api: ApiClient; base: string }) {
   return <section className="wiki-manager" aria-label="文献 Wiki">
     <h2>文献 Wiki</h2><p>AI 生成，未经人工审定。引用匹配仅验证来源与原文一致，不保证语义蕴含。图像仅依据图注 / OCR，无视觉推断。</p>
     <p>上传不会自动构建或付费；点击预检后再明确启动。</p>
+    <p>模型来自统一目录。<a href={`${appLinks.control}#models`} target="_blank" rel="noopener noreferrer">在中台管理模型</a></p>
+    {directoryError && <p role="alert">模型目录同步失败，请返回中台检查后重试。</p>}
     <div className="knowledge-toolbar"><label>Wiki 构建模型<select aria-label="Wiki 构建模型" value={profile} disabled={busy || active(job)} onChange={(e) => { setProfile(e.target.value); setPreflight(null); }}><option value="">请选择配置</option>{profiles.map((p) => <option key={p.id} value={p.id}>{p.label} · {p.model}</option>)}</select></label>
       <label>Wiki 调用上限<input aria-label="Wiki 调用上限" type="number" min={1} max={256} value={calls} disabled={busy || active(job)} onChange={(e) => { setCalls(Number(e.target.value)); setPreflight(null); }} /></label>
-      <button disabled={busy || active(job) || !profile || !Number.isInteger(calls) || calls < 1 || calls > 256} onClick={() => void act(inspect)}>预检 Wiki 构建</button>
+      <button disabled={busy || directoryError || active(job) || !profile || !Number.isInteger(calls) || calls < 1 || calls > 256} onClick={() => void act(inspect)}>预检 Wiki 构建</button>
       {active(job) && <button disabled={busy} onClick={() => void act(async () => { const value = await api.wikiCancel(base, job!.id); if (live.current) setJob(value); })}>停止 Wiki 构建</button>}
     </div>
     {error && <p role="alert">{error === "WIKI_PREFLIGHT_CHANGED" ? "库或配置已变化，请重新预检。" : error}</p>}

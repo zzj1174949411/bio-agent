@@ -20,6 +20,8 @@ Agent的中台/知识库出站链接在新页打开，保留原页未发送草�
 
 ## 当前可用
 
+Task61增加“模型与API”页，可直达`/control-center/#models`。在中台配置模型后，Agent与RAG共用同一目录，新增/更新/删除和凭据变更会同步，保留原有选择和草稿。支持现有DeepSeek、OpenAI兼容和Ollama生成模型；Embedding仍由独立版本管理。详见[统一模型目录](model-directory.md)。
+
 Task58增加“知识库运营”页签，任务中心保留原入口与状态口径。
 
 - 同时查看本机 Bio-Agent 分析运行与 RAG 文献解析/索引当前任务。
@@ -63,6 +65,6 @@ RAG只列未删除库/文献的 current_revision 对应任务，旧重试记录�
 
 ## 后续范围
 
-Task57任务中心与Task58知识库运营已实现；下一Task59为评测结果中心，随后整体复盘。用量、模型/API和评测执行闭环分别为Task60–62，尚未提供统一token/费用台账、评测执行、可编辑接入登记或完整历史阶段时间线。
+Task57任务中心、Task58知识库运营与Task61统一模型目录已实现。用户调整顺序：下一Task60为统一Token/费用台账；Task59评测结果与Task62评测执行放在RAG应用内，中台负责调用消耗与任务汇总。价格/预算策略、评测页面/执行、完整历史阶段时间线仍待后续任务，不将模型目录当作已采集费用。
 
 参见[设计](superpowers/specs/2026-11-12-research-control-center-design.md)、[实施计划](superpowers/plans/2026-11-12-control-center-task57.md)和[验证记录](reviews/2026-11-12-task57-control-center.md)。
