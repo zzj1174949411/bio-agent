@@ -32,8 +32,7 @@ async function fixture(page: Page, waiting = false) {
   });
   await page.goto("/agent/");
   if (page.viewportSize()!.width < 900) await page.getByRole("button", { name: "项目与对话" }).click();
-  await page.getByRole("button", { name: "研究项目", exact: true }).click();
-  if (page.viewportSize()!.width < 900) await page.getByRole("button", { name: "项目与对话" }).click();
+  await expect(page.getByRole("button", { name: "研究项目", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "聊天A", exact: true }).click();
   return calls;
 }

@@ -20,7 +20,7 @@ async function mockBackend(page: Page) {
 
 test("workbench supports keyboard composer, model switching, refresh, and narrow layout", async ({ page }) => {
   test.setTimeout(20_000); await mockBackend(page); await page.goto("/agent/", {waitUntil:"domcontentloaded"});
-  await expect(page.getByRole("heading", {name:"Bio-Agent"})).toBeVisible(); await page.getByRole("button", {name:"演示项目", exact:true}).click(); await page.getByRole("button", {name:"演示对话", exact:true}).click();
+  await expect(page.getByRole("heading", {name:"Bio-Agent"})).toBeVisible(); await expect(page.getByRole("button", {name:"演示项目", exact:true})).toHaveAttribute("aria-expanded", "true"); await page.getByRole("button", {name:"演示对话", exact:true}).click();
   await expect(page.getByRole("textbox", {name:"消息"})).toBeVisible(); await expect(page.getByRole("button", {name:"发送", exact:true})).toBeVisible();
   await page.getByLabel("本轮模型").selectOption("profile-1"); await expect(page.getByLabel("本轮模型")).toHaveValue("profile-1");
   await page.getByRole("button", {name:"设置", exact:true}).click(); await page.getByLabel("已保存模型").selectOption("profile-1"); await page.getByRole("button", {name:"探测连接"}).click();
@@ -79,7 +79,7 @@ test("model settings keep editing separate, remember conversations, and create a
     return route.fulfill({ json: { items: [] } });
   });
   await page.goto("/agent/");
-  await page.getByRole("button", { name: "模型测试", exact: true }).click();
+  await expect(page.getByRole("button", { name: "模型测试", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "对话一", exact: true }).click();
   await page.getByRole("button", { name: "管理模型" }).click();
   await expect(page.getByRole("tab", { name: "模型与 API" })).toHaveAttribute("aria-selected", "true");
@@ -110,7 +110,7 @@ test("model settings keep editing separate, remember conversations, and create a
   await page.getByRole("button", { name: "对话一", exact: true }).click();
   await expect(page.getByLabel("本轮模型")).toHaveValue("model-1");
   await page.reload();
-  await page.getByRole("button", { name: "模型测试", exact: true }).click();
+  await expect(page.getByRole("button", { name: "模型测试", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "对话一", exact: true }).click();
   await expect(page.getByLabel("本轮模型")).toHaveValue("model-1");
   await page.getByRole("textbox", { name: "消息" }).fill("比较 AD 与 Control");

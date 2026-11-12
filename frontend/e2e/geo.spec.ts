@@ -74,7 +74,7 @@ test("GEO source selection, mapping, approval, and results use local fixtures", 
   test.setTimeout(30_000);
   await mockGeoBackend(page);
   await page.goto("/agent/", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "GEO 演示", exact: true }).click();
+  await expect(page.getByRole("button", { name: "GEO 演示", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "GEO 分析", exact: true }).click();
   await page.getByRole("textbox", { name: "消息" }).fill("分析 GSE12345");
   await page.getByRole("button", { name: "发送", exact: true }).click();

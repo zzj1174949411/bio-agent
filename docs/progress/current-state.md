@@ -2,6 +2,16 @@
 
 **最后更新：** 2026-11-12
 
+## Task47.1 用户UI修订：设置内数据管理与Agent视觉（代码验证完成，待统筹静态发布）
+
+用户现场明确要求归档/回收站进设置，并调整整体Agent观感；此新要求覆盖下面原侧栏入口说明。起点8a88dfc，已包含bf129bd中台及c168c51后端；只改Agent前端。归档/回收站迁入设置→数据管理内部选项卡，正常侧栏仅项目/聊天/底部导航。App持有catalogRevision；写请求成功即递增，并先应用返回状态，后续GET失败单独提示“已保存/已恢复，但列表刷新失败”，不再误报操作失败。管理页保留读取/失败/空状态、分页/归属/恢复去向、最新请求与卸载保护。设置期间聊天hidden保留，往返草稿不丢。
+
+Agent独立作用域agent-shell.css统一浅灰导航/白聊天、紧凑控件/设置/输入区、低噪分隔与轻量省略号；菜单为常用操作行+独立改名编辑，统一16px inline SVG线性图标（无依赖）。长标题省略/title，提示与删除说明统一指向设置→数据管理。中台/知识库源码和共享styles.css内容均未改。
+
+新入口先1失败→通过；原管理页自动同步3场景迁移到设置入口仍通过；写200后GET失败2回归先失败→通过。最终前端37文件111 passed/55.88s，typecheck/build退出0；宽窄屏定向2通过/6.1s；默认浏览器全集45 passed/5 skipped/37.0s。5项为原真实hybrid/knowledge/wiki环境开关及public matrix证据2尺寸未启用，未开启付费模型/R。首次默认集旧fixture因点击当前项目触发真实折叠2失败后停止，修正chat-workspace/workbench/GEO/GEO搜索4文件为验证已展开状态，最终全集通过。最终sidebar/settings-data的1280/390四截图已目视，清楚展示新入口/菜单/输入区；源码测试覆盖菜单错误保留、关闭/Esc/焦点、草稿、跨项目竞态和长标题。
+
+当前完整构建为8a88dfc+本修订，输出ignored data/sidebar-repair/dist，含已提交浅色中台。index SHA256 3A709EE392965D4A0D5A5E05AA43D52DEB48C869E3A6E22C14BA4D6A25935FBC；agent HTML SHA256 FA4FFD58B3C9C7A771200CD8A897174C212B89545DCFB82780217E84BDA2B245。没有改后端或重跑Python，不触8000/PID8356、现场SQLite/原1/test/专用对象或共享frontend/dist；renv原SHA256保持。精确17文件带47.1本地提交，门禁/提交号见review/Git；下一步由统筹仅发布静态并亲测，仍不启动59。
+
 ## Task47.1 现场补修：已打开目录自动刷新（代码验证完成，待统筹更新静态）
 
 统筹已部署c168c51并亲测旧归档可发现、项目恢复、外点/Esc/焦点、折叠与主区草稿保留；现场发现已打开Library仍停在归档前快照。本次同任务补修起点c168c51（包含bf129bd中台），只改ProjectSidebar与其组件/App集成/浏览器回归及本进度、单任务计划、review。成功归档/删除/恢复及改名递增显式catalogRevision，已打开archive/trash据此重验；恢复共用该信号，保留loading/latest/unmount保护，不以函数引用作为依赖。编辑草稿或无关渲染不会重拉。

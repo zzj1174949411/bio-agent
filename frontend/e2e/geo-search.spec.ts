@@ -88,7 +88,7 @@ test("keyword GEO search requires selection and raw-count confirmation before ap
   test.setTimeout(30_000);
   const requests = await mockSearchWorkflow(page);
   await page.goto("/agent/", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "GEO 搜索演示", exact: true }).click();
+  await expect(page.getByRole("button", { name: "GEO 搜索演示", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "关键词 GEO 分析", exact: true }).click();
   await page.getByRole("textbox", { name: "消息" }).fill("搜索 brain RNA-seq GEO 数据");
   await page.getByRole("button", { name: "发送", exact: true }).click();
