@@ -440,7 +440,12 @@ class AnswerService:
                 self.hybrid.check(task.wiki_snapshot, result.navigation)
                 self._check_source_epochs(task)
                 self._check_bundles(task)
-                response = await model.ainvoke(messages)
+                from bioagent.models.usage import usage_scope
+
+                with usage_scope(
+                    "evaluation" if request.evaluation else "rag_ask", task_id=identity,
+                ):
+                    response = await model.ainvoke(messages)
                 usage = getattr(response, "usage_metadata", None)
                 if isinstance(usage, dict) and all(
                     type(usage.get(key)) is int and usage[key] >= 0

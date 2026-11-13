@@ -22,6 +22,7 @@ from bioagent.llm.planner import AnalysisPlanner
 from bioagent.models.adapters import ModelAdapter, error_code, structured_options
 from bioagent.models.diagnostics import diagnose
 from bioagent.models.store import ModelProfileStore
+from bioagent.models.usage import tracked_stream
 from bioagent.retrieval.contracts import DatasetSearchQuery
 from bioagent.workbench.actions import (
     AnswerAction,
@@ -216,13 +217,17 @@ class ConfiguredChatFactory:
         *,
         gateway: ToolGateway | None = None,
         extension_store: SkillStore | None = None,
+        adapter: ModelAdapter | None = None,
+        workbench: WorkbenchStore | None = None,
     ) -> None:
         self._profiles = profiles
         self._gateway = gateway
         self._extension_store = extension_store
+        self._adapter = adapter or ModelAdapter(profiles)
+        self._workbench = workbench
 
     def __call__(self, identity: UUID, fixed: TurnModelSnapshot | None) -> PreparedChat:
-        model, snapshot = ModelAdapter(self._profiles).prepare(identity, fixed)
+        model, snapshot = self._adapter.prepare(identity, fixed)
 
         mcp_tools: list[dict[str, object]] = []
         mcp_names: dict[str, str] = {}
@@ -381,7 +386,14 @@ class ConfiguredChatFactory:
             pending_names: dict[str, str] = {}
             pending_args: dict[str, list[str]] = {}
             call_ids_by_provider_id: dict[str, str] = {}
-            async for chunk in turn_model.astream(prompt):
+            project_id = (
+                str(self._workbench.get_conversation(latest_user.conversation_id).project_id)
+                if self._workbench and latest_user else None
+            )
+            async for chunk in tracked_stream(
+                turn_model.astream(prompt), source="agent_chat", project_id=project_id,
+                task_id=str(latest_user.turn_id) if latest_user and latest_user.turn_id else None,
+            ):
                 # LangChain repairs partial JSON in tool_calls, losing the original
                 # fragment and index. Only fall back to it for complete provider calls.
                 calls = getattr(chunk, "tool_call_chunks", ()) or getattr(chunk, "tool_calls", ())

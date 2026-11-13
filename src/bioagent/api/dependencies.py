@@ -18,6 +18,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from bioagent.artifacts.manager import ArtifactManager
 from bioagent.artifacts.manifest import RunManifest
 from bioagent.config import Settings
+from bioagent.control_center.usage import UsageStore
 from bioagent.datasets.repository import DatasetRepository
 from bioagent.domain.plans import AnalysisPlan
 from bioagent.domain.runs import RunStatus
@@ -139,6 +140,7 @@ class DependencyContainer:
     retrieval_engine: RetrievalEngine
     answer_service: AnswerService
     wiki_service: WikiService
+    usage: UsageStore
     analysis_service: AnalysisService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
@@ -206,15 +208,22 @@ def build_dependencies(
         supplied.get("mcp_client")
         or McpClientAdapter(secret_resolver=_mcp_secret_resolver(secrets)),
     )
+    usage = stack.enter_context(UsageStore(settings.workbench_db.parent / "usage.sqlite3"))
     model_adapter = cast(
-        ModelAdapter, supplied.get("model_adapter") or ModelAdapter(model_profiles)
+        ModelAdapter, supplied.get("model_adapter") or ModelAdapter(model_profiles, usage)
     )
     workbench = stack.enter_context(WorkbenchStore(settings.workbench_db))
     gateway = ToolGateway(extension_store, mcp_client, workbench)
     factory = cast(
         ChatFactory,
         supplied.get("chat_model_factory")
-        or ConfiguredChatFactory(model_profiles, gateway=gateway, extension_store=extension_store),
+        or ConfiguredChatFactory(
+            model_profiles,
+            gateway=gateway,
+            extension_store=extension_store,
+            adapter=model_adapter,
+            workbench=workbench,
+        ),
     )
     turn_service = TurnService(
         workbench,
@@ -261,7 +270,7 @@ def build_dependencies(
     planner = supplied.get("planner")
     if planner is None:
         try:
-            planner = AnalysisPlanner(create_chat_model(settings))
+            planner = AnalysisPlanner(create_chat_model(settings, usage=usage))
         except Exception as error:
             errors.append(f"planner: {type(error).__name__}")
             planner = _UnavailableDependency("planner dependency is unavailable")
@@ -453,6 +462,7 @@ def build_dependencies(
         retrieval_engine=retrieval_engine,
         answer_service=answer_service,
         wiki_service=wiki_service,
+        usage=usage,
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service

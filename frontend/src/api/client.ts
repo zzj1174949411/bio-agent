@@ -13,6 +13,9 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
+  usage(query:string,signal?:AbortSignal):Promise<import('./usage').UsagePage> {return this.request(`/control-center/usage?${query}`,{signal});}
+  prices():Promise<{items:import('./usage').PriceVersion[]}> {return this.request('/control-center/prices');}
+  savePrice(payload:import('./usage').PricePayload):Promise<import('./usage').PriceVersion> {return this.request('/control-center/prices',{method:'POST',body:JSON.stringify(payload)});}
   controlKnowledge(query: URLSearchParams, signal?: AbortSignal): Promise<import('./controlKnowledge').KnowledgeSnapshot> { return this.request(`/control-center/knowledge?${query}`, { signal }); }
   controlSnapshot(): Promise<import('./controlCenter').ControlSnapshot> { return this.request('/control-center/snapshot'); }
   evidenceSelection(chat:string):Promise<Conversation> {return this.request(`/workbench/conversations/${chat}/evidence-selection`);}

@@ -12,9 +12,11 @@ from ollama import ResponseError
 from openai import APIConnectionError, APIStatusError, APITimeoutError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from bioagent.control_center.usage import UsageStore
 from bioagent.models.diagnostics import ModelDiagnostic, diagnose
 from bioagent.models.profiles import ModelError, ModelSnapshot
 from bioagent.models.store import ModelProfileStore
+from bioagent.models.usage import UsageCallback, usage_scope
 
 
 def deepseek_body() -> dict[str, object]:
@@ -86,8 +88,9 @@ class _OpenAIOptions(TypedDict, total=False):
 
 
 class ModelAdapter:
-    def __init__(self, store: ModelProfileStore) -> None:
+    def __init__(self, store: ModelProfileStore, usage: UsageStore | None = None) -> None:
         self._store = store
+        self._usage = usage
 
     def create(
         self, identity: UUID, fixed: ModelSnapshot | None = None
@@ -115,8 +118,15 @@ class ModelAdapter:
                 model=profile.model,
                 timeout=60,
                 max_retries=0,
+                stream_usage=True,
                 **extra,
             )
+        if self._usage is not None:
+            model.callbacks = [
+                UsageCallback(
+                    self._usage, {**profile.model_dump(mode="json"), "profile_id": str(identity)}
+                )
+            ]
         return model, profile
 
     async def probe(self, identity: UUID) -> ProbeResult:
@@ -125,9 +135,10 @@ class ModelAdapter:
                 # Keyring/client construction is synchronous and never holds up the event loop.
                 model, method = await asyncio.to_thread(self.create, identity)
                 structured = model.with_structured_output(ProbeOK, method=method)
-                output = await structured.ainvoke(
-                    'Return exactly the structured object {"ok":true}.'
-                )
+                with usage_scope("probe"):
+                    output = await structured.ainvoke(
+                        'Return exactly the structured object {"ok":true}.'
+                    )
                 if isinstance(output, BaseModel):
                     output = output.model_dump()
                 ProbeOK.model_validate(output)

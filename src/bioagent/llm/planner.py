@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from bioagent.domain.plans import AnalysisPlan
+from bioagent.models.usage import usage_scope
 
 _FACTOR_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*$")
 _SYSTEM_PROMPT = """You create a structured analysis plan for a trusted workflow.
@@ -130,7 +131,8 @@ class AnalysisPlanner:
         structured_model: Runnable[LanguageModelInput, dict[str, Any] | BaseModel],
         messages: list[BaseMessage],
     ) -> AnalysisPlan:
-        raw_plan = structured_model.invoke(messages)
+        with usage_scope("agent_planner"):
+            raw_plan = structured_model.invoke(messages)
         payload = (
             raw_plan.model_dump(mode="python", round_trip=True)
             if isinstance(raw_plan, BaseModel)
