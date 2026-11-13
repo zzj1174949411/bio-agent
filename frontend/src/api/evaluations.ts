@@ -1,0 +1,5 @@
+export const evaluationMetrics={correct:'正确性',claim_coverage:'事实覆盖',numeric_units:'数值与单位',citation_support:'引用支持',unsupported_claims:'无依据主张控制',correct_abstention:'合理拒答'};
+export type EvaluationSummary={id:string;target:'rag'|'agent';dataset_id:string;dataset_kind:string;protocol_sha256:string;split:string;mode:string;execution:string;verification:string;revision:number;total:number;scored:number;mean_all:number|null;mean_scored:number|null;counts:Record<string,number>;checks_passed:number;checks_total:number;created_at:string};
+export type EvaluationRow={question_id:string;question:string;category:string;status:string;answer:string|null;reason:string|null;reference_claims:string[];rubric:string;scores:Partial<Record<keyof typeof evaluationMetrics,number|null>>;automatic_passed:boolean|null;citations:Record<string,unknown>[]};
+export type EvaluationDetail=EvaluationSummary & {rows:EvaluationRow[];model_snapshot?:{model:string;provider:string;revision:number}|null};
+export type EvaluationComparison={total_pairs:number;scored_pairs:number;mean_difference:number|null;provisional:boolean};

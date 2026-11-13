@@ -2,6 +2,14 @@
 
 **最后更新：** 2026-11-13
 
+## Task59 中台RAG/Agent评测结果中心（实现及离线验证完成，待统一部署）
+
+起点b44d0ef，按用户2026-11-13最终要求，评测统一放回中台，覆盖RAG和Agent。已实现#evaluations页、独立evaluations.sqlite3、RAG literature-eval.v1预检/结果导入、Agent共用既有8例Harness离线回归/agent-results.v1结果导入、逐题状态/答案/引用/人工评分、修订冲突与评分审计、同冻结配置比较、结果快照导出。未评分/未运行不当0或通过；Mock与预检显著区别于真实质量，外部报告标未经系统认证。无真实模型/用户文献调用，62在线预算/取消执行未实现。
+
+最终Python中台/用量/API/原评测72通过/10.35s，前端42文件130通过/7.29s、最终组件4通过，typecheck/独立build通过，Ruff通过/mypy135通过。全浏览器初轮50通过1失败5跳过，修正旧workbench fixture的DELETE未更新profiles后完整51通过5环境跳过/18.4s；最终定向评测/用量/原模型设置5通过/3.8s。StrictMode保存状态、布尔评分和NO_EVIDENCE均先红后绿。截图1280/390已目视。详见[59验证](../reviews/2026-11-13-task59-evaluation-center.md)、[使用指南](../evaluation-center.md)。
+
+生产App/sidebar/navigation/草稿源码未改；原renv哈希保持，不触实际8000/PID8764/用户SQLite/frontend/dist。隔离组合构建在ignored data/task59/dist；精确暂存pre-commit/cached与独立提交见Git。统筹随后统一部署60+59并亲验，当前不把离线成功当现场上线。61/60/59额外整体复盘已完成（本轮两个编号任务）：配置/调用/质量是不同证据，未知保留未知；先交接统一部署，下一Task62按独立编号任务细化，不在59提交混入在线执行。下面旧评测归RAG决定已由新用户要求覆盖。
+
 ## Task60 中台用量与费用（实现及离线验证完成，待统筹部署）
 
 用户2026-11-13授权开始Token/费用并将RAG和Agent评测统一放回中台。已先完成60：独立usage.sqlite3、模型回调采集Agent聊天/规划/Ask/Wiki/probe/evaluation、缓存子集规范化、未知/失败/取消/重启中断、不可变价格版本及Decimal分币种估算；同源中台新增「用量与费用」筛选/分页/价格配置。无提示词/答案/异常正文/Key入账；无真实供应商调用。历史未采集不反推；旧默认规划保留SDK重试并显式标为不完全可观察。

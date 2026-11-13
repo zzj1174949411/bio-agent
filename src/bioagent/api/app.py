@@ -31,6 +31,7 @@ from bioagent.api.wiki_routes import router as wiki_router
 from bioagent.api.workbench_evidence_routes import router as evidence_router
 from bioagent.api.workbench_routes import router as workbench_router
 from bioagent.config import Settings
+from bioagent.control_center.evaluations import EvaluationError
 from bioagent.extensions.policy import ExtensionError
 from bioagent.knowledge.store import KnowledgeError
 from bioagent.models.profiles import ModelError
@@ -157,6 +158,27 @@ def create_app(
 
     app = FastAPI(title="Bio-Agent API", version="0.1.0", lifespan=lifespan)
     app.state.csrf_token = token_urlsafe(32)
+
+    @app.exception_handler(EvaluationError)
+    async def evaluation_error(request: Request, error: EvaluationError) -> JSONResponse:
+        code = str(error)
+        codes = {
+            "EVALUATION_NOT_FOUND": 404,
+            "EVALUATION_QUESTION_NOT_FOUND": 404,
+            "EVALUATION_REVISION_CONFLICT": 409,
+            "EVALUATION_PROTOCOL_MISMATCH": 409,
+            "EVALUATION_REPORT_INVALID": 422,
+            "EVALUATION_SCORE_INVALID": 422,
+            "EVALUATION_PROTOCOL_INVALID": 422,
+            "EVALUATION_SPLIT_INVALID": 422,
+            "UNRUN_CANNOT_BE_SCORED": 422,
+            "FAILED_CANNOT_BE_CORRECT": 422,
+            "EVALUATION_FIXTURE_UNAVAILABLE": 503,
+        }
+        return JSONResponse(
+            {"detail": {"code": code if code in codes else "EVALUATION_UNAVAILABLE"}},
+            status_code=codes.get(code, 503),
+        )
 
     @app.exception_handler(KnowledgeError)
     async def knowledge_error(request: Request, error: KnowledgeError) -> JSONResponse:

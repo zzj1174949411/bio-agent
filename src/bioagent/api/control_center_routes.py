@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 
 from bioagent.api.control_center_knowledge_routes import router as knowledge_router
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
+from bioagent.api.evaluation_routes import router as evaluation_router
 from bioagent.api.routes import list_runs
 from bioagent.api.usage_routes import router as usage_router
 from bioagent.control_center.models import ControlSnapshot, SourceBatch, TaskSummary
@@ -14,6 +15,7 @@ from bioagent.control_center.service import build_snapshot, normalize_status
 router = APIRouter(prefix="/api/v1/control-center", tags=["Control center"])
 router.include_router(knowledge_router)
 router.include_router(usage_router)
+router.include_router(evaluation_router)
 Deps = Annotated[DependencyContainer, Depends(get_dependencies)]
 
 

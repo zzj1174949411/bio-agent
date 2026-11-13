@@ -61,6 +61,12 @@ test("model settings keep editing separate, remember conversations, and create a
       profile.credential_configured = true;
       return route.fulfill({ json: profile });
     }
+    if (request.method() === "DELETE" && path.includes("/model-profiles/")) {
+      const index = profiles.findIndex((item) => path.endsWith(`/model-profiles/${item.id}`));
+      expect(index).toBeGreaterThanOrEqual(0);
+      profiles.splice(index, 1);
+      return route.fulfill({ status: 204 });
+    }
     if (path.endsWith("/conversations")) return route.fulfill({ json: { items: conversations } });
     const conversation = conversations.find((item) => path.endsWith(`/conversations/${item.id}`));
     if (conversation && request.method() === "PATCH") {

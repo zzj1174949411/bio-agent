@@ -65,6 +65,6 @@ RAG只列未删除库/文献的 current_revision 对应任务，旧重试记录�
 
 ## 后续范围
 
-Task57任务中心、Task58知识库运营、Task61统一模型目录与Task60用量/费用台账已实现。用量页为 `/control-center/#usage`，单价/未知数据边界见[使用说明](usage-accounting.md)。2026-11-13用户最终修订：评测回中台，覆盖RAG和Agent；下一Task59结果中心、Task62有界执行分别实施。预算硬限额与完整历史阶段时间线未实现。
+Task57任务中心、Task58知识库运营、Task61统一模型目录与Task60用量/费用台账已实现。用量页为 `/control-center/#usage`，单价/未知数据边界见[使用说明](usage-accounting.md)。2026-11-13用户最终修订：评测回中台，覆盖RAG和Agent；Task59结果中心已实现（`/control-center/#evaluations`），支持RAG协议预检/报告导入、Agent离线回归/报告导入、逐题人工评分和比较，见[评测说明](evaluation-center.md)。下一Task62为有界在线执行。预算硬限额与完整历史阶段时间线未实现。
 
 参见[设计](superpowers/specs/2026-11-12-research-control-center-design.md)、[实施计划](superpowers/plans/2026-11-12-control-center-task57.md)和[验证记录](reviews/2026-11-12-task57-control-center.md)。

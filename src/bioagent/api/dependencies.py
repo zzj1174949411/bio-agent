@@ -18,6 +18,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from bioagent.artifacts.manager import ArtifactManager
 from bioagent.artifacts.manifest import RunManifest
 from bioagent.config import Settings
+from bioagent.control_center.evaluations import EvaluationStore
 from bioagent.control_center.usage import UsageStore
 from bioagent.datasets.repository import DatasetRepository
 from bioagent.domain.plans import AnalysisPlan
@@ -141,6 +142,7 @@ class DependencyContainer:
     answer_service: AnswerService
     wiki_service: WikiService
     usage: UsageStore
+    evaluations: EvaluationStore
     analysis_service: AnalysisService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
@@ -209,6 +211,9 @@ def build_dependencies(
         or McpClientAdapter(secret_resolver=_mcp_secret_resolver(secrets)),
     )
     usage = stack.enter_context(UsageStore(settings.workbench_db.parent / "usage.sqlite3"))
+    evaluations = stack.enter_context(
+        EvaluationStore(settings.workbench_db.parent / "evaluations.sqlite3")
+    )
     model_adapter = cast(
         ModelAdapter, supplied.get("model_adapter") or ModelAdapter(model_profiles, usage)
     )
@@ -463,6 +468,7 @@ def build_dependencies(
         answer_service=answer_service,
         wiki_service=wiki_service,
         usage=usage,
+        evaluations=evaluations,
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service

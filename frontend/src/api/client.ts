@@ -13,6 +13,15 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
+  evaluations(query:string,signal?:AbortSignal):Promise<{items:import('./evaluations').EvaluationSummary[];total:number}> {return this.request(`/control-center/evaluations?${query}`,{signal});}
+  evaluation(id:string):Promise<import('./evaluations').EvaluationDetail> {return this.request(`/control-center/evaluations/${id}`);}
+  agentEvaluation():Promise<import('./evaluations').EvaluationDetail> {return this.request('/control-center/evaluations/agent-baseline',{method:'POST'});}
+  ragEvaluationPreflight(dataset:object,split:string):Promise<import('./evaluations').EvaluationDetail> {return this.request('/control-center/evaluations/rag-preflight',{method:'POST',body:JSON.stringify({dataset,split})});}
+  importEvaluation(target:string,dataset:object,report:object):Promise<import('./evaluations').EvaluationDetail> {return this.request('/control-center/evaluations/import',{method:'POST',body:JSON.stringify({target,dataset,report})});}
+  saveEvaluationScore(id:string,question:string,scores:object,revision:number):Promise<import('./evaluations').EvaluationDetail> {return this.request(`/control-center/evaluations/${id}/scores/${encodeURIComponent(question)}`,{method:'PATCH',body:JSON.stringify({scores,expected_revision:revision})});}
+  compareEvaluations(left:string,right:string):Promise<import('./evaluations').EvaluationComparison> {return this.request(`/control-center/evaluations/compare?${new URLSearchParams({left,right})}`);}
+  evaluationExample():Promise<object> {return this.request('/control-center/evaluations/example');}
+  evaluationExportUrl(id:string):string {return `${this.base}/control-center/evaluations/${id}/export`;}
   usage(query:string,signal?:AbortSignal):Promise<import('./usage').UsagePage> {return this.request(`/control-center/usage?${query}`,{signal});}
   prices():Promise<{items:import('./usage').PriceVersion[]}> {return this.request('/control-center/prices');}
   savePrice(payload:import('./usage').PricePayload):Promise<import('./usage').PriceVersion> {return this.request('/control-center/prices',{method:'POST',body:JSON.stringify(payload)});}
