@@ -1,5 +1,14 @@
 # Task59 统一评测结果中心验收
 
+## 统筹统一发布与现场验收（2026-11-13）
+
+- 代码e98bbe9包含独立Task60 b44d0ef；发布前确认旧PID8764命令属于本worktree，分析/文献/聊天/Ask/Wiki无活跃状态。SQLite在线backup保存7个原库，40表内容指纹冻结后停止旧服务。
+- 独立复跑台账/回调/评测/API共17通过/7.89s。首轮沙箱进程6项后停滞，被中止无最终结果；本机重跑禁用追踪，退出0，不隐去首轮。执行聊天原有全量验证记录仍按下文保留。
+- 组合产物data/task59/dist共16文件逐项SHA256相同后复制至frontend/dist，HTML入口校验值与交接一致；旧静态文件备份保留，无递归删除。现有启动脚本隐藏后台启动，新uvicorn PID57732、PowerShell62584，本机绑定127.0.0.1:8000。
+- 四入口/、/agent/、/knowledge/、/control-center/，以及usage/evaluations/prices三API均200。Chrome现场点击Agent离线回归生成8题、自动检查8/8、人工评分0/8；点击RAG合成预检生成2题NOT_RUN、人工评分0/2、控件禁用。两记录导出均200；execution分别mock/dry-run，不冒充真实质量。没有模型/价格/凭据写入或真实供应商调用，usage.total仍0。
+- 原7库40表的行数与内容SHA256发布前后全部相同；新增usage/evaluations后共9库46表。新Agent侧栏和设置→数据管理仍存在，现场只读确认归档test，不修改原项目、聊天与文献。
+- 现场证据位于ignored data/task59/live：before/after.json、backup、build-manifest.json、api-evidence.json、production-usage.jpg、production-agent-evaluation.jpg、production-rag-preflight.jpg。Chrome评测页保留给用户检查。62在线预算/取消执行未实现。
+
 起点b44d0ef，沿用agent/bio-agent-mvp worktree。用户将评测最终改回中台，同时覆盖Agent/RAG；只实现59结果/评分/离线校验，不实现62真实在线执行。与统筹协调共享窗口，实际8000/PID8764、用户SQLite和生产dist未操作；原renv SHA256未变。
 
 ## 红绿与修正
