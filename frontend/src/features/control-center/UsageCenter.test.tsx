@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { ApiClient } from '../../api/client';
 import { UsageCenter } from './UsageCenter';
@@ -15,5 +15,5 @@ test('known subtotals distinguish unknown rows and currencies',async()=>{
 });
 test('price failure keeps input and requires an explicit save',async()=>{
  const api=setup();vi.mocked(api.profiles).mockResolvedValue({items:[{id:'p',label:'模型',provider:'ollama',model:'m',base_url:'http://localhost',credential_configured:false,revision:1}]});const save=vi.spyOn(api,'savePrice').mockRejectedValue(new Error('private'));
- render(<UsageCenter api={api}/>);await screen.findByRole('option',{name:'模型 · m'});fireEvent.change(screen.getByLabelText('计价模型'),{target:{value:'p'}});fireEvent.change(screen.getByLabelText('输入单价'),{target:{value:'2'}});fireEvent.change(screen.getByLabelText('输出单价'),{target:{value:'3'}});expect(save).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'保存价格版本'}));await screen.findByText(/价格保存失败/);expect(screen.getByLabelText('输入单价')).toHaveValue('2');expect(screen.queryByText('private')).toBeNull();
+ render(<UsageCenter api={api}/>);await within(screen.getByLabelText('计价模型')).findByRole('option',{name:'模型 · m'});fireEvent.change(screen.getByLabelText('计价模型'),{target:{value:'p'}});fireEvent.change(screen.getByLabelText('输入单价'),{target:{value:'2'}});fireEvent.change(screen.getByLabelText('输出单价'),{target:{value:'3'}});expect(save).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'保存价格版本'}));await screen.findByText(/价格保存失败/);expect(screen.getByLabelText('输入单价')).toHaveValue('2');expect(screen.queryByText('private')).toBeNull();
 });

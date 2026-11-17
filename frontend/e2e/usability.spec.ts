@@ -32,7 +32,8 @@ async function fixture(page: Page) {
   // Restore an existing conversation without scrolling the long project sidebar first.
   await page.evaluate(() => localStorage.setItem("bioagent.workbench.chat", JSON.stringify({ project: "p0", chat: "c1" })));
   await page.reload();
-  await expect(page.locator(".message")).toHaveCount(60);
+  // The SSE result card also has .message; count the 60 persisted chat messages.
+  await expect(page.locator(".message:not(.run-message)")).toHaveCount(60);
   return uploads;
 }
 

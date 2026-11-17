@@ -8,12 +8,13 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import SecretStr
 
 from bioagent.config import Settings
+from bioagent.models.connections import ConnectionStore, ModelConnection, environment_connection
 from bioagent.models.profiles import ModelError, ModelProfile, ModelSnapshot
 from bioagent.models.secrets import SecretStore
 from bioagent.workbench.models import Page
@@ -46,11 +47,14 @@ class ModelProfileStore:
                     db.execute("""CREATE TABLE model_profiles (id TEXT PRIMARY KEY,
                                record TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)""")
                 versions = db.execute("SELECT version FROM model_schema_version").fetchall()
-                if versions != [(1,)]:
+                if versions not in ([(1,)], [(2,)]):
                     raise ModelError("MODEL_SCHEMA_UNSUPPORTED")
+                ConnectionStore.install(db)
+                db.execute("UPDATE model_schema_version SET version=2")
         except BaseException:
             self._db.close()
             raise
+        self.connections = ConnectionStore(self)
 
     def __enter__(self) -> Self:
         return self
@@ -83,6 +87,7 @@ class ModelProfileStore:
                 model=getattr(self._settings, f"{provider}_model"),
                 base_url=getattr(self._settings, f"{provider}_base_url"),
                 credential_ref="env:deepseek" if provider == "deepseek" else None,
+                connection_id=environment_connection(provider),
                 structured_method="function_calling",
                 thinking="disabled" if provider == "deepseek" else "default",
                 revision=1,
@@ -104,7 +109,11 @@ class ModelProfileStore:
             ).fetchone()
         if row is None:
             raise ModelError("MODEL_NOT_CONFIGURED")
-        return ModelProfile.model_validate_json(row[0])
+        profile = ModelProfile.model_validate_json(row[0])
+        if profile.connection_id:
+            connection = self.connections.get(profile.connection_id)
+            profile = profile.model_copy(update={"credential_ref": connection.credential_ref})
+        return profile
 
     def create(self, **values: object) -> ModelProfile:
         if set(values) - _EDITABLE:
@@ -120,6 +129,10 @@ class ModelProfileStore:
         }
         profile = self._validate(data)
         with self._transaction() as db:
+            connection = self.connections._insert(
+                label=profile.label, provider=profile.provider, base_url=profile.base_url
+            )
+            profile = profile.model_copy(update={"connection_id": connection.id})
             db.execute(
                 "INSERT INTO model_profiles (id, record) VALUES (?, ?)",
                 (str(profile.id), profile.model_dump_json()),
@@ -147,6 +160,23 @@ class ModelProfileStore:
         with self._transaction() as db:
             profile = self.get(identity)
             self._writable(profile, expected_revision)
+            if profile.connection_id and any(
+                key in changes and changes[key] != getattr(profile, key)
+                for key in ("provider", "base_url")
+            ):
+                connection = self.connections.get(profile.connection_id)
+                self.connections.check(connection, connection.revision)
+                if len(self.connections.models(connection.id)) > 1:
+                    raise ModelError("CONNECTION_EDIT_REQUIRED")
+                values = {
+                    **connection.model_dump(),
+                    **{k: v for k, v in changes.items() if k in {"provider", "base_url"}},
+                    "revision": connection.revision + 1,
+                    "updated_at": datetime.now(UTC),
+                }
+                updated_connection = ModelConnection.model_validate(values)
+                self.connections._save(updated_connection)
+                self.connections._sync_routes(connection, updated_connection)
             data = profile.model_dump()
             data.update(changes)
             data.update(revision=profile.revision + 1, updated_at=datetime.now(UTC))
@@ -163,14 +193,11 @@ class ModelProfileStore:
             self._writable(profile, expected_revision)
             # Deleted profiles cannot be resolved for new requests. Existing turn
             # snapshots remain in workbench tables, independent of this tombstone.
-            if profile.credential_ref is not None:
-                try:
-                    self._secrets.delete(profile.credential_ref)
-                except Exception:
-                    raise ModelError("SECRET_STORE_UNAVAILABLE") from None
             db.execute("UPDATE model_profiles SET deleted=1 WHERE id=?", (str(identity),))
 
     def _credential(self, profile: ModelProfile) -> SecretStr | None:
+        if profile.connection_id:
+            return self.connections.credential(self.connections.get(profile.connection_id))
         if profile.credential_ref == "env:deepseek":
             value = self._settings.deepseek_api_key
         elif profile.credential_ref is None:
@@ -185,7 +212,10 @@ class ModelProfileStore:
     def public(self, profile: ModelProfile) -> dict[str, object]:
         try:
             configured = self._credential(profile) is not None
-            return profile.public_dict(credential_configured=configured)
+            result = profile.public_dict(credential_configured=configured)
+            if profile.connection_id:
+                result["connection_label"] = self.connections.get(profile.connection_id).label
+            return result
         except ModelError:
             return {
                 **profile.public_dict(credential_configured=False),
@@ -195,8 +225,11 @@ class ModelProfileStore:
     def request_config(
         self, identity: UUID, fixed: ModelSnapshot | None = None
     ) -> tuple[ModelProfile, SecretStr | None]:
-        with self._lock:
+        # Keep routing and Keyring resolution consistent across store instances too.
+        with self._transaction():
             profile = self.get(identity)
+            if fixed and (fixed.provider, fixed.base_url) != (profile.provider, profile.base_url):
+                raise ModelError("MODEL_CONNECTION_CHANGED")
             # Ollama does not use the OpenAI credential field or system keyring.
             provider = fixed.provider if fixed is not None else profile.provider
             secret = None if provider == "ollama" else self._credential(profile)
@@ -208,6 +241,11 @@ class ModelProfileStore:
         with self._transaction() as db:
             profile = self.get(identity)
             self._writable(profile)
+            if profile.connection_id:
+                connection = self.connections.get(profile.connection_id)
+                self.connections.check(connection, connection.revision)
+                self.connections._set_credential(connection, value)
+                return self.get(identity)
             if not value.get_secret_value().strip() or len(value.get_secret_value()) > 8192:
                 raise ModelError("CREDENTIAL_INVALID")
             ref = profile.credential_ref or f"keyring:{profile.id}"
@@ -226,6 +264,11 @@ class ModelProfileStore:
         with self._transaction() as db:
             profile = self.get(identity)
             self._writable(profile)
+            if profile.connection_id:
+                connection = self.connections.get(profile.connection_id)
+                self.connections.check(connection, connection.revision)
+                self.connections._set_credential(connection, None)
+                return self.get(identity)
             if profile.credential_ref is None:
                 return profile
             try:
@@ -267,3 +310,46 @@ class ModelProfileStore:
                 json.dumps(["profiles", last.updated_at.isoformat(), str(last.id)]).encode()
             ).decode()
         return Page[ModelProfile](items=tuple(profiles[:limit]), next_cursor=next_cursor)
+
+    def add_model(
+        self,
+        connection_id: UUID,
+        model: str,
+        *,
+        expected_revision: int,
+        label: str | None = None,
+        structured_method: str = "function_calling",
+        thinking: str = "default",
+    ) -> ModelProfile:
+        with self._transaction() as db:
+            connection = self.connections.get(connection_id)
+            self.connections.check(connection, expected_revision, writable=False)
+            model = model.strip()
+            existing = next(
+                (p for p in self.connections.models(connection_id) if p.model == model), None
+            )
+            if existing:
+                return self.get(existing.id)
+            catalog = self.connections.catalog(connection_id)
+            metadata: dict[str, Any] = (
+                next((m for m in catalog["items"] if m["id"] == model), {}) if catalog else {}
+            )
+            profile = self._validate(
+                dict(
+                    id=uuid4(),
+                    label=label or model[:80],
+                    provider=connection.provider,
+                    base_url=connection.base_url,
+                    model=model,
+                    connection_id=connection_id,
+                    revision=1,
+                    structured_method=structured_method,
+                    thinking=thinking,
+                    catalog_metadata=metadata,
+                )
+            )
+            db.execute(
+                "INSERT INTO model_profiles(id,record) VALUES(?,?)",
+                (str(profile.id), profile.model_dump_json()),
+            )
+            return self.get(profile.id)

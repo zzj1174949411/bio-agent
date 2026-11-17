@@ -2,6 +2,16 @@
 
 **最后更新：** 2026-11-17
 
+## Task63 服务连接与多型号目录（实现验证完成，待统一发布）
+
+用户明确批准配置层拆分。基于a7d66ed保留GEO恢复/62/47.2，新增连接层及型号发现缓存，profile沿用UUID并引用connection_id，一份API/Key启用多个型号；统一ModelAdapter不按公司增加类。中台连接编辑/获取/启用/禁用/参数、手工型号兜底，Agent兼容设置复用连接，各选择框显示连接和真实model ID。凭据轮换/清除对连接型号生效，禁用单型号保留Key，空连接删除才清Key。
+
+schema1→2，新增三表，旧profile原字段/revision/Key引用保留，各自迁移不合并账号；迁移零Keyring读写、失败回滚、重启幂等。固定快照路由变化先拒绝，端点与Key事务一致，目录迟到拒绝；缺能力标未知，不放宽评测供应商控制。外部刷新保留原修订草稿。
+
+最终相关后端124通过/12.67s，原工作台/分析/Ask/Wiki/knowledge253通过/140.10s；全前端44文件152通过/6.49s，typecheck/隔离build成功，浏览器57通过5原环境skip/25.3s，mypy141通过。Ruff/门禁与原始红绿见[63 review](../reviews/2026-11-17-task63-model-connections.md)。真实库只读备份副本迁移演练：1条旧profile原字段全保留、15其他表不变、Keyring0读写，schema2及重启幂等。
+
+产物ignored data/task63/dist（13文件）含a7d66ed当前GEO恢复。原renv hash保持。用户现场新WAITING_USER未取消，未重启53764/28836、未覆盖shared dist/迁移现场库。独立63提交后交统筹备份和取得该等待明确处理决定后统一上线，完成后不自动开始下一编号。指南见[模型目录](../model-directory.md)。
+
 ## Task34.1 补修：历史 GEO 搜索恢复（已静态发布并完成原聊天验收）
 
 统筹2026-11-17已发布d5d6267，独立复跑同步器/ChatWorkspace共20 passed/1.83s，14个构建文件逐项对照manifest并备份旧dist后仅更新静态。Agent HTML SHA256 AB4E3796BA4F2C3D809223CF18ADA4E4CF965B1D3B166373C69594E267762E1A，后端53764保持运行。Chrome原chat4509连续重载两次均恢复当前查询lung cancer normal tissue transcriptome与10/60候选，未见资源核验或GEO读取错误；日志窗口仅两次当前69ce搜索GET200，旧da/585 GET0、写请求0。未发消息/模型/分析请求、未动用户数据库或WAITING_USER。截图已目视并保留原聊天页，证据在ignored data/geo-restore-20261117/live。详情见补修review。本次结论针对历史恢复误报，非任意模型/网络/统计流程永无故障。

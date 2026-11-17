@@ -261,6 +261,18 @@ def create_app(
     async def model_error(request: Request, error: ModelError) -> JSONResponse:
         codes = {
             "PROFILE_READ_ONLY": 409,
+            "CONNECTION_NOT_FOUND": 404,
+            "CONNECTION_REVISION_CONFLICT": 409,
+            "CONNECTION_IN_USE": 409,
+            "CONNECTION_EDIT_REQUIRED": 409,
+            "MODEL_CONNECTION_CHANGED": 409,
+            "MODEL_CATALOG_REDIRECT": 502,
+            "MODEL_CATALOG_INVALID": 502,
+            "MODEL_CATALOG_TOO_LARGE": 502,
+            "MODEL_CATALOG_UNSUPPORTED": 422,
+            "MODEL_CATALOG_UNAVAILABLE": 502,
+            "MODEL_CATALOG_TIMEOUT": 504,
+            "MODEL_AUTH_FAILED": 401,
             "PROFILE_REVISION_CONFLICT": 409,
             "PROFILE_INVALID": 422,
             "INVALID_LIMIT": 422,

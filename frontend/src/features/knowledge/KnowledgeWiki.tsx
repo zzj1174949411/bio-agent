@@ -1,3 +1,4 @@
+import {modelLabel} from '../../api/modelConnections';
 import { useModelDirectory } from '../models/modelDirectory';
 import { appLinks } from '../../apps/links';
 import { EvidenceSurface } from "../../components/FilePreview";
@@ -44,7 +45,7 @@ export function KnowledgeWiki({ api, base }: { api: ApiClient; base: string }) {
     <p>上传不会自动构建或付费；点击预检后再明确启动。</p>
     <p>模型来自统一目录。<a href={`${appLinks.control}#models`} target="_blank" rel="noopener noreferrer">在中台管理模型</a></p>
     {directoryError && <p role="alert">模型目录同步失败，请返回中台检查后重试。</p>}
-    <div className="knowledge-toolbar"><label>Wiki 构建模型<select aria-label="Wiki 构建模型" value={profile} disabled={busy || active(job)} onChange={(e) => { setProfile(e.target.value); setPreflight(null); }}><option value="">请选择配置</option>{profiles.map((p) => <option key={p.id} value={p.id}>{p.label} · {p.model}</option>)}</select></label>
+    <div className="knowledge-toolbar"><label>Wiki 构建模型<select aria-label="Wiki 构建模型" value={profile} disabled={busy || active(job)} onChange={(e) => { setProfile(e.target.value); setPreflight(null); }}><option value="">请选择配置</option>{profiles.map((p) => <option key={p.id} value={p.id}>{modelLabel(p)}</option>)}</select></label>
       <label>Wiki 调用上限<input aria-label="Wiki 调用上限" type="number" min={1} max={256} value={calls} disabled={busy || active(job)} onChange={(e) => { setCalls(Number(e.target.value)); setPreflight(null); }} /></label>
       <button disabled={busy || directoryError || active(job) || !profile || !Number.isInteger(calls) || calls < 1 || calls > 256} onClick={() => void act(inspect)}>预检 Wiki 构建</button>
       {active(job) && <button disabled={busy} onClick={() => void act(async () => { const value = await api.wikiCancel(base, job!.id); if (live.current) setJob(value); })}>停止 Wiki 构建</button>}

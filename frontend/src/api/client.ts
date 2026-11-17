@@ -13,6 +13,15 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
+  modelConnections():Promise<{items:import('./modelConnections').ModelConnection[]}> {return this.request('/model-connections');}
+  createModelConnection(payload:import('./modelConnections').ConnectionPayload):Promise<import('./modelConnections').ModelConnection> {return this.mutateModel('/model-connections',{method:'POST',body:JSON.stringify(payload)});}
+  updateModelConnection(id:string,revision:number,payload:import('./modelConnections').ConnectionPayload):Promise<import('./modelConnections').ModelConnection> {return this.mutateModel(`/model-connections/${id}`,{method:'PATCH',body:JSON.stringify({...payload,expected_revision:revision})});}
+  deleteModelConnection(id:string,revision:number):Promise<void> {return this.mutateModel(`/model-connections/${id}?expected_revision=${revision}`,{method:'DELETE'});}
+  saveConnectionCredential(id:string,revision:number,key:string):Promise<import('./modelConnections').ModelConnection> {return this.mutateModel(`/model-connections/${id}/credential`,{method:'PUT',body:JSON.stringify({expected_revision:revision,key})});}
+  clearConnectionCredential(id:string,revision:number):Promise<import('./modelConnections').ModelConnection> {return this.mutateModel(`/model-connections/${id}/credential?expected_revision=${revision}`,{method:'DELETE'});}
+  discoverConnectionModels(id:string,revision:number):Promise<import('./modelConnections').ModelCatalog> {return this.request(`/model-connections/${id}/discover`,{method:'POST',body:JSON.stringify({expected_revision:revision})});}
+  modelConnectionCatalog(id:string):Promise<import('./modelConnections').ModelCatalog> {return this.request(`/model-connections/${id}/catalog`);}
+  enableConnectionModel(id:string,payload:import('./modelConnections').EnableModelPayload):Promise<ModelProfile> {return this.mutateModel(`/model-connections/${id}/models`,{method:'POST',body:JSON.stringify(payload)});}
   liveEvaluationJobs(offset=0,signal?:AbortSignal):Promise<{items:import('./liveEvaluations').LiveJob[];total:number}> {return this.request(`/control-center/evaluations/live/jobs?limit=25&offset=${offset}`,{signal});}
   liveEvaluationJob(id:string,signal?:AbortSignal):Promise<import('./liveEvaluations').LiveJob> {return this.request(`/control-center/evaluations/live/jobs/${id}`,{signal});}
   liveAgentTemplate():Promise<object> {return this.request('/control-center/evaluations/live/agent-template');}

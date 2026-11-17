@@ -318,7 +318,7 @@ def test_structured_options_preserve_provider_contract():
     assert structured_options("ollama", "json_schema") == {"method": "function_calling"}
 
 
-def test_profiles_without_credentials_do_not_touch_keyring_and_delete_cleans_reference(tmp_path):
+def test_profiles_without_credentials_do_not_touch_keyring_and_connection_owns_deletion(tmp_path):
     secrets = MemorySecrets()
     with ModelProfileStore(tmp_path / "wb.sqlite", settings(), secrets) as store:
         created = store.create(
@@ -328,6 +328,9 @@ def test_profiles_without_credentials_do_not_touch_keyring_and_delete_cleans_ref
         saved = store.set_credential(created.id, SecretStr("synthetic-deletable"))
         assert saved.credential_ref and secrets.get(saved.credential_ref)
         store.delete(created.id, expected_revision=1)
+        assert secrets.get(saved.credential_ref) is not None
+        connection = store.connections.get(saved.connection_id)
+        store.connections.delete(connection.id, expected_revision=connection.revision)
         assert secrets.values == {}
 
 

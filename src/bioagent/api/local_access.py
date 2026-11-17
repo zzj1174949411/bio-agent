@@ -14,6 +14,7 @@ def is_workbench_path(path: str) -> bool:
         path == prefix or path.startswith(prefix + "/")
         for prefix in (
             "/api/v1/model-profiles",
+            "/api/v1/model-connections",
             "/api/v1/workbench",
             "/api/v1/geo",
             "/api/v1/extensions",
