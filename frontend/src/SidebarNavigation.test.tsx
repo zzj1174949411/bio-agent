@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { App } from './App';
 import { ApiClient } from './api/client';
@@ -50,4 +50,13 @@ test('successful chat restore revalidates settings and preserves the returned ch
  const api=setup(),value=chat('A旧聊天','a',true);let failNextRead=false;
  vi.spyOn(api,'conversations').mockImplementation(async(id)=>{if(id!=='a')return {items:[]};if(failNextRead){failNextRead=false;throw new Error('offline');}return {items:[{...value}]};});vi.spyOn(api,'updateConversation').mockImplementation(async()=>{value.archived=false;failNextRead=true;return {...value};});
  render(<App api={api}/>);await screen.findByRole('button',{name:'项目A'});openData();fireEvent.click(await screen.findByRole('button',{name:'恢复聊天 A旧聊天'}));await screen.findByRole('button',{name:'A旧聊天'});await screen.findByText('暂无记录。');expect(screen.getByRole('alert')).toHaveTextContent('刷新失败');expect(screen.getByRole('alert')).not.toHaveTextContent('操作失败');
+});
+
+test('project-menu creation selects the target project and expands its new chat',async()=>{
+ const api=setup(),created=chat('B新聊天','b');let done=false;vi.spyOn(api,'conversations').mockImplementation(async(id)=>({items:id==='b'&&done?[created]:[]}));vi.spyOn(api,'createConversation').mockImplementation(async()=>{done=true;return created;});vi.spyOn(api,'messages').mockResolvedValue({items:[]});vi.spyOn(api,'events').mockImplementation(async function*(){});
+ render(<App api={api}/>);await screen.findByRole('button',{name:'项目A'});fireEvent.click(screen.getByLabelText('项目操作 项目B'));fireEvent.click(screen.getByRole('button',{name:'在项目B中新建聊天'}));fireEvent.change(screen.getByLabelText('项目内聊天名称'),{target:{value:'B新聊天'}});fireEvent.click(screen.getByRole('button',{name:'创建聊天'}));await screen.findByRole('heading',{name:'B新聊天'});await waitFor(()=>expect(screen.getByRole('button',{name:'项目B'})).toHaveAttribute('aria-expanded','true'));expect(api.createConversation).toHaveBeenCalledWith('b','B新聊天');
+});
+test.each([false,true])('confirmed purge removes a trashed item from the open catalog, chat=%s',async(isChat)=>{
+ const api=setup();let removed=false;vi.mocked(api.projects).mockImplementation(async()=>({items:removed&&!isChat?[]:[{...projects[0],deleted:!isChat}]}));vi.spyOn(api,'conversations').mockImplementation(async()=>({items:isChat&&!removed?[{...chat('已删聊天','a'),deleted:true}]:[]}));vi.spyOn(api,'purgeProject').mockImplementation(async()=>{removed=true;});vi.spyOn(api,'purgeConversation').mockImplementation(async()=>{removed=true;});
+ render(<App api={api}/>);await screen.findByRole('button',{name:'设置'});openData(true);const label=isChat?'永久删除聊天 已删聊天':'永久删除项目 项目A';fireEvent.click(await screen.findByRole('button',{name:label}));fireEvent.click(screen.getByRole('button',{name:'确认永久删除'}));await screen.findByText('暂无记录。');expect(screen.queryByRole('button',{name:label})).toBeNull();
 });

@@ -47,3 +47,8 @@ it('keeps only the loaded project expanded after switching projects',()=>{
 it('keeps full long titles accessible while navigation can truncate them visually',()=>{
  const title='很长的研究项目标题'.repeat(12);render(<ProjectSidebar projects={[{id:'long',title,archived:false}]} activeProjectId="long" conversations={[]} onProject={vi.fn()} onConversation={vi.fn()}/>);expect(screen.getByRole('button',{name:title})).toHaveAttribute('title',title);
 });
+
+it('creates a chat in the project whose menu was opened, even when another project is active',async()=>{
+ const create=vi.fn().mockResolvedValue(undefined);render(<ProjectSidebar projects={[...projects,{id:'other',title:'另一个项目',archived:false}]} conversations={conversations} activeProjectId="p" onProject={vi.fn()} onConversation={vi.fn()} onCreateConversation={create}/>);
+ fireEvent.click(screen.getByLabelText('项目操作 另一个项目'));fireEvent.click(screen.getByRole('button',{name:'在另一个项目中新建聊天'}));fireEvent.change(screen.getByLabelText('项目内聊天名称'),{target:{value:'项目内对话'}});fireEvent.click(screen.getByRole('button',{name:'创建聊天'}));await waitFor(()=>expect(create).toHaveBeenCalledWith('other','项目内对话'));await waitFor(()=>expect(screen.queryByLabelText('项目内聊天名称')).toBeNull());
+});

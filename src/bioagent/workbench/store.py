@@ -333,6 +333,34 @@ class WorkbenchStore:
             )
             return changed
 
+    def purge(self, identity: UUID | str, *, conversation: bool) -> None:
+        """Remove only trashed workbench records, preserving independent research stores."""
+        with self._transaction() as db:
+            table = "conversations" if conversation else "projects"
+            model = Conversation if conversation else Project
+            code = "CONVERSATION_NOT_FOUND" if conversation else "PROJECT_NOT_FOUND"
+            original = self._get(db, table, identity, model, code)
+            if not original.deleted:
+                raise WorkbenchError("PURGE_REQUIRES_TRASH")
+            predicate = "id=?" if conversation else "project_id=?"
+            chats = f"SELECT id FROM conversations WHERE {predicate}"
+            parameters = (_id(identity),)
+            active = db.execute(
+                f"SELECT 1 FROM turns WHERE conversation_id IN ({chats}) "
+                "AND status IN ('QUEUED','RUNNING','WAITING_USER')",
+                parameters,
+            ).fetchone()
+            if active is not None:
+                raise WorkbenchError("DELETE_ACTIVE_TURN")
+            # Delete dependants before parents with FK validation still enabled.
+            for child_table in ("events", "messages", "turns", "conversation_owners"):
+                db.execute(
+                    f"DELETE FROM {child_table} WHERE conversation_id IN ({chats})", parameters
+                )
+            db.execute(f"DELETE FROM conversations WHERE {predicate}", parameters)
+            if not conversation:
+                db.execute("DELETE FROM projects WHERE id=?", parameters)
+
     def begin_turn(
         self,
         conversation_id: UUID | str,

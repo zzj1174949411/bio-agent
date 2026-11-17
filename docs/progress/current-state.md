@@ -1,6 +1,16 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-11-13
+**最后更新：** 2026-11-17
+
+## Task47.2 项目内建聊与回收站永久删除（代码验证完成，待独立发布）
+
+用户2026-11-17截图反馈项目内缺少建聊、回收站无删除；本次明确覆盖旧“无永久清除”限制。起点7dc8b35，既有agent/bio-agent-mvp worktree，不进入Task62。项目菜单新增目标固定的新建聊天，成功切到目标项目并展开，沿用失败保留/提交锁/迟到导航保护。设置→数据管理→回收站每条项目/聊天提供永久删除、不可恢复说明与可取消确认；项目连同全部子聊天在BEGIN IMMEDIATE中删除工作台messages/events/turns/owners/conversations/projects记录，不触独立科研运行/产物/文献。后端只允许回收站对象、重新检查active，restore/purge串行；POST purge需要明确confirmation字段，Host/Origin/CSRF原保护保留。
+
+先红后绿：Store新增2缺功能失败、项目内建聊缺入口1失败、回收站缺永久删除1失败；后续补跨连接恢复/purge竞态、父子/FK/重启、API确认与CSRF/Origin、UI取消/失败重试/管理自动移除。隔离7dc8b35+本任务13源文件验证：Python工作台/Store/API/本机会话103 passed/17.59s；前端42文件135 passed/76.61s，typecheck/build通过；Ruff通过，mypy135通过。独立4177浏览器完整58项53 passed/5原环境跳过/49.7s，新增1280/390项目内建聊、chat和project永久删除/取消/父子验证通过；四截图已目视。
+
+并发Task62及GEO所有文件保留。用户明确授权协调后已通知两聊天，Task62确认App thinking两处与client六live方法暂不再写、Git索引让出；本任务App/client用隔离快照的自有内容精确写索引，不包含对方改动。其余13源码及5文档合计18文件精确提交。使用pre-commit --files执行所有适用门禁（不stash他人未暂存内容），提交命令仅临时空hooksPath避免自动stash，检查未跳过，最终结果见review/Git。原renv SHA256保持，不push/merge。
+
+本任务未操作8000/现场数据库或共享frontend/dist；产物data/task47-2/dist基于已提交中台/用量/模型/评测+本修复，不包含Task62/GEO在途实现，需后续统一发布。index SHA256 525462BF8D76AEC23009B560862226F3962B8987AF221113EBA2D4C2883653AE；agent HTML SHA256 35747824D869E534861924179634E322CF218D9BC0583D639E2F555C35625EA6。说明见sidebar-management.md，完整测试/并发/文件清单见本次review。下一计划62仍由原聊天独立完成，本次不领取62。
 
 ## Task59 中台RAG/Agent评测结果中心（已统一发布并完成现场验收）
 

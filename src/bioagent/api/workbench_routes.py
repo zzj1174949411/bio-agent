@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import FileResponse, HTMLResponse, StreamingResponse
 
@@ -142,6 +142,31 @@ def restore_conversation(identity: UUID, deps: Deps) -> Conversation:
     result = deps.workbench.set_deleted(identity, conversation=True, deleted=False)
     assert isinstance(result, Conversation)
     return result
+
+
+class ConfirmPurge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmation: Literal["permanent_delete"]
+
+
+def _purge(identity: UUID, conversation: bool, deps: DependencyContainer) -> Response:
+    try:
+        deps.workbench.purge(identity, conversation=conversation)
+    except WorkbenchError as error:
+        if error.code == "PURGE_REQUIRES_TRASH":
+            raise HTTPException(409, detail={"code": error.code}) from None
+        raise
+    return Response(status_code=204)
+
+
+@router.post("/projects/{identity}/purge", status_code=204)
+def purge_project(identity: UUID, payload: ConfirmPurge, deps: Deps) -> Response:
+    return _purge(identity, False, deps)
+
+
+@router.post("/conversations/{identity}/purge", status_code=204)
+def purge_conversation(identity: UUID, payload: ConfirmPurge, deps: Deps) -> Response:
+    return _purge(identity, True, deps)
 
 
 @router.get("/conversations")

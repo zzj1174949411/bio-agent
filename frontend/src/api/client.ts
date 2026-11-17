@@ -66,6 +66,8 @@ export class ApiClient {
     return { items };
   }
   projects(): Promise<{ items: Project[] }> { return this.allPages('/workbench/projects'); }
+  purgeProject(id:string):Promise<void> { return this.request(`/workbench/projects/${id}/purge`,{method:'POST',body:JSON.stringify({confirmation:'permanent_delete'})}); }
+  purgeConversation(id:string):Promise<void> { return this.request(`/workbench/conversations/${id}/purge`,{method:'POST',body:JSON.stringify({confirmation:'permanent_delete'})}); }
   deleteProject(id:string):Promise<Project> { return this.request(`/workbench/projects/${id}`, {method:'DELETE'}); }
   restoreProject(id:string):Promise<Project> { return this.request(`/workbench/projects/${id}/restore`, {method:'POST',body:'{}'}); }
   deleteConversation(id:string):Promise<Conversation> { return this.request(`/workbench/conversations/${id}`, {method:'DELETE'}); }

@@ -289,3 +289,26 @@ def test_deleted_chat_rejects_submission_without_profile(client):
     )
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "WORKBENCH_DELETED"
+
+
+@pytest.mark.parametrize("kind", ["projects", "conversations"])
+def test_permanent_delete_api_requires_trash_confirmation_and_csrf(client, kind):
+    c = conversation(client)
+    identity = c["project_id"] if kind == "projects" else c["id"]
+    path = f"/api/v1/workbench/{kind}/{identity}"
+    body = {"confirmation": "permanent_delete"}
+    assert client.post(path + "/purge", json=body).status_code == 409
+    assert client.delete(path).status_code == 200
+    assert client.post(path + "/purge", json={}).status_code == 422
+    assert (
+        client.post(path + "/purge", json=body, headers={"X-CSRF-Token": "bad"}).status_code == 403
+    )
+    assert (
+        client.post(
+            path + "/purge", json=body, headers={"Origin": "http://evil.example"}
+        ).status_code
+        == 403
+    )
+    assert client.post(path + "/purge", json=body).status_code == 204
+    assert client.post(path + "/restore").status_code == 404
+    assert client.get(f"/api/v1/workbench/conversations/{c['id']}/messages").status_code == 404
