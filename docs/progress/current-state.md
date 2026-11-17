@@ -2,13 +2,15 @@
 
 **最后更新：** 2026-11-17
 
-## Task62 中台真实RAG/Agent评测（实现与隔离验证完成，待统一发布）
+## Task62 中台真实RAG/Agent评测（已发布并完成无收费现场验收）
+
+统筹2026-11-17已将96c1e05（含47.2与34.1）统一发布，本机uvicorn53764/launcher28836。独立Mock测试8 passed/7.92s；14产物逐项hash核验，四页面与4个相关API共8项200。Chrome确认首页重复卡片删除、3共享模型及关闭思考模式选项，Agent单题/1调用额度预检通过，未点击真实启动、jobs仍0。项目内建聊和回收站永久删除入口可见，未动现场对象。原WAITING_USER先阻止发布；用户明确允许后通过现有cancel API结束该轮次，保留历史并重新备份无活跃的9库46表再切换。首次启动/预检后原表全部指纹一致；之后用户继续使用产生新turn及usage（3→4），不再宣称全库最终不变；备份中44消息/3833事件/23轮次全部逐行保留。截图与备份在ignored data/task62/live，完整事实见62 review。GEO历史回放旧search的404泛化误报已另交34.1补修，不混称GEO全链路验收。
 
 按用户要求删除首页“后续接入”重复卡片，实现中台真实在线评测：共享模型、RAG知识库/模式、问题/协议、Agent题集、限额/冻结预检、显式启动、进度/取消、Token与费用/报告跳转。新增独立evaluation-jobs库与有界执行器，复用RAG真实Ask及Agent真实聊天/动作解析，Agent只记录提案，不执行工具/分析。evaluation_id进入原60台账，终态进入59人工评审库；失败、取消、NOT_RUN和未知用量不当成功/0，取消所属Ask、迟到保护、重启不续付费、结果幂等。模型设置支持明确关闭DeepSeek思考模式，旧Agent导入hash兼容。
 
 TDD及Mock实际HTTP验证预算/幂等/队列/取消/重启/冻结变化/参考不入生成/输出限制/用量归属。中台集合111通过；工作台+分析/Ask/Wiki+knowledge253通过；前端43文件140通过，最终定向11通过；typecheck/隔离build通过，完整浏览器55通过5原环境跳过，Ruff/mypy138通过。最终取消传播补测与pre-commit/cached证据见[62 review](../reviews/2026-11-17-task62-live-evaluations.md)。所有本任务模型调用为Mock，未跑真实收费评测。
 
-当前组合HEAD7a58aa0保留47.2 88ade5d及34.1 GEO补修；62精确独立提交。App只改模型payload thinking，client新增6个在线评测方法，ModelCenter/ModelSettings全部在62范围；不混入已独立提交修复。隔离产物data/task62/dist，现场8000/shared dist/用户SQLite与原renv均未动。交统筹备份、无活跃确认、统一发布及现场验收后补记结果；不自动继续下一任务。使用说明见[评测中心](../evaluation-center.md)。
+62独立提交96c1e05，承接47.2 88ade5d及34.1 7a58aa0。App只改模型payload thinking，client新增6个在线评测方法，ModelCenter/ModelSettings全部在62范围。执行聊天的隔离产物data/task62/dist已由统筹按上段统一发布；原renv哈希不变。现场实际模型质量未评估，不自动开始下一编号任务。使用说明见[评测中心](../evaluation-center.md)。
 
 ## Task34.1 GEO 现场故障补修（实现与真实数据验证，待统一发布）
 

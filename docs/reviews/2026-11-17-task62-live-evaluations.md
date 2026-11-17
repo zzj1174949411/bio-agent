@@ -1,5 +1,19 @@
 # Task62 真实评测执行验证
 
+## 统筹发布与现场验收（2026-11-17）
+
+组合提交96c1e05承接88ade5d与7a58aa0，git show --check及control HTML SHA256与交接一致。独立运行在线评测job/Agent/API三个测试模块，8 passed/7.92s；全部Mock HTTP及临时数据库。
+
+发布检查发现原聊天turn67205816-b561-49b9-af9b-60c7dfbac937为WAITING_USER，因启动恢复会清除pending并标记中断，统筹先暂停切换；用户明确回复“允许结束这轮等待并更新”。保存取消前备份后，通过既有cancel API只将该轮次转CANCELLED，历史保留；重新确认原9库46表无活跃状态、在线backup及指纹冻结后，只停止核验命令属于本worktree的旧服务30732。组合产物14文件逐项hash一致，旧dist保留备份，无递归删除；现有启动脚本启动uvicorn53764/launcher28836，绑定127.0.0.1:8000。
+
+四页面/、/agent/、/knowledge/、/control-center/及usage/evaluations/live jobs/agent-template接口共8项均200。Chrome现场确认首页无“后续接入”、3个共享模型、思考模式“关闭（支持有界评测）”选项；Agent选择环境Ollama、单题/1调用额度，点击预检200，显示冻结模型/额度并启用启动按钮，但未点击启动。在线jobs仍0；未新增模型评测调用、未修改凭据或价格。项目菜单“在1中新建聊天”、设置数据管理与回收站永久删除按钮可见，未创建或删除现场对象。截图data/task62/live/preflight-production.jpg已目视。
+
+服务刚启动并预检后的首次比对：原9库46表全部指纹一致，新增evaluation-jobs后共10库48表。随后用户继续使用原聊天，日志出现新的turn POST及一项新增usage（3→4），全库最终指纹自然变化，未把后一次比对失败伪称全库不变。补充逐行比对确认备份中44条messages、3833条events、23条turns在当前库全部原样保留。取消前快照到发布前快照期间也存在用户项目/聊天修改，故不将其差异全部归为授权取消。现场未再次重启或结束新轮次。
+
+证据在ignored data/task62/live：backup-before-ending-wait、backup、before-ending-wait.json、before.json、ended-wait.json、build-manifest.json、endpoint-evidence.json、api-summary.json、history-preservation.json、after-user-activity.json及服务日志。实际供应商在线执行本轮未启动，预算/取消/真实HTTP参数由Mock回归覆盖。
+
+现场另发现GEO历史回放对已替换的旧search发请求，被严格双向关联API正确404后显示泛化连接错误；已交原34.1聊天独立补修，不混入62实现或声称GEO聊天全流程验收。此问题不阻止本评测表单预检，原GEO网络与R分层结论保留。
+
 用户要求删除首页多余“后续接入”提示并实现中台功能。原worktree/agent分支，起点7dc8b35；期间协调保留47.2的88ade5d与GEO补修7a58aa0，各自独立提交。本任务只实现62，不改统计执行范围。
 
 ## 实现
