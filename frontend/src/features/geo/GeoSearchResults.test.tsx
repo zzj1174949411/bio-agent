@@ -46,6 +46,11 @@ const readySearch: GeoSearchState = {
 };
 
 describe("GeoSearchResults", () => {
+  it("explains rejected DNS addresses without blaming search input", () => {
+    render(<GeoSearchResults search={{ ...readySearch, status: "FAILED", error_code: "GEO_SEARCH_HOST_REJECTED" }} onSelect={vi.fn()} onNext={vi.fn()} onCancel={vi.fn()} onRetry={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("DNS");
+    expect(screen.getByRole("alert")).toHaveTextContent("代理");
+  });
   it("shows normalized untrusted results and selects a server-owned GSE for inspection", () => {
     const onSelect = vi.fn();
     render(
@@ -93,7 +98,7 @@ describe("GeoSearchResults", () => {
       />,
     );
 
-    expect(screen.getByText("GEO_SEARCH_UNAVAILABLE")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("GEO_SEARCH_UNAVAILABLE");
     fireEvent.click(screen.getByRole("button", { name: "重试搜索" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });

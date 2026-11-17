@@ -1,5 +1,6 @@
 import ssl
 from collections.abc import Callable
+from contextlib import contextmanager
 
 import httpx
 import pytest
@@ -11,6 +12,56 @@ from bioagent.geo.transport import (
 )
 
 PUBLIC_IP = "93.184.216.34"
+
+
+def test_system_fake_ip_uses_https_dns_and_still_pins_public_addresses(monkeypatch) -> None:
+    from bioagent.geo import transport as module
+
+    monkeypatch.setattr(
+        module.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("198.18.0.38", 443))]
+    )
+    names = []
+
+    def resolve(host):
+        names.append(host)
+        return (PUBLIC_IP,)
+
+    monkeypatch.setattr(module, "_resolve_https_dns", resolve, raising=False)
+    connector = FakeConnector([httpx.Response(200, content=b"ok")])
+    response = GeoTransport(connector=connector, rate_limiter=None).get(
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+    )
+    assert response.status_code == 200
+    assert names == ["eutils.ncbi.nlm.nih.gov"]
+    assert connector.calls[0][1] == (PUBLIC_IP,)
+
+
+def test_https_dns_rejects_nonpublic_answers(monkeypatch) -> None:
+    from bioagent.geo import transport as module
+
+    class Client:
+        def __init__(self, **kwargs):
+            assert kwargs["trust_env"] is True
+            assert kwargs["follow_redirects"] is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        @contextmanager
+        def stream(self, method, url, **kwargs):
+            assert url == "https://cloudflare-dns.com/dns-query"
+            yield httpx.Response(
+                200,
+                request=httpx.Request("GET", url),
+                json={"Status": 0, "Answer": [{"type": 1, "data": "127.0.0.1"}]},
+            )
+
+    monkeypatch.setattr(module.httpx, "Client", Client)
+    with pytest.raises(GeoTransportError, match="DOWNLOAD_HOST_REJECTED"):
+        module._resolve_https_dns("eutils.ncbi.nlm.nih.gov")
 
 
 def test_canonicalizer_converts_official_http_and_ftp_to_https() -> None:
@@ -102,9 +153,7 @@ def test_transport_rejects_non_public_resolved_address(address: str) -> None:
 
 
 def test_transport_rejects_dns_rebinding_between_redirect_hops() -> None:
-    connector = FakeConnector(
-        [httpx.Response(302, headers={"Location": "/next.tsv"})]
-    )
+    connector = FakeConnector([httpx.Response(302, headers={"Location": "/next.tsv"})])
     addresses = iter([(PUBLIC_IP,), ("93.184.216.35",)])
     transport = _transport(connector, lambda host: next(addresses))
 

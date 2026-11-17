@@ -22,6 +22,17 @@ function apiFixture() {
 }
 const profiles = [{ id: "model", label: "Mock", provider: "ollama", model: "mock", base_url: "http://localhost", credential_configured: false }];
 
+test("failed GEO search does not ask users to select nonexistent results", async () => {
+  const api = apiFixture();
+  vi.spyOn(api, "geoSearch").mockResolvedValue({ id: "s", status: "FAILED", error_code: "GEO_SEARCH_HOST_REJECTED", query: { text: "lung cancer" }, items: [] } as never);
+  vi.mocked(api.submitTurn).mockResolvedValue({ id: "t", status: "WAITING_USER", run_id: null, input_revision: 1, pending_input: { request_id: "q", revision: 1, question: "请从 GEO 搜索结果中选择一个数据集继续。" } });
+  render(<ChatWorkspace api={api} conversation={{ ...chat("a"), geo_search_id: "s" }} profiles={profiles} knowledgeBases={[]} draft={{ ...emptyDraft(), text: "搜索 lung cancer" }} onDraftChange={vi.fn()} onConversationChange={vi.fn()} onOpenSettings={vi.fn()} onOpenKnowledge={vi.fn()} />);
+  await screen.findByRole("button", { name: "重试搜索" });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "发送" })); });
+  await waitFor(() => expect(api.submitTurn).toHaveBeenCalled());
+  expect(screen.queryByText("需要澄清")).not.toBeInTheDocument();
+});
+
 test('lineage error retains the message draft and explains resource selection', async () => {
   const api = apiFixture();
   vi.mocked(api.submitTurn).mockRejectedValue(new ApiError('KNOWLEDGE_TURN_MISMATCH',403));

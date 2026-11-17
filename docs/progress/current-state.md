@@ -2,6 +2,16 @@
 
 **最后更新：** 2026-11-17
 
+## Task34.1 GEO 现场故障补修（实现与真实数据验证，待统一发布）
+
+2026-11-17用户截图报GEO_SEARCH_INVALID，本机实测NCBI DNS为198.18.0.38/Fake-IP，被公网校验拒绝后错误归因输入。仅NCBI allowlist且解析全为198.18/15时用固定Cloudflare HTTPS DNS取得真实公网IP，保留TLS/公网/IP绑定；禁止重定向、10秒/16KiB限制，普通私网仍拒绝。修正错误提示、整句精确匹配、>100条直接失败，分页最多100候选/末页限额、失败时重复选择澄清卡片。真实lung cancer已返回10个GSE和下一页。
+
+最终定向Python39 passed（provider/service/transport/API）、前端24 passed、Chrome GEO route-fixture 1 passed，Ruff/mypy138/typecheck/独立build成功。首轮完整unit/geo沙箱有失败及停滞后中止，不声称全仓通过；fixture e2e旧2秒等待失败，20秒有界等待仍曾间歇失败，诊断重跑最终1 passed / 38.20s，全部原始失败与局限见review。无真实模型调用，未触8000/shared dist或用户数据库。
+
+重新联网下载counts哈希与历史一致；SOFT因平台成员更新报SOURCE_CHANGED，原失败保留、历史pin未修改。解析后GSE样本/title与历史相同，在ignored脚本副本明确锁定当前SOFT后，GEO搜索→选择→下载→映射→审批→真实R及单矩阵路径全部完成，批准前0次R，批准后各1次；20047行、上2794/下2953、结果SHA256 8127103408e0512880265c06e2d1f599326890ff1eaedc2693f67ca541fd319f，Mock Planner。旧哈希缓存单独复跑真实R1次亦相同，不称联网。数据/脚本/哈希比较及完整验收在ignored data/geo-fix-20261117，详见[34.1 review](../reviews/2026-11-17-task34-1-geo-repair.md)、[补修计划](../superpowers/plans/2026-11-17-task34-1-geo-repair.md)。截图长查询无匹配需简短关键词，真实模型聊天全流程尚未验收。
+
+本次保留Task47.2 88ade5d、Task62全部在途文件和原renv改动，只精确提交GEO任务文件；由统筹等待62后统一备份、组合构建、部署并亲验现场，不在本聊天自行发布。下一编号仍为Task62，不自动启动其他任务。
+
 ## Task47.2 项目内建聊与回收站永久删除（代码验证完成，待独立发布）
 
 用户2026-11-17截图反馈项目内缺少建聊、回收站无删除；本次明确覆盖旧“无永久清除”限制。起点7dc8b35，既有agent/bio-agent-mvp worktree，不进入Task62。项目菜单新增目标固定的新建聊天，成功切到目标项目并展开，沿用失败保留/提交锁/迟到导航保护。设置→数据管理→回收站每条项目/聊天提供永久删除、不可恢复说明与可取消确认；项目连同全部子聊天在BEGIN IMMEDIATE中删除工作台messages/events/turns/owners/conversations/projects记录，不触独立科研运行/产物/文献。后端只允许回收站对象、重新检查active，restore/purge串行；POST purge需要明确confirmation字段，Host/Origin/CSRF原保护保留。

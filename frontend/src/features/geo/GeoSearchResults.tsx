@@ -10,13 +10,22 @@ type Props = {
 
 const filterText = (label: string, value: string | null) => value ? `${label}：${value}` : null;
 
+const failureText: Record<string, string> = {
+  GEO_SEARCH_HOST_REJECTED: "NCBI 地址被安全校验拒绝，请检查代理的 Fake-IP / DNS 设置后重试。",
+  GEO_SEARCH_UNAVAILABLE: "暂时无法连接 NCBI，请检查网络或代理后重试。",
+  GEO_SEARCH_TIMEOUT: "NCBI 搜索超时，请稍后重试。",
+  GEO_SEARCH_NO_RESULTS: "没有找到匹配的数据集。请在聊天中用简短关键词重新搜索，例如 lung cancer；过长的研究描述可能没有匹配结果。",
+  GEO_SEARCH_RATE_LIMITED: "NCBI 请求过于频繁，请稍后重试。",
+};
+
 export function GeoSearchResults({ search, onSelect, onNext, onCancel, onRetry }: Props) {
   const active = ["QUEUED", "SEARCHING", "AWAITING_SELECTION"].includes(search.status);
   return <section className="card geo-search" aria-label="GEO 搜索结果">
     <h3>GEO 关键词搜索</h3>
     <p><strong>{search.query.text}</strong></p>
     {[filterText("物种", search.query.organism), filterText("组织", search.query.tissue), filterText("技术", search.query.technology)].filter((value): value is string => value !== null).map((value) => <p className="hint" key={value}>{value}</p>)}
-    {search.status === "FAILED" && <><p role="alert">{search.error_code ?? "GEO_SEARCH_FAILED"}</p><button type="button" onClick={onRetry}>重试搜索</button></>}
+    {search.status === "FAILED" && <><p role="alert">{failureText[search.error_code ?? ""] ?? "GEO 搜索失败，请重试。"} <small>（{search.error_code ?? "GEO_SEARCH_FAILED"}）</small></p><button type="button" onClick={onRetry}>重试搜索</button></>}
+    {search.total === 100 && <p className="hint">最多展示前 100 个候选，可增加物种、组织或技术条件缩小范围。</p>}
     {["QUEUED", "SEARCHING"].includes(search.status) && <p role="status">正在搜索 GEO…</p>}
     {search.status === "SELECTED" && <p role="status">已选择数据集，正在检查可分析文件。</p>}
     {search.status === "CANCELLED" && <p role="status">GEO 搜索已取消。</p>}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import inspect
 import ipaddress
+import json
 import socket
 import ssl
 import threading
@@ -53,9 +54,7 @@ def canonicalize_url(url: str) -> str:
     ):
         raise GeoTransportError("DOWNLOAD_HOST_REJECTED")
     normalized_host = hostname.casefold()
-    return urlunsplit(
-        ("https", normalized_host, parsed.path or "/", parsed.query, "")
-    )
+    return urlunsplit(("https", normalized_host, parsed.path or "/", parsed.query, ""))
 
 
 def _resolve_public(hostname: str) -> tuple[str, ...]:
@@ -67,10 +66,60 @@ def _resolve_public(hostname: str) -> tuple[str, ...]:
         )
     except OSError as error:
         raise GeoTransportError("DOWNLOAD_DNS_FAILED") from error
-    addresses = tuple(
-        dict.fromkeys(info[4][0] for info in infos if isinstance(info[4][0], str))
-    )
+    addresses = tuple(dict.fromkeys(info[4][0] for info in infos if isinstance(info[4][0], str)))
+    # Proxy Fake-IP is never a valid connection target. Resolve only our fixed
+    # NCBI allowlist independently, then apply the same public-IP/TLS pinning.
+    fake_network = ipaddress.ip_network("198.18.0.0/15")
+    if (
+        hostname in ALLOWED_GEO_HOSTS
+        and addresses
+        and all(ipaddress.ip_address(address) in fake_network for address in addresses)
+    ):
+        return _resolve_https_dns(hostname)
     return addresses
+
+
+def _resolve_https_dns(hostname: str) -> tuple[str, ...]:
+    """Bounded TLS-verified DNS fallback for NCBI behind a Fake-IP proxy."""
+    if hostname not in ALLOWED_GEO_HOSTS:
+        raise GeoTransportError("DOWNLOAD_HOST_REJECTED")
+    try:
+        with (
+            httpx.Client(
+                timeout=10.0,
+                trust_env=True,
+                follow_redirects=False,
+                verify=ssl.create_default_context(),
+            ) as client,
+            client.stream(
+                "GET",
+                "https://cloudflare-dns.com/dns-query",
+                params={"name": hostname, "type": "A"},
+                headers={"accept": "application/dns-json"},
+            ) as response,
+        ):
+            response.raise_for_status()
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                if len(body) + len(chunk) > 16384:
+                    raise GeoTransportError("DOWNLOAD_DNS_FAILED")
+                body.extend(chunk)
+        payload = json.loads(body)
+        if not isinstance(payload, dict) or payload.get("Status") != 0:
+            raise GeoTransportError("DOWNLOAD_DNS_FAILED")
+        answers = payload.get("Answer")
+        if not isinstance(answers, list):
+            raise GeoTransportError("DOWNLOAD_DNS_FAILED")
+        addresses = [
+            answer["data"]
+            for answer in answers
+            if isinstance(answer, dict)
+            and answer.get("type") == 1
+            and isinstance(answer.get("data"), str)
+        ]
+    except (httpx.HTTPError, OSError, ValueError) as error:
+        raise GeoTransportError("DOWNLOAD_DNS_FAILED") from error
+    return _validate_public_addresses(addresses)
 
 
 def _validate_public_addresses(addresses: Sequence[str]) -> tuple[str, ...]:
@@ -144,14 +193,10 @@ class _SocketConnector:
                 encoded_headers = "".join(
                     f"{name}: {value}\r\n" for name, value in request_headers.items()
                 )
-                tls.sendall(
-                    f"{method} {path} HTTP/1.1\r\n{encoded_headers}\r\n".encode("ascii")
-                )
+                tls.sendall(f"{method} {path} HTTP/1.1\r\n{encoded_headers}\r\n".encode("ascii"))
                 response = http.client.HTTPResponse(tls)
                 response.begin()
-                response_headers = {
-                    name: value for name, value in response.getheaders()
-                }
+                response_headers = {name: value for name, value in response.getheaders()}
                 assert raw is not None
                 result = httpx.Response(
                     response.status,
