@@ -12,6 +12,7 @@ import { ChatTimeline } from "./ChatTimeline";
 import { ClarificationCard } from "./ClarificationCard";
 import { Composer } from "./Composer";
 import { useRun } from "./useRun";
+import { createGeoSearchSync } from "./geoSearchSync";
 
 export type ChatDraft = { text: string; counts: File | null; metadata: File | null; datasets: DatasetOption[]; selectedDatasetIds: string[] };
 export const emptyDraft = (): ChatDraft => ({ text: "", counts: null, metadata: null, datasets: [], selectedDatasetIds: [] });
@@ -28,6 +29,8 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const alive = useRef(true); const requestVersion = useRef(0); const draftRef = useRef(draft); draftRef.current = draft; const updateRef = useRef(onDraftChange); updateRef.current = onDraftChange;
   const conversationRef = useRef(conversation); conversationRef.current = conversation;
   const openedAt = useRef(Date.now());
+  const [geoError, setGeoError] = useState("");
+  const searchSync = useRef<ReturnType<typeof createGeoSearchSync> | null>(null);
   const [runId, setRunId] = useState<string | null>(null); const runRef = useRef<string | null>(null);
   const analysis = useRun(api, runId);
   const patchDraft = (changes: Partial<ChatDraft>) => { const next = { ...draftRef.current, ...changes }; draftRef.current = next; updateRef.current(next); };
@@ -47,6 +50,13 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const applySearch = (search: GeoSearchState) => { setGeoSearch(search); onConversationChange({ ...conversationRef.current, geo_search_id: search.id, geo_source_id: search.source_id ?? conversationRef.current.geo_source_id }); if (search.source_id) safe(api.geoSource(search.source_id), setGeoSource); };
   useEffect(() => {
     alive.current = true; const controller = new AbortController(); let sequence = 0;
+    let geoObserved = !!conversation.geo_search_id;
+    const sync = createGeoSearchSync(api, conversation.project_id, conversation.id,
+      search => { setGeoError(""); if (search) applySearch(search); else setGeoSearch(null); },
+      cause => setGeoError(accessFailure(cause, "无法读取当前 GEO 搜索，请检查连接后重试。")));
+    searchSync.current = sync;
+    const refreshGeo = () => { geoObserved = true; sync.refresh(); };
+    const focusGeo = () => { if (geoObserved) sync.refresh(); };
     void ensureOwnerSession(api).then(() => {
     if (!alive.current || controller.signal.aborted) return;
     setOwnerReady(true);
@@ -55,7 +65,8 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
       // Keep the latest analysis visible even when later ordinary turns have no run_id.
       void (async () => { for (const id of ids) { if (!alive.current || runRef.current) break; try { const saved = await api.turn(id); if (!alive.current || runRef.current) break; if (saved.run_id) { runRef.current = saved.run_id; setRunId(saved.run_id); break; } } catch { if (alive.current) setError("无法恢复历史分析文件，请检查连接。"); break; } } })(); }).catch(() => { if (alive.current) setError("无法读取对话消息。"); });
     safe(api.matrixLatest(conversation.id), (value) => { if (value?.id) setShowMatrix(true); });
-    if (conversation.geo_search_id) safe(api.geoSearch(conversation.geo_search_id, conversation.id), setGeoSearch);
+    if (conversation.geo_search_id) refreshGeo();
+    window.addEventListener("focus", focusGeo);
     if (conversation.geo_source_id) safe(api.geoSource(conversation.geo_source_id), setGeoSource);
     void (async () => { try { for await (const event of api.events(conversation.id, controller.signal)) {
       if (!alive.current || controller.signal.aborted) return; if (event.seq <= sequence) continue; sequence = event.seq;
@@ -66,6 +77,7 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
           return [...current, { id, role: payload.role === "user" ? "user" : "assistant", content: text, partial: event.kind === "message.delta", dataset_ids: Array.isArray(payload.dataset_ids) ? payload.dataset_ids.filter((item): item is string => typeof item === "string") : [], turn_id: typeof payload.turn_id === "string" ? payload.turn_id : undefined, knowledge_ask_id: typeof payload.knowledge_ask_id === "string" ? payload.knowledge_ask_id : null }]; });
       }
       if (["input.required", "turn.completed", "turn.failed", "turn.cancelled", "run.updated"].includes(event.kind)) {
+        if (geoObserved) sync.refresh();
         if (event.kind !== "turn.failed" && typeof payload.error_code === "string") setError(modelFailure(payload.error_code));
         const id = typeof payload.turn_id === "string" ? payload.turn_id : turnRef.current?.id;
         if (id) { const status = event.kind === "turn.completed" ? "COMPLETED" : event.kind === "turn.failed" ? "FAILED" : event.kind === "turn.cancelled" ? "CANCELLED" : null;
@@ -74,14 +86,14 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
         }
       }
       if (event.kind === "geo.source" && typeof payload.source_id === "string") safe(api.geoSource(payload.source_id), setGeoSource);
-      if (["geo.search.updated", "geo.search.selected"].includes(event.kind) && typeof payload.id === "string") safe(api.geoSearch(payload.id, conversation.id), applySearch);
+      if (["geo.search.updated", "geo.search.selected"].includes(event.kind)) refreshGeo();
       if (event.kind === "geo.updated" && typeof payload.id === "string") {
         if (payload.resource === "source") safe(api.geoSource(payload.id), setGeoSource);
         if (payload.resource === "import") safe(api.geoImport(payload.id), setGeoImport);
       }
     } } catch { if (!controller.signal.aborted && alive.current) setError("事件连接已断开，请检查本地 API。"); } })();
     }).catch((cause) => { if (alive.current) setError(accessFailure(cause, "无法连接本机工作区，请检查连接后刷新。")); });
-    return () => { alive.current = false; requestVersion.current++; controller.abort(); };
+    return () => { sync.dispose(); if (searchSync.current === sync) searchSync.current = null; window.removeEventListener("focus", focusGeo); alive.current = false; requestVersion.current++; controller.abort(); };
   }, [api, conversation.id]);
 
   const changeConversation = async (changes: Parameters<ApiClient["updateConversation"]>[1]) => { if (saving) return; setSaving(true); onConversationChange({ ...conversation, ...changes }); try { await ensureOwnerSession(api); if (!alive.current) return; const value = await api.updateConversation(conversation.id, changes); if (alive.current) onConversationChange(value); } catch (cause) { if (alive.current) { onConversationChange(conversation); setError(accessFailure(cause, "对话配置保存失败，请重试。")); } } finally { if (alive.current) setSaving(false); } };
@@ -95,9 +107,9 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
     patchDraft({ counts: null, metadata: null, datasets: [...draftRef.current.datasets, { id: result.dataset_id, label: `${counts.name} / ${metadata.name}` }], selectedDatasetIds: [...draftRef.current.selectedDatasetIds, result.dataset_id] });
     safe(api.datasetValidation(result.dataset_id), setValidation);
   } catch { if (alive.current) setError("数据集上传或校验失败，文件保留在本对话待导入区。"); } finally { if (alive.current) setUploading(false); } };
-  const searchSelect = (accession: string, revision: number) => { if (geoSearch) safe(api.selectGeoSearchResult(geoSearch.id, accession, revision, conversation.id), applySearch); };
-  const searchNext = (token: string, revision: number) => { if (geoSearch) safe(api.nextGeoSearchPage(geoSearch.id, token, revision, conversation.id), setGeoSearch); };
-  const searchCancel = () => { if (geoSearch) safe(api.cancelGeoSearch(geoSearch.id, conversation.id), setGeoSearch); };
+  const searchSelect = (accession: string, revision: number) => { if (geoSearch) safe(api.selectGeoSearchResult(geoSearch.id, accession, revision, conversation.id), () => searchSync.current?.refresh()); };
+  const searchNext = (token: string, revision: number) => { if (geoSearch) safe(api.nextGeoSearchPage(geoSearch.id, token, revision, conversation.id), () => searchSync.current?.refresh()); };
+  const searchCancel = () => { if (geoSearch) safe(api.cancelGeoSearch(geoSearch.id, conversation.id), () => searchSync.current?.refresh()); };
   const searchRetry = () => { if (turn?.pending_input) respond(turn.pending_input.request_id, turn.pending_input.revision, "请重试刚才的 GEO 搜索。"); else setError("请发送新的 GEO 搜索请求。"); };
   const confirm = (candidate: string, raw: boolean) => { if (geoSource) { setUnknown(raw); safe(api.createGeoImport(geoSource.id, candidate, geoSource.revision), setGeoImport); } };
   const selectGroups = (selection: GeoSelection) => { if (geoImport) safe(api.submitGeoSelection(geoImport.id, selection), setGeoImport); };
@@ -114,7 +126,7 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const datasets = [...new Map([...historyDatasets, ...draft.datasets].map((item) => [item.id, item])).values()];
   const selectedBases = conversation.selected_knowledge_base_ids ?? [];
   const knowledge = <details className="composer-knowledge"><summary>知识库{selectedBases.length ? ` (${selectedBases.length})` : " · 未选择"}</summary><fieldset aria-label="对话知识库"><legend>对话知识库</legend>{knowledgeBases.map((base) => <label key={base.id}><input type="checkbox" aria-label={`知识库 ${base.name}`} checked={selectedBases.includes(base.id)} disabled={saving || operationBusy} onChange={(event) => void changeConversation({ selected_knowledge_base_ids: event.target.checked ? [...selectedBases, base.id] : selectedBases.filter((id) => id !== base.id) })} />{base.name}</label>)}{selectedBases.some((id) => !knowledgeBases.some((base) => base.id === id)) && <p>已选库已删除，请清除选择。</p>}<button disabled={saving || operationBusy || !selectedBases.length} onClick={() => void changeConversation({ selected_knowledge_base_ids: [] })}>清除知识库选择</button><label>知识检索模式<select aria-label="知识检索模式" value={conversation.knowledge_mode ?? "rag"} disabled={saving || operationBusy} onChange={(event) => void changeConversation({ knowledge_mode: event.target.value as "rag" | "hybrid" })}><option value="rag">原文 RAG（默认）</option><option value="hybrid">原文 + Wiki 混合</option></select></label><small>仅文献问题使用所选库；普通对话和 GEO 入口照常可用。</small></fieldset></details>;
-  return <FilePreviewProvider api={api} files={analysis.files}><section className="chat-workspace"><header className="chat-heading"><h1>{conversation.title}</h1><div>{operationBusy && !turn?.run_id && <button onClick={stop}>停止</button>}<FilesToggle /></div></header>{(error || analysis.error) && <p role="alert" className="error">{error || analysis.error}</p>}{ownerReady && <EvidenceSelection key={conversation.id} api={api} conversationId={conversation.id}/>}<div className="chat-content"><ChatTimeline api={api} conversationId={conversation.id} messages={messages} geo={{ search: geoSearch, source: geoSource, imported: geoImport, confirmedUnknown: unknown, onSearchSelect: searchSelect, onSearchNext: searchNext, onSearchCancel: searchCancel, onSearchRetry: searchRetry, onConfirm: confirm, onSelection: selectGroups, onCancel: cancelImport, onBack: cancelImport }} toolApproval={toolApproval} onToolDecision={decideTool}>
+  return <FilePreviewProvider api={api} files={analysis.files}><section className="chat-workspace"><header className="chat-heading"><h1>{conversation.title}</h1><div>{operationBusy && !turn?.run_id && <button onClick={stop}>停止</button>}<FilesToggle /></div></header>{(error || geoError || analysis.error) && <p role="alert" className="error">{error || geoError || analysis.error}</p>}{ownerReady && <EvidenceSelection key={conversation.id} api={api} conversationId={conversation.id}/>}<div className="chat-content"><ChatTimeline api={api} conversationId={conversation.id} messages={messages} geo={{ search: geoSearch, source: geoSource, imported: geoImport, confirmedUnknown: unknown, onSearchSelect: searchSelect, onSearchNext: searchNext, onSearchCancel: searchCancel, onSearchRetry: searchRetry, onConfirm: confirm, onSelection: selectGroups, onCancel: cancelImport, onBack: cancelImport }} toolApproval={toolApproval} onToolDecision={decideTool}>
     {operationBusy && <p className="turn-status" role="status">{turn?.status === "QUEUED" ? "已排队，等待处理…" : "正在处理请求并检查工具…"}</p>}
     {ownerReady && showMatrix && <MatrixImport onQuestion={(text) => patchDraft({ text })} api={api} chat={conversation.id} profile={conversation.selected_profile_id ?? ""} onConfirmed={(value) => { if (value.dataset_id) patchDraft({ datasets: [...draftRef.current.datasets.filter((d) => d.id !== value.dataset_id), { id: value.dataset_id, label: "已确认单矩阵" }], selectedDatasetIds: [value.dataset_id] }); if (value.turn_id) void fetchTurn(value.turn_id); }} />}
     {validation && <details className="card"><summary>本次数据集校验结果</summary><pre>{JSON.stringify(validation, null, 2)}</pre></details>}

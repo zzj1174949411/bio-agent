@@ -2,6 +2,14 @@
 
 **最后更新：** 2026-11-17
 
+## Task34.1 补修：历史 GEO 搜索恢复（验证并提交，待静态发布）
+
+用户2026-11-17要求现在修复反复出现的“无法核验当前对话资源”。起点e70e63d。只读备份确认重试后的持久pointer正确，根因旧前端回放历史搜索id直接GET，当前双向API正确拒绝后泛化误报。新增前端同步器复用聊天列表读取当前关联，事件只刷新、generation丢弃迟到成功/失败、合并/卸载保护、404重查仅在pointer已替换时恢复；当前真实404仍报错。input.required补事件先于绑定窗口，焦点恢复只清GEO错误，不抹模型/运行错误。无API/client/backend变更。
+
+先红后绿：历史A/currentB实际误请求A，迟到/真实404/卸载/建联时序回归。最终前端44文件149 passed/10.08s，typecheck/独立build通过；浏览器57 passed/5原环境skip/36.8s，新增1280/390连续两次搜索→两次刷新恢复且旧GET计数0，截图已目视。初手机fixture未展开导航失败已修正并保留记录。Ruff/mypy138通过；不重跑真实模型/R/GEO，不动现场DB/服务/WAITING_USER/shared dist。原renv哈希未变，保留96c1e05/47.2。
+
+9文件精确提交、门禁与局限见[补修review](../reviews/2026-11-17-task34-1-geo-restore.md)及[34.1计划](../superpowers/plans/2026-11-17-task34-1-geo-repair.md)。静态产物ignored data/geo-restore-20261117/dist及deployment-manifest.json；只需统筹备份/静态更新并在原chat亲验，不需后端重启。未发布前不向用户称现场已修好。下一编号仍保持原计划，本轮不扩展功能。
+
 ## Task62 中台真实RAG/Agent评测（已发布并完成无收费现场验收）
 
 统筹2026-11-17已将96c1e05（含47.2与34.1）统一发布，本机uvicorn53764/launcher28836。独立Mock测试8 passed/7.92s；14产物逐项hash核验，四页面与4个相关API共8项200。Chrome确认首页重复卡片删除、3共享模型及关闭思考模式选项，Agent单题/1调用额度预检通过，未点击真实启动、jobs仍0。项目内建聊和回收站永久删除入口可见，未动现场对象。原WAITING_USER先阻止发布；用户明确允许后通过现有cancel API结束该轮次，保留历史并重新备份无活跃的9库46表再切换。首次启动/预检后原表全部指纹一致；之后用户继续使用产生新turn及usage（3→4），不再宣称全库最终不变；备份中44消息/3833事件/23轮次全部逐行保留。截图与备份在ignored data/task62/live，完整事实见62 review。GEO历史回放旧search的404泛化误报已另交34.1补修，不混称GEO全链路验收。

@@ -10,6 +10,7 @@ function apiFixture() {
   vi.spyOn(ownerSession, "ensureOwnerSession").mockResolvedValue(undefined);
   const api = new ApiClient();
   vi.spyOn(api, "messages").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "conversations").mockResolvedValue({ items: [chat("a"), chat("b")] });
   vi.spyOn(api, "matrixLatest").mockResolvedValue(null);
   vi.spyOn(api, "events").mockImplementation(async function* () {});
   vi.spyOn(api, "submitTurn").mockResolvedValue({ id: "t", status: "WAITING_USER", run_id: "r", input_revision: 0, pending_input: null });
@@ -22,8 +23,61 @@ function apiFixture() {
 }
 const profiles = [{ id: "model", label: "Mock", provider: "ollama", model: "mock", base_url: "http://localhost", credential_configured: false }];
 
+test("old GEO events restore the current search without requesting superseded IDs", async () => {
+  const api = apiFixture();
+  vi.mocked(api.conversations).mockResolvedValue({ items: [{ ...chat("a"), geo_search_id: "B" }] });
+  const current = { id: "B", status: "FAILED", error_code: "GEO_SEARCH_NO_RESULTS", query: { text: "current search" }, items: [] };
+  vi.spyOn(api, "geoSearch").mockImplementation(async id => {
+    if (id !== "B") throw new ApiError("GEO_SEARCH_NOT_FOUND", 404);
+    return current as never;
+  });
+  vi.mocked(api.events).mockImplementation(async function* () {
+    yield { seq: 1, kind: "geo.search.updated", payload: { id: "A", status: "FAILED" } };
+    yield { seq: 2, kind: "geo.search.updated", payload: { id: "B", status: "FAILED" } };
+  });
+  render(<Harness api={api} />);
+  await screen.findByText("current search");
+  expect(api.geoSearch).not.toHaveBeenCalledWith("A", "a");
+  expect(screen.queryByText("无法核验当前对话资源，请检查连接。")).not.toBeInTheDocument();
+});
+
+test("a search notification before linking is refreshed again after input.required", async () => {
+  const api = apiFixture(); let release!: () => void;
+  const linked = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(api, "geoSearch").mockResolvedValue({ id: "B", status: "FAILED", error_code: "GEO_SEARCH_NO_RESULTS", query: { text: "newly linked" }, items: [] } as never);
+  vi.spyOn(api, "turn").mockResolvedValue({ id: "t", status: "WAITING_USER", run_id: null, input_revision: 0, pending_input: null });
+  vi.mocked(api.events).mockImplementation(async function* () {
+    yield { seq: 1, kind: "geo.search.updated", payload: { id: "B", status: "QUEUED" } };
+    await linked;
+    yield { seq: 2, kind: "input.required", payload: { turn_id: "t" } };
+  });
+  render(<Harness api={api} />);
+  await waitFor(() => expect(api.conversations).toHaveBeenCalled());
+  expect(api.geoSearch).not.toHaveBeenCalled();
+  vi.mocked(api.conversations).mockResolvedValue({ items: [{ ...chat("a"), geo_search_id: "B" }] });
+  await act(async () => { release(); });
+  await screen.findByText("newly linked");
+  expect(screen.queryByText("无法读取当前 GEO 搜索，请检查连接后重试。")).not.toBeInTheDocument();
+});
+
+test("current GEO read failure remains visible and clears after a successful focus refresh", async () => {
+  const api = apiFixture();
+  vi.mocked(api.conversations).mockResolvedValue({ items: [{ ...chat("a"), geo_search_id: "B" }] });
+  vi.spyOn(api, "geoSearch").mockRejectedValue(new ApiError("GEO_SEARCH_NOT_FOUND", 404));
+  vi.mocked(api.events).mockImplementation(async function* () {
+    yield { seq: 1, kind: "geo.search.updated", payload: { id: "B" } };
+  });
+  render(<Harness api={api} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("无法读取当前 GEO 搜索");
+  vi.mocked(api.geoSearch).mockResolvedValue({ id: "B", status: "FAILED", error_code: "GEO_SEARCH_NO_RESULTS", query: { text: "recovered" }, items: [] } as never);
+  fireEvent(window, new Event("focus"));
+  await screen.findByText("recovered");
+  expect(screen.queryByText("无法读取当前 GEO 搜索，请检查连接后重试。")).not.toBeInTheDocument();
+});
+
 test("failed GEO search does not ask users to select nonexistent results", async () => {
   const api = apiFixture();
+  vi.mocked(api.conversations).mockResolvedValue({ items: [{ ...chat("a"), geo_search_id: "s" }] });
   vi.spyOn(api, "geoSearch").mockResolvedValue({ id: "s", status: "FAILED", error_code: "GEO_SEARCH_HOST_REJECTED", query: { text: "lung cancer" }, items: [] } as never);
   vi.mocked(api.submitTurn).mockResolvedValue({ id: "t", status: "WAITING_USER", run_id: null, input_revision: 1, pending_input: { request_id: "q", revision: 1, question: "请从 GEO 搜索结果中选择一个数据集继续。" } });
   render(<ChatWorkspace api={api} conversation={{ ...chat("a"), geo_search_id: "s" }} profiles={profiles} knowledgeBases={[]} draft={{ ...emptyDraft(), text: "搜索 lung cancer" }} onDraftChange={vi.fn()} onConversationChange={vi.fn()} onOpenSettings={vi.fn()} onOpenKnowledge={vi.fn()} />);

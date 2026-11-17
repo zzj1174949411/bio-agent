@@ -56,7 +56,7 @@ async function mockSearchWorkflow(page: Page) {
     if (path.endsWith("/workbench/bootstrap")) return route.fulfill({ json: { csrf_token: "geo-search-csrf" } });
     if (path.endsWith("/workbench/projects") && request.method() === "GET") return route.fulfill({ json: { items: [{ id: "p1", title: "GEO 搜索演示", archived: false }] } });
     if (path.endsWith("/model-profiles") && request.method() === "GET") return route.fulfill({ json: { items: [{ id: "profile-1", label: "Fixture model", provider: "ollama", model: "fixture", base_url: "http://127.0.0.1:11434", credential_configured: false, revision: 1 }] } });
-    if (path.endsWith("/workbench/conversations") && request.method() === "GET") return route.fulfill({ json: { items: [{ id: "c1", project_id: "p1", title: "关键词 GEO 分析", archived: false, selected_profile_id: "profile-1", geo_search_id: null, geo_source_id: null }] } });
+    if (path.endsWith("/workbench/conversations") && request.method() === "GET") return route.fulfill({ json: { items: [{ id: "c1", project_id: "p1", title: "关键词 GEO 分析", archived: false, selected_profile_id: "profile-1", geo_search_id: searchRequested ? "search-1" : null, geo_source_id: selected ? "source-1" : null }] } });
     if (path.endsWith("/messages")) return route.fulfill({ json: { items: [] } });
     if (path.endsWith("/events")) {
       eventPoll += 1;
