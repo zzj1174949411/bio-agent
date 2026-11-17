@@ -67,9 +67,11 @@ class UsageCallback(BaseCallbackHandler):
         self.store.start(
             str(run_id),
             self.snapshot,
-            source=context.get("source", self.default_source),
+            source="evaluation"
+            if context.get("evaluation_id")
+            else context.get("source", self.default_source),
             project_id=context.get("project_id"),
-            task_id=context.get("task_id"),
+            task_id=context.get("evaluation_id") or context.get("task_id"),
             sdk_max_retries=self.sdk_max_retries,
         )
 

@@ -10,6 +10,8 @@ for(const width of [1280,390])test(`evaluation center honest scoring and preflig
  await page.route('**/api/v1/**',async route=>{
   const req=route.request(),url=new URL(req.url()),p=url.pathname;
   if(p.endsWith('/bootstrap'))return route.fulfill({json:{csrf_token:'fixture'}});
+  if(p.endsWith('/model-profiles')||p.endsWith('/knowledge/bases'))return route.fulfill({json:{items:[]}});
+  if(p.endsWith('/evaluations/live/jobs'))return route.fulfill({json:{items:[],total:0}});
   if(p.endsWith('/evaluations/example'))return route.fulfill({json:{fixture:true}});
   if(p.endsWith('/evaluations/rag-preflight')){writes++;items=[rag,agent];return route.fulfill({status:201,json:rag});}
   if(p.includes('/scores/')){writes++;expect(req.postDataJSON()).toEqual({scores:{correct:1},expected_revision:1});agent.revision=2;agent.scored=1;agent.mean_all=1;agent.mean_scored=1;agent.rows[0].scores={correct:1};return route.fulfill({json:agent});}

@@ -120,6 +120,11 @@ def test_agent_import_validates_full_protocol_and_discards_private_extras(tmp_pa
         result = store.import_agent(dataset, report)
         assert result["total"] == 1 and "private-key" not in str(result)
         assert result["mean_all"] is None
+        legacy = copy.deepcopy(dataset)
+        legacy["questions"][0].pop("expected_action")
+        legacy["questions"][0].pop("dataset_ids")
+        old_report = {**report, "protocol_sha256": _hash(legacy)}
+        assert store.import_agent(legacy, old_report)["total"] == 1
         report["results"].append(report["results"][0])
         with pytest.raises(EvaluationError):
             store.import_agent(dataset, report)

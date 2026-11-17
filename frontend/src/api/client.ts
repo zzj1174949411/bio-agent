@@ -13,6 +13,12 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
+  liveEvaluationJobs(offset=0,signal?:AbortSignal):Promise<{items:import('./liveEvaluations').LiveJob[];total:number}> {return this.request(`/control-center/evaluations/live/jobs?limit=25&offset=${offset}`,{signal});}
+  liveEvaluationJob(id:string,signal?:AbortSignal):Promise<import('./liveEvaluations').LiveJob> {return this.request(`/control-center/evaluations/live/jobs/${id}`,{signal});}
+  liveAgentTemplate():Promise<object> {return this.request('/control-center/evaluations/live/agent-template');}
+  preflightLiveEvaluation(payload:import('./liveEvaluations').LiveRequest):Promise<import('./liveEvaluations').LivePreflight> {return this.request('/control-center/evaluations/live/preflight',{method:'POST',body:JSON.stringify(payload)});}
+  startLiveEvaluation(payload:object):Promise<import('./liveEvaluations').LiveJob> {return this.request('/control-center/evaluations/live/jobs',{method:'POST',body:JSON.stringify(payload)});}
+  cancelLiveEvaluation(id:string):Promise<import('./liveEvaluations').LiveJob> {return this.request(`/control-center/evaluations/live/jobs/${id}/cancel`,{method:'POST',body:'{}'});}
   evaluations(query:string,signal?:AbortSignal):Promise<{items:import('./evaluations').EvaluationSummary[];total:number}> {return this.request(`/control-center/evaluations?${query}`,{signal});}
   evaluation(id:string):Promise<import('./evaluations').EvaluationDetail> {return this.request(`/control-center/evaluations/${id}`);}
   agentEvaluation():Promise<import('./evaluations').EvaluationDetail> {return this.request('/control-center/evaluations/agent-baseline',{method:'POST'});}

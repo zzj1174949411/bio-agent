@@ -16,22 +16,37 @@ from bioagent.models.profiles import ModelSnapshot
 
 def validate_snapshot(snapshot: ModelSnapshot, controls: EvaluationControls) -> None:
     """Reject unsupported controls before model/credential construction."""
+    validate_limits(
+        snapshot,
+        max_input_bytes=controls.max_input_bytes,
+        max_input_tokens=controls.max_input_tokens,
+        max_output_tokens=controls.max_output_tokens,
+    )
+
+
+def validate_limits(
+    snapshot: ModelSnapshot,
+    *,
+    max_input_bytes: int | None,
+    max_input_tokens: int | None,
+    max_output_tokens: int,
+) -> None:
     endpoint = snapshot.base_url.rstrip("/")
     if snapshot.provider == "deepseek":
         supported = (
             endpoint in {"https://api.deepseek.com", "https://api.deepseek.com/v1"}
             and snapshot.model in {"deepseek-v4-flash", "deepseek-flash", "deepseek-v4-pro"}
             and snapshot.thinking == "disabled"
-            and controls.max_input_bytes is not None
-            and controls.max_input_tokens is None
-            and controls.max_output_tokens <= 2000
+            and max_input_bytes is not None
+            and max_input_tokens is None
+            and max_output_tokens <= 2000
         )
     else:
         supported = (
             snapshot.provider == "openai_compatible"
             and endpoint == "https://api.openai.com/v1"
             and snapshot.model in {"gpt-4o-2024-08-06", "gpt-4.1-2025-04-14"}
-            and controls.max_input_tokens is not None
+            and max_input_tokens is not None
         )
     if not supported:
         raise KnowledgeError("EVALUATION_LIMITS_UNSUPPORTED")

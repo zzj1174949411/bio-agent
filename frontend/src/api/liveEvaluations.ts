@@ -1,0 +1,4 @@
+import type {UsagePage} from './usage';
+export type LiveRequest={target:'rag'|'agent';model_profile_id:string;expected_revision:number;dataset:object;split:'development'|'heldout'|'all';mode:'rag'|'wiki'|'hybrid';max_calls:number;input_max_bytes:number;output_max_tokens:number};
+export type LivePreflight={sha256:string;question_count:number;reserved_calls:number;protocol_sha256:string;model_snapshot:{provider:string;model:string;revision:number};input_max_bytes:number;output_max_tokens:number};
+export type LiveJob={id:string;target:string;status:'QUEUED'|'RUNNING'|'COMPLETED'|'FAILED'|'CANCELLED'|'INTERRUPTED';calls:number;total:number;completed:number;result_id:string|null;model_snapshot:LivePreflight['model_snapshot'];dataset_id:string;updated_at:string;error_code?:string|null;usage?:UsagePage['summary']};

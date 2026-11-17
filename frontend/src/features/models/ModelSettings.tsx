@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ModelProfile } from "../../api/types";
 
-export type ModelPayload = { label: string; provider: string; model: string; baseUrl: string; apiKey: string };
+export type ModelPayload = { label: string; provider: string; model: string; baseUrl: string; apiKey: string; thinking?: string };
 type Action = void | Promise<void>;
 type Props = {
   onSave: (payload: ModelPayload) => Action;
@@ -20,6 +20,7 @@ export function ModelSettings({ onSave, profiles = [], selectedProfileId = "", o
   const [model, setModel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [thinking, setThinking] = useState('default');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const selected = profiles.find((profile) => profile.id === selectedProfileId);
@@ -27,6 +28,7 @@ export function ModelSettings({ onSave, profiles = [], selectedProfileId = "", o
   useEffect(() => {
     setLabel(selected?.label ?? "本地模型"); setProvider(selected?.provider ?? "deepseek");
     setModel(selected?.model ?? ""); setBaseUrl(selected?.base_url ?? ""); setApiKey(""); setError("");
+    setThinking(selected?.thinking ?? 'default');
   }, [selected]);
   const perform = async (action: () => Action) => {
     if (busy) return;
@@ -36,7 +38,7 @@ export function ModelSettings({ onSave, profiles = [], selectedProfileId = "", o
     finally { setApiKey(""); setBusy(false); }
   };
   const save = () => {
-    const payload = { label, provider, model, baseUrl, apiKey };
+    const payload = { label, provider, model, baseUrl, apiKey, ...(provider === 'deepseek' && thinking !== 'default' ? {thinking} : {}) };
     setApiKey("");
     void perform(() => selected && selected.revision ? onUpdate?.(selected.id, selected.revision, payload) : onSave(payload));
   };
@@ -52,6 +54,7 @@ export function ModelSettings({ onSave, profiles = [], selectedProfileId = "", o
     <label>模型 ID<input aria-label="模型" disabled={readOnly || busy} value={model} placeholder={provider === "deepseek" ? "deepseek-flash" : provider === "ollama" ? "qwen3:8b" : "服务商提供的模型 ID"} onChange={(event) => setModel(event.target.value)} /></label>
     <label>API Base URL<input disabled={readOnly || busy} value={baseUrl} placeholder={provider === "deepseek" ? "https://api.deepseek.com" : provider === "ollama" ? "http://localhost:11434" : "https://your-provider.example/v1"} onChange={(event) => setBaseUrl(event.target.value)} /></label>
     <label>API Key<input aria-label="API Key" disabled={readOnly || busy || provider === "ollama"} type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" /></label>
+    {provider==='deepseek'&&<label>思考模式<select disabled={readOnly||busy} value={thinking} onChange={e=>setThinking(e.target.value)}><option value="default">默认</option><option value="disabled">关闭（支持有界评测）</option></select></label>}
     <p className="hint">{provider === "ollama" ? "Ollama 不需要 API Key，请先在本机启动服务并安装模型。" : selected?.credential_configured ? "凭据已保存在系统凭据库；留空保留现有 Key。" : "请输入服务商的 API Key，密钥只发送至后端系统凭据库。"}</p>
     <div className="button-row">
       {readOnly ? <button type="button" disabled>环境配置只读</button> : <button type="button" disabled={busy} onClick={save}>{selected ? "更新模型" : "保存模型"}</button>}

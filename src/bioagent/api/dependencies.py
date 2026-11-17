@@ -19,6 +19,7 @@ from bioagent.artifacts.manager import ArtifactManager
 from bioagent.artifacts.manifest import RunManifest
 from bioagent.config import Settings
 from bioagent.control_center.evaluations import EvaluationStore
+from bioagent.control_center.live_evaluations import LiveEvaluationService
 from bioagent.control_center.usage import UsageStore
 from bioagent.datasets.repository import DatasetRepository
 from bioagent.domain.plans import AnalysisPlan
@@ -143,6 +144,7 @@ class DependencyContainer:
     wiki_service: WikiService
     usage: UsageStore
     evaluations: EvaluationStore
+    live_evaluations: LiveEvaluationService
     analysis_service: AnalysisService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
@@ -430,6 +432,14 @@ def build_dependencies(
     answer_service = AnswerService(
         retrieval_engine, model_profiles, model_adapter, wiki=wiki_service
     )
+    live_evaluations = LiveEvaluationService(
+        settings.workbench_db.parent / "evaluation-jobs.sqlite3",
+        evaluations,
+        model_profiles,
+        model_adapter,
+        answer_service,
+    )
+    stack.callback(live_evaluations.close_store)
     container = DependencyContainer(
         settings=settings,
         dataset_repository=dataset_repository,
@@ -469,6 +479,7 @@ def build_dependencies(
         wiki_service=wiki_service,
         usage=usage,
         evaluations=evaluations,
+        live_evaluations=live_evaluations,
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service

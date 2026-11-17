@@ -2,6 +2,14 @@
 
 **最后更新：** 2026-11-17
 
+## Task62 中台真实RAG/Agent评测（实现与隔离验证完成，待统一发布）
+
+按用户要求删除首页“后续接入”重复卡片，实现中台真实在线评测：共享模型、RAG知识库/模式、问题/协议、Agent题集、限额/冻结预检、显式启动、进度/取消、Token与费用/报告跳转。新增独立evaluation-jobs库与有界执行器，复用RAG真实Ask及Agent真实聊天/动作解析，Agent只记录提案，不执行工具/分析。evaluation_id进入原60台账，终态进入59人工评审库；失败、取消、NOT_RUN和未知用量不当成功/0，取消所属Ask、迟到保护、重启不续付费、结果幂等。模型设置支持明确关闭DeepSeek思考模式，旧Agent导入hash兼容。
+
+TDD及Mock实际HTTP验证预算/幂等/队列/取消/重启/冻结变化/参考不入生成/输出限制/用量归属。中台集合111通过；工作台+分析/Ask/Wiki+knowledge253通过；前端43文件140通过，最终定向11通过；typecheck/隔离build通过，完整浏览器55通过5原环境跳过，Ruff/mypy138通过。最终取消传播补测与pre-commit/cached证据见[62 review](../reviews/2026-11-17-task62-live-evaluations.md)。所有本任务模型调用为Mock，未跑真实收费评测。
+
+当前组合HEAD7a58aa0保留47.2 88ade5d及34.1 GEO补修；62精确独立提交。App只改模型payload thinking，client新增6个在线评测方法，ModelCenter/ModelSettings全部在62范围；不混入已独立提交修复。隔离产物data/task62/dist，现场8000/shared dist/用户SQLite与原renv均未动。交统筹备份、无活跃确认、统一发布及现场验收后补记结果；不自动继续下一任务。使用说明见[评测中心](../evaluation-center.md)。
+
 ## Task34.1 GEO 现场故障补修（实现与真实数据验证，待统一发布）
 
 2026-11-17用户截图报GEO_SEARCH_INVALID，本机实测NCBI DNS为198.18.0.38/Fake-IP，被公网校验拒绝后错误归因输入。仅NCBI allowlist且解析全为198.18/15时用固定Cloudflare HTTPS DNS取得真实公网IP，保留TLS/公网/IP绑定；禁止重定向、10秒/16KiB限制，普通私网仍拒绝。修正错误提示、整句精确匹配、>100条直接失败，分页最多100候选/末页限额、失败时重复选择澄清卡片。真实lung cancer已返回10个GSE和下一页。

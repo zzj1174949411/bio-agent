@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 from threading import RLock
 from typing import Any, Literal, Self
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -41,6 +41,11 @@ class AgentQuestion(BaseModel):
     category: str = Field(min_length=1, max_length=64)
     rubric: str = Field(min_length=1, max_length=4096)
     reference_claims: tuple[str, ...] = Field(default=(), max_length=20)
+    expected_action: (
+        Literal["answer", "clarify", "plan_analysis", "dataset_search", "geo_lookup", "geo_import"]
+        | None
+    ) = None
+    dataset_ids: tuple[UUID, ...] = Field(default=(), max_length=16)
 
 
 class AgentDataset(BaseModel):
@@ -88,8 +93,17 @@ class EvaluationStore:
         with self._lock:
             self._db.close()
 
-    def _save(self, record: dict[str, Any]) -> dict[str, Any]:
-        record.update(id=str(uuid4()), created_at=now(), revision=1)
+    def save_live(self, record: dict[str, Any], job_id: str) -> dict[str, Any]:
+        """A crash between result/job commits must not create a second report."""
+        identity = str(uuid5(UUID(job_id), "evaluation-result"))
+        with self._lock:
+            try:
+                return self.get(identity)
+            except EvaluationError:
+                return self._save(record, identity=identity)
+
+    def _save(self, record: dict[str, Any], *, identity: str | None = None) -> dict[str, Any]:
+        record.update(id=identity or str(uuid4()), created_at=now(), revision=1)
         self._summarize(record)
         with self._lock, self._db:
             self._db.execute(
@@ -211,12 +225,21 @@ class EvaluationStore:
             protocol = AgentDataset.model_validate(dataset)
             questions = {q.id: q for q in protocol.questions}
             rows = [ResultRow.model_validate(r) for r in report["results"]]
+            normalized = protocol.model_dump(mode="json")
+            hashes = {_hash(normalized)}
+            # Task59 protocols did not have these optional online-only fields.
+            # Never omit them when they carry an actual expectation or dataset context.
+            if all(q.expected_action is None and not q.dataset_ids for q in protocol.questions):
+                for question in normalized["questions"]:
+                    question.pop("expected_action")
+                    question.pop("dataset_ids")
+                hashes.add(_hash(normalized))
             if (
                 len(questions) != len(protocol.questions)
                 or len(rows) != len(questions)
                 or {r.question_id for r in rows} != set(questions)
                 or report["schema_version"] != "agent-results.v1"
-                or report["protocol_sha256"] != _hash(protocol.model_dump(mode="json"))
+                or report["protocol_sha256"] not in hashes
                 or report["execution"] not in {"live", "mock", "dry-run"}
                 or report["split"] not in {"development", "heldout", "all"}
                 or any(r.citations for r in rows)

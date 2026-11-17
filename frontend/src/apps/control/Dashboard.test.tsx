@@ -13,6 +13,7 @@ test('independent wall exposes both portals and only reads monitoring APIs',asyn
   await waitFor(()=>expect(screen.getByTestId('document-total').textContent).toBe('12'));
   expect(bootstrap).not.toHaveBeenCalled();expect(projects).not.toHaveBeenCalled();
   expect(document.querySelector('.sidebar')).toBeNull();
+  expect(screen.queryByText('后续接入')).toBeNull();
 });
 test('unavailable data is unknown while another source remains visible',async()=>{
   const api={controlSnapshot:vi.fn().mockRejectedValue(new Error('private-key')),controlKnowledge:vi.fn().mockResolvedValue(knowledge)} as unknown as ApiClient;

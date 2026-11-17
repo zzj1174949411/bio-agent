@@ -6,7 +6,7 @@ import { EvaluationCenter } from './EvaluationCenter';
 
 const run={id:'r',target:'agent' as const,dataset_id:'fixture',dataset_kind:'synthetic_example',protocol_sha256:'f'.repeat(64),split:'development',mode:'planner_policy',execution:'mock',verification:'LOCAL_RUN',revision:1,total:1,scored:0,mean_all:null,mean_scored:null,counts:{COMPLETED:1},checks_passed:1,checks_total:1,created_at:'2026-11-13T00:00:00Z'};
 const detail={...run,rows:[{question_id:'q',question:'比较组方向',category:'planner_policy',status:'COMPLETED',answer:'fixture answer',reason:null,reference_claims:['reference'],rubric:'核对方向',scores:{},automatic_passed:true,citations:[]}]};
-function setup(){const api=new ApiClient();vi.spyOn(api,'bootstrap').mockResolvedValue();vi.spyOn(api,'evaluations').mockResolvedValue({items:[run],total:1});vi.spyOn(api,'evaluation').mockResolvedValue(detail);return api;}
+function setup(){const api=new ApiClient();vi.spyOn(api,'profiles').mockResolvedValue({items:[]});vi.spyOn(api,'knowledgeBases').mockResolvedValue({items:[]});vi.spyOn(api,'liveEvaluationJobs').mockResolvedValue({items:[],total:0});vi.spyOn(api,'bootstrap').mockResolvedValue();vi.spyOn(api,'evaluations').mockResolvedValue({items:[run],total:1});vi.spyOn(api,'evaluation').mockResolvedValue(detail);return api;}
 test('labels Mock separately from human quality and unscored stays unknown',async()=>{
  const api=setup();render(<EvaluationCenter api={api}/>);fireEvent.click(await screen.findByRole('button',{name:'查看 fixture'}));await screen.findByText('fixture answer');expect(screen.getAllByText(/离线 Mock/).length).toBeGreaterThan(0);expect(screen.getByLabelText('正确性')).toHaveValue('');expect(screen.getByText('人工评分 0 / 1')).toBeVisible();
 });

@@ -12,7 +12,7 @@ export function ModelCenter({ api }: { api: ApiClient }) {
   const [editing, setEditing] = useState<ModelProfile>(), [notice, setNotice] = useState('');
   useEffect(() => { let alive = true; setReady(false); setAuthError(false); void api.bootstrap().then(() => { if (alive) setReady(true); }).catch(() => { if (alive) setAuthError(true); }); return () => { alive = false; }; }, [api]);
   const persist = async (payload: ModelPayload, id?: string, revision?: number) => {
-    const config = { label: payload.label, provider: payload.provider, model: payload.model, base_url: payload.baseUrl, structured_method: 'function_calling', thinking: 'default' };
+    const config = { label: payload.label, provider: payload.provider, model: payload.model, base_url: payload.baseUrl, structured_method: 'function_calling', thinking: payload.thinking ?? 'default' };
     let saved: ModelProfile;
     try { saved = id && revision ? await api.updateProfile(id, revision, config) : await api.saveProfile(config); }
     catch { throw new Error('模型保存失败，配置可能已被其他页面修改。请刷新目录后重新选择。'); }

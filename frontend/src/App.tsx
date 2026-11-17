@@ -90,8 +90,8 @@ export function App({ api: suppliedApi }: { api?: ApiClient }) {
   const openSettings = () => { setShowExtensions(true); setMobileSidebarOpen(false); };
   const refreshExtensions = () => void (async () => { try { const [root, records, servers, directory] = await Promise.all([api.skillRoot(), api.skills(), api.mcpServers(), api.tools()]); const details = await Promise.all(records.items.map((record) => api.skill(record.id).catch(() => ({ record })))); setSkillRoot(root.root); setSkills(details.map((detail) => ({ ...detail.record, preview: "snapshot" in detail ? detail.snapshot?.content : undefined, references: "snapshot" in detail ? detail.snapshot?.references : undefined }))); setMcpServers(servers.items); setTools(directory.items); } catch { setError("无法读取扩展设置。"); } })();
   useEffect(() => { refreshExtensions(); }, [api]);
-  const persistModel = async (payload: { label: string; provider: string; model: string; baseUrl: string; apiKey: string }, id?: string, revision?: number) => {
-    const configuration = { label: payload.label, provider: payload.provider, model: payload.model, base_url: payload.baseUrl, structured_method: "function_calling", thinking: "default" };
+  const persistModel = async (payload: { label: string; provider: string; model: string; baseUrl: string; apiKey: string; thinking?: string }, id?: string, revision?: number) => {
+    const configuration = { label: payload.label, provider: payload.provider, model: payload.model, base_url: payload.baseUrl, structured_method: "function_calling", thinking: payload.thinking ?? "default" };
     let createdId = id;
     try {
       const profile = id && revision ? await api.updateProfile(id, revision, configuration) : await api.saveProfile(configuration);

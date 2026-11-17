@@ -150,6 +150,7 @@ def create_app(
                 yield
             finally:
                 try:
+                    await app.state.dependencies.live_evaluations.close()
                     await app.state.dependencies.wiki_service.close()
                     await app.state.dependencies.answer_service.close()
                     await app.state.dependencies.turn_service.close()
@@ -163,6 +164,18 @@ def create_app(
     async def evaluation_error(request: Request, error: EvaluationError) -> JSONResponse:
         code = str(error)
         codes = {
+            "EVALUATION_JOB_NOT_FOUND": 404,
+            "EVALUATION_MODEL_CHANGED": 409,
+            "EVALUATION_PREFLIGHT_CHANGED": 409,
+            "EVALUATION_REQUEST_CONFLICT": 409,
+            "EVALUATION_QUEUE_FULL": 429,
+            "EVALUATION_SERVICE_CLOSED": 503,
+            "EVALUATION_QUESTION_SET_INVALID": 422,
+            "EVALUATION_LIMITS_UNSUPPORTED": 422,
+            "EVALUATION_WIKI_SNAPSHOT_REQUIRED": 409,
+            "EVALUATION_SNAPSHOT_MISMATCH": 409,
+            "EVALUATION_NO_READY_DOCUMENTS": 409,
+            "EVIDENCE_STALE": 409,
             "EVALUATION_NOT_FOUND": 404,
             "EVALUATION_QUESTION_NOT_FOUND": 404,
             "EVALUATION_REVISION_CONFLICT": 409,

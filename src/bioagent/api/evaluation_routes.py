@@ -10,9 +10,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
+from bioagent.api.live_evaluation_routes import router as live_router
 from bioagent.control_center.evaluations import EvaluationError
 
 router = APIRouter(prefix="/evaluations")
+router.include_router(live_router)
 Deps = Annotated[DependencyContainer, Depends(get_dependencies)]
 
 
