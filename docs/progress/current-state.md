@@ -2,7 +2,11 @@
 
 **最后更新：** 2026-11-17
 
-## Task63 服务连接与多型号目录（实现验证完成，待统一发布）
+## Task63 服务连接与多型号目录（已发布并完成现场验收）
+
+用户在本聊天明确选择结束当前等待并上线，统筹通过现有API取消fe3...等待轮次（无分析run，历史保留），重新确认无活跃任务后备份10库48表和旧dist，发布02fe98b组合，uvicorn65252监听8000。schema1→2新增三表，原1条持久profile旧字段及Key引用保持，其他46张原表保全；验证见ignored data/task63/live/migration-verification.json。13个生产产物逐项hash匹配，四页面及连接/型号/用量/评测接口共8项200。
+
+用户Chrome已关闭、GUI浏览器连接不可用，改用全新Chrome headless对实际生产#models完成1280/390只读验收并目视截图：3连接、原deepseek-v4-flash及凭据已配状态、获取/手工型号/启用目录入口正常，无横向溢出；拦截非GET/HEAD、外部网络及非白名单API，写请求0，未调用bootstrap/discover/probe/生成。证据headless-ui-evidence.json及production-connections/production-models四截图在ignored data/task63/live。未擅自改用户连接、Key或价格，也未运行模型生成。上线验收完成，不继续下一编号任务。
 
 用户明确批准配置层拆分。基于a7d66ed保留GEO恢复/62/47.2，新增连接层及型号发现缓存，profile沿用UUID并引用connection_id，一份API/Key启用多个型号；统一ModelAdapter不按公司增加类。中台连接编辑/获取/启用/禁用/参数、手工型号兜底，Agent兼容设置复用连接，各选择框显示连接和真实model ID。凭据轮换/清除对连接型号生效，禁用单型号保留Key，空连接删除才清Key。
 
@@ -10,7 +14,7 @@ schema1→2，新增三表，旧profile原字段/revision/Key引用保留，各�
 
 最终相关后端124通过/12.67s，原工作台/分析/Ask/Wiki/knowledge253通过/140.10s；全前端44文件152通过/6.49s，typecheck/隔离build成功，浏览器57通过5原环境skip/25.3s，mypy141通过。Ruff/门禁与原始红绿见[63 review](../reviews/2026-11-17-task63-model-connections.md)。真实库只读备份副本迁移演练：1条旧profile原字段全保留、15其他表不变、Keyring0读写，schema2及重启幂等。
 
-产物ignored data/task63/dist（13文件）含a7d66ed当前GEO恢复。原renv hash保持。用户现场新WAITING_USER未取消，未重启53764/28836、未覆盖shared dist/迁移现场库。独立63提交后交统筹备份和取得该等待明确处理决定后统一上线，完成后不自动开始下一编号。指南见[模型目录](../model-directory.md)。
+产物ignored data/task63/dist（13文件）含a7d66ed当前GEO恢复；原renv hash保持。实现独立提交02fe98b，发布及等待处理按上段最新授权完成，旧未发布状态已由现场证据覆盖。指南见[模型目录](../model-directory.md)。
 
 ## Task34.1 补修：历史 GEO 搜索恢复（已静态发布并完成原聊天验收）
 

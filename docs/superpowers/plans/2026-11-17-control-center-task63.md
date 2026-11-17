@@ -35,4 +35,4 @@ assert store.request_config(b.id)[1] is not None
 
 验收命令：`uv run --offline pytest tests/unit/models tests/unit/control_center tests/integration/api/test_model_profiles.py tests/integration/api/test_model_connections.py -q -p no:cacheprovider`；`uv run --offline ruff check src tests`、`uv run --offline mypy src`；`npm --prefix frontend run test -- --run`、`npm --prefix frontend run typecheck`、`npm --prefix frontend run build -- --outDir ../data/task63/dist`；既有独立Playwright配置运行新增model-connections及完整e2e。所有退出码和实际失败/通过记录如实保留。
 
-- [ ] 统一备份/发布/schema迁移及现场验收；有新的WAITING_USER时取得该轮明确处理决定，不沿用上次取消许可。
+- [x] 用户明确选择结束fe3...当前等待并保留历史后，通过现有取消API处理，再确认无活跃任务、备份10库48表/旧dist、发布schema2及13产物；原profile字段/Key引用和其他46表保全，生产宽窄屏只读界面验收完成。见63 review及ignored data/task63/live证据。

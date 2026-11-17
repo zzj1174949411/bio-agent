@@ -30,3 +30,13 @@ Key仅系统凭据库。连接路由/Key解析事务一致，跨实例编辑不�
 只精确暂存本任务文件，不包含原renv、截图/数据、Key。pre-commit --files与cached检查收尾后独立63提交，不push/merge。现场另有新WAITING_USER fe3...，未沿用上次取消许可，不提前重启。统筹完成备份及明确等待处理决定后再上线，检查旧profile仅新增connection_id、schema升级以及聊天/价格/usage逐行保留，补记最终现场证据。
 
 收尾门禁：Ruff src/tests通过，mypy141通过，TypeScript通过；精确39文件cached check退出0，pre-commit --files适用5项通过、3项无适用跳过。提交仅单命令空hooksPath避免自动stash用户renv/并行产物，所有适用门禁已显式执行，不改仓库hooks设置。
+
+## 最终发布与实际页面验收
+
+实现已02fe98b独立提交。用户随后明确选择「结束这轮等待并上线，保留历史消息」，仅授权fe3a7374-847f-4264-a4db-2a318da2a154这一WAITING_USER且无run_id轮次；统筹使用现有cancel API处理，保留历史后重新确认无其他活跃任务，备份10库48表及旧dist，再停止旧实例并启动uvicorn65252/8000。
+
+真实迁移schema1→2、原持久profile1条的旧字段与凭据引用全部保留，新增model_connections/model_catalog/model_connection_version；其他46张原表保全。before-ending-wait/before/after/after-confirmed、ended-wait、migration-verification及备份在ignored data/task63/live，未将合法迁移误当成整库字节不变。独立复跑新连接/发现/API18 passed/7.28s，生产13文件对build-manifest逐项匹配，control HTML仍为上段4EED...3654；health、Agent、知识库、中台、connections、profiles、usage、live jobs共8项200。
+
+GUI浏览器因Chrome关闭/应用内连接不可用未完成，未反复要求用户提供权限。当前任务改用现有Playwright+全新headless Chrome读取实际生产#models，1280及390均验证3连接（持久deepseek及2环境）、原deepseek-v4-flash/凭据已配状态、获取可用型号/手动型号/已启用1型号入口，主容器无横向溢出。脚本只允许本机静态及白名单API GET/HEAD，拦截所有写请求、外部网络、bootstrap/discover/probe；最终writes=[]/unexpected=[]，没有生成或远程型号请求，没有新增/编辑/删除现场连接及Key。真实界面截图production-connections-1280/390、production-models-1280/390已目视，headless-ui-evidence.json及ui-check.mjs记录完整操作，全部位于ignored live目录。
+
+本次上线及只读验收不代表已验证所有供应商实际模型能力；已保存账号的型号列表由用户主动获取，自动化路径用Mock验证。原renv哈希保持、原未跟踪screenshots保留，最终仅提交本任务部署文档，不push/merge、不继续下一任务。
