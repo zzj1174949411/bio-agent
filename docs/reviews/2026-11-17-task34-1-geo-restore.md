@@ -1,5 +1,13 @@
 # Task34.1 补修：历史 GEO 搜索恢复
 
+## 统筹静态发布与原聊天现场验收（2026-11-17）
+
+统筹核对独立提交d5d6267及git show --check，原renv哈希未变。独立运行同步器和ChatWorkspace两个测试文件20 passed/1.83s；14构建文件逐项SHA256与deployment-manifest一致。旧frontend/dist完整备份至ignored data/geo-restore-20261117/live/dist-before，先复制依赖再复制HTML，不删旧assets；发布后14文件逐项再次核验。Agent HTML SHA256 AB4E3796BA4F2C3D809223CF18ADA4E4CF965B1D3B166373C69594E267762E1A，agent-Dop0LUr1.js。只写静态，不停止/重启服务、取消待输入、改用户DB或发送模型/统计请求，后端PID53764保持。
+
+实际Chrome新开原chat4509ba8d-75d1-4a46-8cb4-98e9581bd12e，再连续reload两次；每次均等待真实消息和搜索加载完成后观察，当前查询lung cancer normal tissue transcriptome、10/60个候选恢复，无“无法核验当前对话资源”或“无法读取当前 GEO 搜索”。只滚动到结果卡片展示证据，没有点击下一页/检查文件/取消搜索或提交消息。
+
+两次刷新对应服务日志窗口仅2次当前69ce2b9a-a283-4c73-a8cd-d54a07712bff搜索GET，均200；旧da692/585279搜索GET0，整个窗口POST/PATCH/DELETE0。真实原聊天页已保留给用户，截图original-chat-restored.jpg已目视。证据目录data/geo-restore-20261117/live包含deployed-manifest.json、browser-evidence.json、search-reads.log、log-start-line.txt及截图。此次没有重新发起GEO公网搜索或真实模型/R，验收的是现有真实搜索的历史恢复；原34.1公网/R及失败限制保持原记录。
+
 基于e70e63d/96c1e05，原34.1独立补修。全源码/Git窗口由统筹释放，本聊天仅改9个列明文件。没有修改client/backend/API、用户DB或8000/shared dist，没有调用真实模型/R/公网GEO。原renv SHA256仍A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A。
 
 ## 已证实根因

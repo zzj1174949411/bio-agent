@@ -2,13 +2,15 @@
 
 **最后更新：** 2026-11-17
 
-## Task34.1 补修：历史 GEO 搜索恢复（验证并提交，待静态发布）
+## Task34.1 补修：历史 GEO 搜索恢复（已静态发布并完成原聊天验收）
+
+统筹2026-11-17已发布d5d6267，独立复跑同步器/ChatWorkspace共20 passed/1.83s，14个构建文件逐项对照manifest并备份旧dist后仅更新静态。Agent HTML SHA256 AB4E3796BA4F2C3D809223CF18ADA4E4CF965B1D3B166373C69594E267762E1A，后端53764保持运行。Chrome原chat4509连续重载两次均恢复当前查询lung cancer normal tissue transcriptome与10/60候选，未见资源核验或GEO读取错误；日志窗口仅两次当前69ce搜索GET200，旧da/585 GET0、写请求0。未发消息/模型/分析请求、未动用户数据库或WAITING_USER。截图已目视并保留原聊天页，证据在ignored data/geo-restore-20261117/live。详情见补修review。本次结论针对历史恢复误报，非任意模型/网络/统计流程永无故障。
 
 用户2026-11-17要求现在修复反复出现的“无法核验当前对话资源”。起点e70e63d。只读备份确认重试后的持久pointer正确，根因旧前端回放历史搜索id直接GET，当前双向API正确拒绝后泛化误报。新增前端同步器复用聊天列表读取当前关联，事件只刷新、generation丢弃迟到成功/失败、合并/卸载保护、404重查仅在pointer已替换时恢复；当前真实404仍报错。input.required补事件先于绑定窗口，焦点恢复只清GEO错误，不抹模型/运行错误。无API/client/backend变更。
 
 先红后绿：历史A/currentB实际误请求A，迟到/真实404/卸载/建联时序回归。最终前端44文件149 passed/10.08s，typecheck/独立build通过；浏览器57 passed/5原环境skip/36.8s，新增1280/390连续两次搜索→两次刷新恢复且旧GET计数0，截图已目视。初手机fixture未展开导航失败已修正并保留记录。Ruff/mypy138通过；不重跑真实模型/R/GEO，不动现场DB/服务/WAITING_USER/shared dist。原renv哈希未变，保留96c1e05/47.2。
 
-9文件精确提交、门禁与局限见[补修review](../reviews/2026-11-17-task34-1-geo-restore.md)及[34.1计划](../superpowers/plans/2026-11-17-task34-1-geo-repair.md)。静态产物ignored data/geo-restore-20261117/dist及deployment-manifest.json；只需统筹备份/静态更新并在原chat亲验，不需后端重启。未发布前不向用户称现场已修好。下一编号仍保持原计划，本轮不扩展功能。
+9文件精确提交、门禁与局限见[补修review](../reviews/2026-11-17-task34-1-geo-restore.md)及[34.1计划](../superpowers/plans/2026-11-17-task34-1-geo-repair.md)。静态产物ignored data/geo-restore-20261117/dist及deployment-manifest.json已按上段发布。本补修不扩展功能；用户新授权Task63由原中台聊天独立设计/实施，不与本提交混收。
 
 ## Task62 中台真实RAG/Agent评测（已发布并完成无收费现场验收）
 
@@ -20,7 +22,7 @@ TDD及Mock实际HTTP验证预算/幂等/队列/取消/重启/冻结变化/参考
 
 62独立提交96c1e05，承接47.2 88ade5d及34.1 7a58aa0。App只改模型payload thinking，client新增6个在线评测方法，ModelCenter/ModelSettings全部在62范围。执行聊天的隔离产物data/task62/dist已由统筹按上段统一发布；原renv哈希不变。现场实际模型质量未评估，不自动开始下一编号任务。使用说明见[评测中心](../evaluation-center.md)。
 
-## Task34.1 GEO 现场故障补修（实现与真实数据验证，待统一发布）
+## Task34.1 GEO 现场故障补修（已随Task62组合发布，恢复误报补修见顶部）
 
 2026-11-17用户截图报GEO_SEARCH_INVALID，本机实测NCBI DNS为198.18.0.38/Fake-IP，被公网校验拒绝后错误归因输入。仅NCBI allowlist且解析全为198.18/15时用固定Cloudflare HTTPS DNS取得真实公网IP，保留TLS/公网/IP绑定；禁止重定向、10秒/16KiB限制，普通私网仍拒绝。修正错误提示、整句精确匹配、>100条直接失败，分页最多100候选/末页限额、失败时重复选择澄清卡片。真实lung cancer已返回10个GSE和下一页。
 

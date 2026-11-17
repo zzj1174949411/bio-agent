@@ -20,6 +20,6 @@
 - [x] 复用项目聊天分页读取当前关联；事件仅触发权威刷新，input.required与focus重验；GEO错误成功恢复独立清除，不影响其他错误。
 - [x] 全前端149通过/typecheck/build，完整浏览器57通过5原环境跳过；1280/390连续两次搜索/两次刷新只请求当前id、无误报；Ruff/mypy138通过。修正手机fixture导航步骤原失败如实保留。
 - [x] 更新本计划/current-state及补修review，精确9文件pre-commit/cached检查与独立任务34.1提交。
-- [ ] 统筹备份/仅静态发布并在原chat亲验，保持当前后端进程和用户轮次不动。
+- [x] 统筹备份/核验14文件后仅静态发布；原chat连续重载两次恢复当前10/60候选，旧search GET0、当前GET200、写请求0；保持后端53764和用户轮次不动，证据见补修review。
 
 补修文件：frontend/src/features/chat/{ChatWorkspace.tsx,ChatWorkspace.test.tsx,geoSearchSync.ts,geoSearchSync.test.ts}，frontend/e2e/{geo-search.spec.ts,geo-search-restore.spec.ts}，本计划、docs/reviews/2026-11-17-task34-1-geo-restore.md、docs/progress/current-state.md。
