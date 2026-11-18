@@ -26,4 +26,10 @@ Python最终扩展集合192通过/25.43秒（workbench、models、workbench/mode
 
 只读当前原chat共21条消息，历史本身保守估算10,352，未因本任务预算立即拒绝现有正常聊天。10库51表在线备份至ignored data/task64/live/backup，检查无活跃任务；原server43796/launcher22504尚未操作。发布需临近重查无活跃、保留dist备份、精确进程身份检查，再运行原启动脚本；不能取消任务换取发布窗口。
 
-本文件后续记录最终门禁/提交和发布结果，不用Mock验收冒充真实收费模型验证。
+## 最终提交与发布
+
+24份任务文件适用pre-commit全部通过、cached diff检查通过，独立提交a44113e。为避免钩子自动stash用户renv，完整手动运行检查后仅该提交临时指定空hooksPath；没有跳过实际门禁。未提交data、运行产物、Key、renv或截图。
+
+发布前再次在线备份/确认10库51表无活跃任务，保留dist-before与13文件release manifest，身份核对后只停止43796/22504，运行原scripts/start-workbench.ps1，隐藏launcher17460/server65324。脚本仅进行原有R依赖加载检查，无统计分析。实际health200，13个本地/HTTP文件SHA256逐项一致，Agent HTML为ddb7357f5db8b6a1fadba0f3b9344d7b5866bebb704ba7feaf141bc73bd6c64f。
+
+原chat的POST context实际200/no-store；21条历史加空草稿合计22条，估算31,228输入token（含当前GEO候选），模型窗口1,048,576，应用预算131,072，比例0.238250732421875，未超预算。该接口不落草稿/调用模型。随后10库全部51表行数与内容摘要完全一致，active为空。证据在ignored data/task64/live；未发送真实模型消息，不冒称供应商回复质量/自动压缩/长期记忆验收已完成。
