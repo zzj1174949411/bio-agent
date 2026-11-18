@@ -23,6 +23,56 @@ function apiFixture() {
 }
 const profiles = [{ id: "model", label: "Mock", provider: "ollama", model: "mock", base_url: "http://localhost", credential_configured: false }];
 
+test("queued message switches to processing when the server starts it", async () => {
+  const api = apiFixture(); let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  vi.mocked(api.submitTurn).mockResolvedValue({ id: "live", status: "QUEUED", run_id: null, input_revision: 0, pending_input: null });
+  vi.spyOn(api, "turn").mockResolvedValue({ id: "live", status: "RUNNING", run_id: null, input_revision: 0, pending_input: null });
+  vi.mocked(api.events).mockImplementation(async function* () {
+    await started;
+    yield { seq: 1, kind: "turn.started", payload: { turn_id: "live", status: "RUNNING" } };
+  });
+  render(<Harness api={api} />);
+  fireEvent.change(screen.getByLabelText("消息"), { target: { value: "你好" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  await screen.findByText("已排队，等待处理…");
+  await act(async () => { start(); });
+  await screen.findByText("正在处理请求并检查工具…");
+  expect(screen.queryByText("已排队，等待处理…")).not.toBeInTheDocument();
+});
+
+test("late queued submission cannot overwrite an already started turn", async () => {
+  const api = apiFixture(); let finish!: (value: never) => void; let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  vi.mocked(api.submitTurn).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  vi.spyOn(api, "turn").mockResolvedValue({ id: "live", status: "RUNNING", run_id: null, input_revision: 0, pending_input: null });
+  vi.mocked(api.events).mockImplementation(async function* () {
+    await started;
+    yield { seq: 1, kind: "turn.started", payload: { turn_id: "live" } };
+  });
+  render(<Harness api={api} />);
+  fireEvent.change(screen.getByLabelText("消息"), { target: { value: "你好" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  await waitFor(() => expect(finish).toBeDefined());
+  await act(async () => { start(); });
+  await waitFor(() => expect(api.turn).toHaveBeenCalledWith("live"));
+  await act(async () => { finish({ id: "live", status: "QUEUED", run_id: null, input_revision: 0, pending_input: null } as never); });
+  await screen.findByText("正在处理请求并检查工具…");
+  expect(screen.queryByText("已排队，等待处理…")).not.toBeInTheDocument();
+});
+
+test("historical start events read current completed state instead of reviving a task", async () => {
+  const api = apiFixture();
+  vi.spyOn(api, "turn").mockResolvedValue({ id: "old", status: "COMPLETED", run_id: null, input_revision: 0, pending_input: null });
+  vi.mocked(api.events).mockImplementation(async function* () {
+    yield { seq: 1, kind: "turn.started", payload: { turn_id: "old", status: "RUNNING" } };
+  });
+  render(<Harness api={api} />);
+  await waitFor(() => expect(api.turn).toHaveBeenCalledWith("old"));
+  expect(screen.getByLabelText("消息")).toBeEnabled();
+  expect(screen.queryByText("正在处理请求并检查工具…")).not.toBeInTheDocument();
+});
+
 test("old GEO events restore the current search without requesting superseded IDs", async () => {
   const api = apiFixture();
   vi.mocked(api.conversations).mockResolvedValue({ items: [{ ...chat("a"), geo_search_id: "B" }] });

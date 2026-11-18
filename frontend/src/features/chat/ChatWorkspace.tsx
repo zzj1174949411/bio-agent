@@ -76,7 +76,7 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
         setMessages((current) => { const existing = current.find((item) => item.id === id); if (existing) return current.map((item) => item.id === id ? { ...item, content: event.kind === "message.delta" ? item.content + text : text, partial: event.kind === "message.delta" } : item);
           return [...current, { id, role: payload.role === "user" ? "user" : "assistant", content: text, partial: event.kind === "message.delta", dataset_ids: Array.isArray(payload.dataset_ids) ? payload.dataset_ids.filter((item): item is string => typeof item === "string") : [], turn_id: typeof payload.turn_id === "string" ? payload.turn_id : undefined, knowledge_ask_id: typeof payload.knowledge_ask_id === "string" ? payload.knowledge_ask_id : null }]; });
       }
-      if (["input.required", "turn.completed", "turn.failed", "turn.cancelled", "run.updated"].includes(event.kind)) {
+      if (["turn.started", "input.required", "turn.completed", "turn.failed", "turn.cancelled", "run.updated"].includes(event.kind)) {
         if (geoObserved) sync.refresh();
         if (event.kind !== "turn.failed" && typeof payload.error_code === "string") setError(modelFailure(payload.error_code));
         const id = typeof payload.turn_id === "string" ? payload.turn_id : turnRef.current?.id;
