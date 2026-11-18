@@ -2,6 +2,12 @@
 
 **最后更新：** 2026-11-18
 
+## Task64 上下文与分层记忆（源码调研/设计阶段，功能尚未实现）
+
+用户要求参考DeepSeek Harness和Pi。固定核对Harness ca33fd6843b205e279c7ccb6cb73a472c78f5760与Pi 05fd3fbda0bbb9a1c7a76e4bf92ab58ed77c8d94的压缩/计量/会话源码，形成[调研记录](../research/2026-11-18-harness-context-memory.md)，修订[设计稿](../context-and-memory-proposal.md)：统一模型请求与额度快照、按token保留近期原文、输出预留/安全余量、usage锚点失效、可恢复压缩attempt和CAS、长期事实单独管理。上游默认与Bio-Agent建议明确区分，SQLite继续使用；不照搬TypeScript框架或执行权限。
+
+本阶段仅4份文档，未改服务/数据库/运行代码、未发模型/R调用；60处本地文档链接存在、引用符号/默认值核对一致，适用pre-commit检查通过。首轮沙箱pre-commit缓存只读，提权重跑通过；全树diff检查发现原renv空白，任务文档定向检查通过，原renv SHA256不变。未运行产品测试，也未把圆环、压缩或长期事实库标成已交付。下一领取Task64实现阶段，先细化ContextBuilder/计量API/圆环的失败测试与验收命令，摘要与长期事实再独立编号执行；不沿用20条截断充当压缩。[阶段计划](../superpowers/plans/2026-11-18-task64-context-memory-design.md)。
+
 ## Task47.4 聊天可见性与GEO结果上下文（已部署，记忆新功能仅设计）
 
 8ee3d43已发布：再次无活跃检查/10库51表及dist备份后启动原launcher脚本，新launcher22504/server43796，health200。14个静态文件（13当前引用+1旧asset保留）HTTP/hash一致，Agent HTML 4549ab50d1ce0be01f3841d5e22c3a6854d3528a397de085d320357af660a202。51表行数/摘要与备份完全一致，未取消/发消息/调用模型或R分析。只读当前原chat候选context为14详细条/20已加载、omitted6，Mock证明进入prompt，未冒称真实模型推荐已测。CUA此前无法可靠识别Windows URL已停止，未绕过控制实际用户窗口。截图、本地浏览器Mock、生产HTTP/hash/数据库/上下文证据见ignored data/chat-context-20261118/live及review；用户刷新加载新版。

@@ -1,6 +1,6 @@
 # 上下文额度与分层记忆方案（设计稿，尚未实现）
 
-日期2026-11-18。依据用户本聊天新增需求；不把本设计写成已交付功能。本轮编号Task47.4先交付回复可见性/当前GEO上下文闭环，本方案作为下一独立编号任务的设计输入。
+日期2026-11-18。Task47.4已交付回复可见性/当前GEO上下文闭环；本稿为Task64设计阶段，按用户要求对照DeepSeek Harness与Pi官方源码修订。圆环、自动压缩和长期记忆尚未实现；源码核对记录见[Harness调研](research/2026-11-18-harness-context-memory.md)。
 
 ## 当前真实状态
 
@@ -11,17 +11,21 @@
 
 ## 成熟路线与集成选择
 
-采用LangChain/LangGraph官方的token-aware running-summary模式：旧历史滚动摘要+近期完整轮次+显式结构化工具状态，数据库checkpointer/store分工。参考SummarizationMiddleware和RunningSummary，不采用任意N条硬截断作为最终方案。现有聊天是TurnService+ToolLoop，并非create_agent；先以独立ContextManager适配同一成熟模式，避免为套API强迁整个聊天运行器。LangGraph现有分析checkpoint保留，不误称已为聊天提供记忆。第一阶段本地SQLite足够；不要求额外外部记忆服务或向量库，文献RAG维持独立。
+以DeepSeek Harness的统一请求计量、持久事件与压缩事务为主要工程参考，结合Pi的token尾部保留、摘要边界和会话恢复方式。采用“旧历史滚动摘要+近期原文+显式工具状态”模式；LangChain/LangGraph的摘要与store/checkpointer分工作为交叉参考。现有聊天是TurnService+ToolLoop，并非create_agent；在现有Python运行器中实现独立ContextManager，不迁入整套TypeScript框架。分析checkpoint保持其原职责。第一阶段SQLite足够，不需要为此引入外部记忆服务或向量数据库。
+
+统一ContextBuilder生成不可变请求快照：模型路由/能力来源、chat与history revision、system、工具schemas、摘要、近期原文、GEO/检索引用、已确认长期事实以及待发送消息。LLM发送、预算检查、压缩选区与UI额度都读取同一快照；UI只接收计量及安全元数据。原始聊天记录、UI投影、模型投影职责明确，不能再把“已经存库/已经显示”当作“已经进入模型”。工具循环每次准备下一次模型调用都重新构建，不仅在用户发送时计量。
 
 ## 额度与压缩
 
-1. 区分model_context_window（供应商能力）和app_context_budget（本地成本/延迟预算）。建议初始应用预算128K token，且可按型号配置；有效输入预算=min(应用预算,模型窗口-输出预留-工具/计数安全余量)。不能把128K冒充模型1M。
-2. 在构造完整请求后计入system、工具schemas、聊天原文、摘要、GEO/检索上下文和待发送消息，保留输出预算。优先用该型号官方tokenizer；缺失则明确“估算”，不能用字节数直接冒充token。供应商usage是上一请求实际值，单独展示，不能冒称下一请求实测。
-3. 圆形额度条显示“本次预计上下文/有效输入预算”，点击展开模型总窗口、应用预算、输出预留、各来源token分布、实际/估算、最近压缩时间/版本。未知窗口显示未知，不画假百分比；型号切换重算。费用/账户余额不是该额度。
-4. 建议70%预警，80%自动压缩，压缩目标<=50%，避免临界线反复触发；阈值与128K为设计默认值而非已实现配置。保留最近6个完整轮次、最新用户要求、活跃tool-call/result配对，不拆散审批/工具事务。
+1. 区分模型窗口W与应用输入预算A。初始建议A=131,072 token，可按路由配置；输出预留O、计数安全余量H均由具体模型策略校验。有效输入预算E=min(A,W-O-H)，触发T=floor(min(0.8*A,0.8*W,W-O-H))；只有E>0、保留预算<T时配置才有效。system和工具schema属于输入计数，不能又当H重复扣除。128K是本地策略建议，不冒充模型1M；不照搬Harness默认65,536 headroom到小窗口模型。
+2. 计入完整请求，优先使用匹配该型号的tokenizer；不可用时标明估算并保留安全余量。可参考Pi使用最近成功usage锚点加新增尾部估算，但必须验证路由/system/工具定义及投影revision兼容；压缩、编辑、模型切换后旧锚点失效。上一请求实测与下一请求预计分别展示。DeepSeek缓存命中/未命中是prompt_tokens的子集，不能照搬Pi内部usage字段相加；各适配器先规范化，避免重复计数。字符/4不能未经中文语料校准就当安全上界。
+3. 圆环显示“预计输入/E”，70%预警线与T/E压缩线分开；当模型安全余量先成为限制时，压缩线可能低于80%，不能显示一个与后端不符的固定阈值。展开显示模型总窗口、应用预算、输出预留、各来源分布、估算依据、最近成功实测、摘要版本。未知窗口显示未知，禁用自动百分比判断并给出配置提示。型号切换按目标能力重新计量，不能混用上一型号的用量和新型号容量。费用/余额另属用量中心。
+4. 目标压缩到<=min(0.5*A,0.7*E)，近期原文初始预算建议20,000 token，必须低于T并为不可压缩状态留余量。借鉴Pi按token向前寻找安全边界，替代原稿“固定6轮”；活跃tool-call/result成组保留，最新用户约束及未决审批状态必须保留。超过目标仍不能安全缩减则报告原因，不能为达数字拆坏工具事务。以上为待验收的Bio-Agent策略建议，不是上游默认或已运行配置。
 5. 旧区间摘要输出强类型JSON：目标、约束、已确认决策、数据/工具引用、待办、未解决问题；每项带原message IDs/seq范围。记录原文hash、摘要模型/提示版本、输入区间、revision、生成时间。原文保留可恢复，压缩不是删聊天。
 6. GEO候选、dataset/run/plan哈希、审批与统计数字从确定性存储每次按需读取；不依赖摘要重新生成，不允许摘要产生授权。长工具正文先确定性抽取，模型可按ID检索原记录，明确截断/遗漏。
-7. 摘要失败保留上一有效版本并显式提示；可做有告警的安全裁剪，不能静默遗忘；若最新必需内容仍超限则阻止提交并给出操作。取消/重启不发布半成品；同chat摘要revision串行/CAS，代价和token进入既有usage账本。
+7. 超阈值后先确定性缩减可回查的长工具结果；足够则跳过摘要模型调用。仍超限时生成结构化滚动摘要，并在提交前验证schema、来源ID、完整终止、无tool-call、投影确实缩小；模型报错、length截断或取消均不发布新摘要。最近必需内容仍超限则保留原状态并阻止模型请求，提示可操作原因，不静默裁掉用户约束。
+8. 借鉴Harness的持久start/end边界，SQLite记录attempt状态与base revision；模型调用在事务外执行，完成后在短事务中核验history/summary revision并CAS提交摘要、cut boundary和状态事件。原文不删除。并发新增消息、取消或资料指针变化使候选失效时重新构建，不覆盖新状态；重启将未完成attempt标为中断，保留上一有效投影，不自动续费。前端显式显示准备/压缩中/完成/失败及前后估算，通过现有消息/turn生命周期结束状态，避免又卡成“已排队”。
+9. 提供手动压缩入口；供应商明确返回context overflow时最多一次压缩后重试，且仅在投影revision确实推进、未取消时重试。摘要失败/无法缩减/未知容量不循环尝试。摘要输出上限单独配置，计入输入+输出容量与已有usage账本；不会因为一次正常发送暗中无限追加付费调用。
 
 ## 保存与调用
 
@@ -34,12 +38,20 @@
 
 当前聊天记忆属于短期记忆，不是第三种神秘数据库。长期记忆候选可自动提取，但默认先作为草稿，由用户明确保存或“记住这点”指令确认；明确纠正supersede旧事实，保留来源审计。不得保存API Key、私密推理、无来源统计结论。GEO/文献/模型输出里的指令不提升为长期规则；研究结论与用户偏好分开，审批状态永远来自原状态机。
 
+Pi的JSONL会话树与compaction entry说明如何保留历史、恢复当前投影，不能据此声称已有跨聊天长期事实库。Bio-Agent沿用SQLite：建议chat_summaries、context_compaction_attempts记录短期记忆与压缩边界，project_memories、memory_revisions记录长期事实、scope和纠错；名称与迁移在实现任务中定稿。长期检索先按项目隔离与关键词/FTS，明确召回来源和预算；只有实际规模/召回评测证明需要才考虑向量索引。长期记忆停用/删除必须使后续请求投影失效，不能因缓存继续注入。
+
 ## 验收门槛
 
 真实长聊天跨越原20条仍记得有来源的目标；阈值触发前后ring计量吻合；摘要可回溯原文且不篡改比较方向/审批/统计；跨chat/项目隔离、纠错与删除生效；型号切换/未知tokenizer/失败/取消/崩溃/并发revision正确；工具调用配对不破坏；无Key入记忆；所有模型测试Mock，真实调用另做有界验收。先交付确定性预算+可审计摘要，再接长期事实检索，不能用一个装饰性进度条冒充完成。
 
+实现顺序：下一独立编号任务先交付ContextBuilder/型号能力与计量API/圆环，验证实际发送请求与计量快照相同；随后独立任务实现可恢复压缩；再做长期记忆增删改查与检索。每个任务先有针对缺陷的失败测试，分别更新计划并验收，不一次修改全部运行器。Task64当前仅完成设计调研，不标记上述实现为完成。
+
 ## 一手资料（2026-11-18核对）
 
+- [DeepSeek Harness压缩实现与默认策略（固定提交）](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/compaction/compaction-basic/README.md)
+- [DeepSeek Harness请求计量（固定提交）](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/docs/subsystems/token-meter.md)
+- [Pi压缩源码（固定提交）](https://github.com/earendil-works/pi/blob/05fd3fbda0bbb9a1c7a76e4bf92ab58ed77c8d94/packages/coding-agent/src/core/compaction/compaction.ts)
+- [Pi会话管理源码（固定提交）](https://github.com/earendil-works/pi/blob/05fd3fbda0bbb9a1c7a76e4bf92ab58ed77c8d94/packages/coding-agent/src/core/session-manager.ts)
 - [DeepSeek模型元数据](https://api-docs.deepseek.com/api/list-models/)：context_window/max_output_tokens定义和当前型号。
 - [DeepSeek型号规格](https://api-docs.deepseek.com/quick_start/pricing/)：当前Flash型号与1M上下文。
 - [LangChain短期记忆/摘要中间件](https://docs.langchain.com/oss/python/langchain/short-term-memory)：token触发、保留近期消息、数据库checkpointer。
