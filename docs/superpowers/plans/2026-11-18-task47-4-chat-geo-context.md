@@ -7,7 +7,7 @@
 - [x] 当前GEO候选按双向聊天关联进入模型参考上下文，16KiB硬限/遗漏计数/失败状态，不暴露浏览器owner/cursor或他人结果；来源不可信、推荐不等于raw-count检查，仍用户确认。
 - [x] 前端158通过/typecheck，相关后端182通过+新增helper5通过，Ruff/mypy142通过；完整浏览器61通过5skip，最终定向6通过，正确目录build成功。原失败如实记录。
 - [x] 核对当前型号官方窗口、现有20条/64KiB截断与SQLite事实，写docs/context-and-memory-proposal.md。圆环/压缩/长期记忆仅为下一任务设计，未实现。
-- [ ] 更新current-state/review，精确14文件pre-commit/cached检查并独立提交Task47.4。
-- [ ] 无活跃检查/数据库与dist备份后部署；验证表摘要、静态hash及只读当前GEO上下文，不发模型消息/统计调用。
+- [x] 更新current-state/review，精确14文件pre-commit/cached检查并独立提交Task47.4。
+- [x] 无活跃检查/数据库与dist备份后部署；验证表摘要、静态hash及只读当前GEO上下文，不发模型消息/统计调用。
 
 文件：frontend/src/features/chat/ChatTimeline.tsx、ChatTimeline.test.tsx、ChatWorkspace.tsx、ChatWorkspace.test.tsx；frontend/src/styles.css；frontend/e2e/chat-visibility.spec.ts；src/bioagent/{api/dependencies.py,workbench/turns.py,workbench/geo_context.py}；tests/unit/workbench/test_geo_context.py；本计划、review、current-state、docs/context-and-memory-proposal.md。保留renv与screenshots，不提交data、.env或模型Key。

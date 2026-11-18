@@ -24,3 +24,14 @@
 ## 部署准备
 
 只读核对当前uvicorn41636/launcher62264正确身份与worktree。使用既有guard复制到本任务ignored目录在线backup，10库51表无活跃，before.json/backup已写，原库只读。代码涉及后端prompt需安全重启；操作前再次检查无活跃，不会取消用户任务或自动发真实模型请求。部署后表摘要/新静态hash/当前候选context只读验证会补记；未验收前不声称上线。
+
+
+## 本机发布结果
+
+实现8ee3d43，14文件精确暂存适用precommit/cached全过；单次禁重复auto-hook避免stash用户renv，不跳过实际检查。部署前再次guard确认无活跃并备份10库51表/旧dist；按cmdline/cwd精确校验并停止旧41636/62264，只启动原scripts/start-workbench.ps1（无Build），新launcher22504、实际uvicorn日志server43796（进程链其他子进程并非独立监听服务）。启动R依赖检查仅包可用性检查，没有统计分析；保留原包构建版本warning。
+
+静态manifest共14个文件HTTP与本地SHA256一致：当前13个构建引用文件及前次隔离构建保留的1个旧asset（输出目录不自动清空），旧asset未被新HTML引用，不删既有assets。Agent HTML SHA256 `4549ab50d1ce0be01f3841d5e22c3a6854d3528a397de085d320357af660a202`，引用agent-Bfro5J7L.js。health200，after guard全部51表行数/逐行摘要与备份完全一致，无当前活跃任务。没有取消/发送用户消息、调用真实模型/GEO或R分析。
+
+使用备份副本WorkbenchStore及实际只读SearchRepository构造原chat当前context：AWAITING_SELECTION、当前已加载20条，传14条有界详细候选/omitted_count6，首GSE317545/GSE287471/GSE329396；明确不声称全部20条完整metadata被无界发送。JSON证据current-catalog-context.json在ignored live。Mock factory测试确认同一构造逻辑进入prompt，真实付费模型推荐质量没有新测。
+
+实际用户Chrome此前因无法可靠识别Windows URL被CUA停止，未尝试绕过或用另一技术接管该窗口。本轮以用户提供的地址栏截图确证问题、本地真实浏览器Mock用例、静态HTTP/hash、生产数据无损与上下文只读验证结案，不冒称亲自在用户当前窗口完成新发送测试。用户刷新后加载新版；长工具结果保留在其轮次，圆环/摘要/长期memory仍仅设计稿。

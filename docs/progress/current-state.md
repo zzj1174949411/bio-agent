@@ -2,11 +2,13 @@
 
 **最后更新：** 2026-11-18
 
-## Task47.4 聊天可见性与GEO结果上下文（实现验证完成，待部署）
+## Task47.4 聊天可见性与GEO结果上下文（已部署，记忆新功能仅设计）
+
+8ee3d43已发布：再次无活跃检查/10库51表及dist备份后启动原launcher脚本，新launcher22504/server43796，health200。14个静态文件（13当前引用+1旧asset保留）HTTP/hash一致，Agent HTML 4549ab50d1ce0be01f3841d5e22c3a6854d3528a397de085d320357af660a202。51表行数/摘要与备份完全一致，未取消/发消息/调用模型或R分析。只读当前原chat候选context为14详细条/20已加载、omitted6，Mock证明进入prompt，未冒称真实模型推荐已测。CUA此前无法可靠识别Windows URL已停止，未绕过控制实际用户窗口。截图、本地浏览器Mock、生产HTTP/hash/数据库/上下文证据见ignored data/chat-context-20261118/live及review；用户刷新加载新版。
 
 用户截图确认新回复位于固定在底部的长GEO卡片上方；原Timeline无跟随滚动，旧SSE分页回放还可能打乱消息次序。现按message首seq排序，搜索/来源/导入按原turn定位，跟随最新且上翻不抢位置/查看最新。模型prompt原未包含搜索候选，现每次从当前聊天双向关联读取有界16KiB参考快照，带候选/状态/遗漏说明，不泄漏他人/owner/token、不把目录当raw counts，允许真实候选推荐但仍卡片确认。
 
-先红后绿，后端相关182+最终helper5各自通过；前端158/typecheck，Ruff/mypy142，完整浏览器61通过5原环境skip，最终定向6通过。原App测试竞态/编译/错误cwd构建失败均保留在[review](../reviews/2026-11-18-task47-4-chat-geo-context.md)，不冒称零失败历史。13文件独立构建ignored data/chat-context-20261118/dist；10库51表备份无活跃，待再次确认后部署，不发模型/统计/取消消息。原renv/其他历史保留。
+先红后绿，后端相关182+最终helper5各自通过；前端158/typecheck，Ruff/mypy142，完整浏览器61通过5原环境skip，最终定向6通过。原App测试竞态/编译/错误cwd构建失败均保留在[review](../reviews/2026-11-18-task47-4-chat-geo-context.md)，不冒称零失败历史。13引用文件独立构建ignored data/chat-context-20261118/dist，输出目录另保留旧asset1；10库51表备份无活跃，按上段完成部署，不发模型/统计/取消消息。原renv/其他历史保留。
 
 用户新增圆环/压缩/长期记忆需求已核对现有20条/64KiB截断与官方模型窗口，形成[上下文与记忆设计稿](../context-and-memory-proposal.md)；该新功能未实现，不混称本补修已交付。下一编号任务先据此确定token预算/摘要/事实store接口。本轮仅Task47.4，精确文件与部署条件见[计划](../superpowers/plans/2026-11-18-task47-4-chat-geo-context.md)。
 
