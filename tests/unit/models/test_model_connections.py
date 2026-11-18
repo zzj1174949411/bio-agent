@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import pytest
 from pydantic import SecretStr
@@ -140,16 +140,55 @@ def test_connection_route_update_invalidates_models_but_not_historical_snapshots
             store.connections.update(connection.id, expected_revision=1, label="stale")
 
 
-def test_environment_connections_keep_profile_ids_and_allow_additional_models(tmp_path):
-    with ModelProfileStore(tmp_path / "wb.sqlite", config(), MemorySecrets()) as store:
-        original = next(p for p in store.list().items if p.read_only and p.provider == "ollama")
-        connection = store.connections.get(original.connection_id)
-        assert connection.read_only
-        extra = store.add_model(connection.id, "extra:8b", expected_revision=connection.revision)
-        assert extra.connection_id == connection.id and not extra.read_only
-        assert store.get(original.id).id == original.id
-        with pytest.raises(ValueError, match="PROFILE_READ_ONLY"):
-            store.connections.update(connection.id, expected_revision=1, label="change")
+@pytest.mark.parametrize("provider", ["deepseek", "ollama"])
+def test_environment_entries_stay_removed_without_changing_saved_models_or_history(
+    tmp_path, provider
+):
+    path = tmp_path / "wb.sqlite"
+    settings = config()
+    settings.deepseek_api_key = SecretStr("synthetic-environment")
+    secrets = MemorySecrets()
+    old = ModelProfile(
+        id=uuid5(NAMESPACE_URL, f"bioagent:environment:{provider}"),
+        label=f"Environment / {provider}",
+        provider=provider,
+        model=getattr(settings, f"{provider}_model"),
+        base_url=getattr(settings, f"{provider}_base_url"),
+        connection_id=uuid5(NAMESPACE_URL, f"bioagent:environment-connection:{provider}"),
+        revision=1,
+        structured_method="function_calling",
+        thinking="default",
+        read_only=True,
+    )
+    with WorkbenchStore(path) as wb:
+        chat = wb.create_conversation(wb.create_project("p").id, "old chat")
+        turn = wb.begin_turn(chat.id, uuid4(), "hello", old.snapshot())
+    with ModelProfileStore(path, settings, secrets) as store:
+        connection = store.connections.create(
+            label="deepseek", provider="deepseek", base_url="https://api.deepseek.com"
+        )
+        connection = store.connections.set_credential(
+            connection.id, SecretStr("synthetic-managed"), expected_revision=1
+        )
+        models = [
+            store.add_model(connection.id, model, expected_revision=connection.revision)
+            for model in ("model-a", "model-b", "model-c")
+        ]
+    for _ in range(2):
+        with ModelProfileStore(path, settings, secrets) as store:
+            assert store.connections.list() == [connection]
+            assert {p.id for p in store.list().items} == {p.id for p in models}
+            for action in (lambda: store.get(old.id), lambda: store.request_config(old.id)):
+                with pytest.raises(ValueError, match="MODEL_NOT_CONFIGURED"):
+                    action()
+            with pytest.raises(ValueError, match="CONNECTION_NOT_FOUND"):
+                store.add_model(old.connection_id, "hidden", expected_revision=1)
+            for model in models:
+                assert store.get(model.id) == model
+                assert store.request_config(model.id)[1].get_secret_value() == "synthetic-managed"
+        with WorkbenchStore(path) as wb:
+            assert wb.get_turn(turn.id).model_snapshot == old.snapshot()
+    assert len(secrets.values) == 1
 
 
 def test_failed_migration_rolls_back_schema_and_profile_records(tmp_path):

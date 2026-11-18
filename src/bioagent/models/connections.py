@@ -8,7 +8,7 @@ from builtins import list as List
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
@@ -18,10 +18,6 @@ if TYPE_CHECKING:
     from bioagent.models.store import ModelProfileStore
 
 Provider = Literal["deepseek", "openai_compatible", "ollama"]
-
-
-def environment_connection(provider: str) -> UUID:
-    return uuid5(NAMESPACE_URL, f"bioagent:environment-connection:{provider}")
 
 
 def infer_provider(provider: str, base_url: str) -> str:
@@ -112,19 +108,6 @@ class ConnectionStore:
             )
 
     def get(self, identity: UUID) -> ModelConnection:
-        for profile in self.owner._environment_profiles():
-            if profile.connection_id == identity:
-                return ModelConnection(
-                    id=identity,
-                    label=profile.label,
-                    provider=profile.provider,
-                    base_url=profile.base_url,
-                    credential_ref=profile.credential_ref,
-                    revision=1,
-                    read_only=True,
-                    created_at=profile.created_at,
-                    updated_at=profile.updated_at,
-                )
         with self.owner._lock:
             row = self.owner._db.execute(
                 "SELECT record FROM model_connections WHERE id=? AND deleted=0", (str(identity),)
@@ -139,9 +122,6 @@ class ConnectionStore:
                 "SELECT record FROM model_connections WHERE deleted=0"
             ).fetchall()
         result = [ModelConnection.model_validate_json(r[0]) for r in rows]
-        result.extend(
-            self.get(environment_connection(p.provider)) for p in self.owner._environment_profiles()
-        )
         return sorted(result, key=lambda c: (c.updated_at, c.id), reverse=True)
 
     @staticmethod
@@ -219,7 +199,6 @@ class ConnectionStore:
                 "SELECT record FROM model_profiles WHERE deleted=0"
             ).fetchall()
         models = [ModelProfile.model_validate_json(r[0]) for r in rows]
-        models.extend(self.owner._environment_profiles())
         return [p for p in models if p.connection_id == identity]
 
     def credential(self, connection: ModelConnection) -> SecretStr | None:

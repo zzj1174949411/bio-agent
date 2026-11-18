@@ -8,23 +8,18 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Any, Literal, Self
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from typing import Any, Self
+from uuid import UUID, uuid4
 
 from pydantic import SecretStr
 
 from bioagent.config import Settings
-from bioagent.models.connections import ConnectionStore, ModelConnection, environment_connection
+from bioagent.models.connections import ConnectionStore, ModelConnection
 from bioagent.models.profiles import ModelError, ModelProfile, ModelSnapshot
 from bioagent.models.secrets import SecretStore
 from bioagent.workbench.models import Page
 from bioagent.workbench.store import WorkbenchStore
 
-_ENV_PROVIDERS: tuple[Literal["deepseek", "ollama"], ...] = ("deepseek", "ollama")
-_ENV_IDS = {
-    provider: uuid5(NAMESPACE_URL, f"bioagent:environment:{provider}")
-    for provider in _ENV_PROVIDERS
-}
 _EDITABLE = {"label", "provider", "model", "base_url", "structured_method", "thinking"}
 
 
@@ -77,32 +72,8 @@ class ModelProfileStore:
                 self._db.rollback()
                 raise
 
-    def _environment_profiles(self) -> tuple[ModelProfile, ...]:
-        epoch = datetime(1970, 1, 1, tzinfo=UTC)
-        return tuple(
-            ModelProfile(
-                id=identity,
-                label=f"Environment / {provider}",
-                provider=provider,
-                model=getattr(self._settings, f"{provider}_model"),
-                base_url=getattr(self._settings, f"{provider}_base_url"),
-                credential_ref="env:deepseek" if provider == "deepseek" else None,
-                connection_id=environment_connection(provider),
-                structured_method="function_calling",
-                thinking="disabled" if provider == "deepseek" else "default",
-                revision=1,
-                read_only=True,
-                created_at=epoch,
-                updated_at=epoch,
-            )
-            for provider, identity in _ENV_IDS.items()
-        )
-
     def get(self, identity: UUID) -> ModelProfile:
         identity = UUID(str(identity))
-        for profile in self._environment_profiles():
-            if profile.id == identity:
-                return profile
         with self._lock:
             row = self._db.execute(
                 "SELECT record FROM model_profiles WHERE id=? AND deleted=0", (str(identity),)
@@ -288,7 +259,6 @@ class ModelProfileStore:
         with self._lock:
             rows = self._db.execute("SELECT record FROM model_profiles WHERE deleted=0").fetchall()
         profiles = [ModelProfile.model_validate_json(row[0]) for row in rows]
-        profiles.extend(self._environment_profiles())
         profiles.sort(key=lambda p: (p.updated_at, p.id), reverse=True)
         if cursor is not None:
             try:

@@ -29,7 +29,7 @@ class SystemSecretStore:
     def _backend(self) -> KeyringBackend:
         backend = keyring.get_keyring()
         # Chainers may include an insecure third-party fallback. Fail closed;
-        # users can configure an OS backend or use the environment profile.
+        # users must configure a supported OS backend for managed credentials.
         if (type(backend).__module__, type(backend).__name__) not in self._SYSTEM_BACKENDS:
             raise ModelError("SECRET_STORE_UNAVAILABLE")
         return backend
