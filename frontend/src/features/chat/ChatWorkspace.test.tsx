@@ -23,6 +23,24 @@ function apiFixture() {
 }
 const profiles = [{ id: "model", label: "Mock", provider: "ollama", model: "mock", base_url: "http://localhost", credential_configured: false }];
 
+test("replaying older messages missing from a paginated snapshot keeps chronological order", async () => {
+  const api = apiFixture(); let replay!: () => void;
+  const ready = new Promise<void>(resolve => { replay = resolve; });
+  vi.mocked(api.messages).mockResolvedValue({ items: [{ id: "new", role: "assistant", content: "newest saved answer", partial: false, dataset_ids: [] }] });
+  vi.mocked(api.events).mockImplementation(async function* () {
+    await ready;
+    yield { seq: 1, kind: "message.completed", payload: { message_id: "old", role: "user", text: "old paginated question" } };
+    yield { seq: 2, kind: "message.completed", payload: { message_id: "new", role: "assistant", text: "newest saved answer" } };
+  });
+  render(<Harness api={api} />);
+  await screen.findByText("newest saved answer");
+  await act(async () => { replay(); });
+  await screen.findByText("old paginated question");
+  const rows = [...document.querySelectorAll(".message")];
+  expect(rows[0]).toHaveTextContent("old paginated question");
+  expect(rows.at(-1)).toHaveTextContent("newest saved answer");
+});
+
 test("queued message switches to processing when the server starts it", async () => {
   const api = apiFixture(); let start!: () => void;
   const started = new Promise<void>(resolve => { start = resolve; });

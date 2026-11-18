@@ -2,6 +2,14 @@
 
 **最后更新：** 2026-11-18
 
+## Task47.4 聊天可见性与GEO结果上下文（实现验证完成，待部署）
+
+用户截图确认新回复位于固定在底部的长GEO卡片上方；原Timeline无跟随滚动，旧SSE分页回放还可能打乱消息次序。现按message首seq排序，搜索/来源/导入按原turn定位，跟随最新且上翻不抢位置/查看最新。模型prompt原未包含搜索候选，现每次从当前聊天双向关联读取有界16KiB参考快照，带候选/状态/遗漏说明，不泄漏他人/owner/token、不把目录当raw counts，允许真实候选推荐但仍卡片确认。
+
+先红后绿，后端相关182+最终helper5各自通过；前端158/typecheck，Ruff/mypy142，完整浏览器61通过5原环境skip，最终定向6通过。原App测试竞态/编译/错误cwd构建失败均保留在[review](../reviews/2026-11-18-task47-4-chat-geo-context.md)，不冒称零失败历史。13文件独立构建ignored data/chat-context-20261118/dist；10库51表备份无活跃，待再次确认后部署，不发模型/统计/取消消息。原renv/其他历史保留。
+
+用户新增圆环/压缩/长期记忆需求已核对现有20条/64KiB截断与官方模型窗口，形成[上下文与记忆设计稿](../context-and-memory-proposal.md)；该新功能未实现，不混称本补修已交付。下一编号任务先据此确定token预算/摘要/事实store接口。本轮仅Task47.4，精确文件与部署条件见[计划](../superpowers/plans/2026-11-18-task47-4-chat-geo-context.md)。
+
 ## Task47.3 聊天执行状态同步（已静态发布并完成现场验收）
 
 实现9a4f251，63.1 d777d36明确释放窗口后已备份并静态发布13文件，本地/实际HTTP逐项hash一致，Agent HTML 7f9d7bb0bbc20f63343bb55b78fcfd288ebc50f17354ac718e1e52324451c11a。uvicorn41636/launcher62264保持不变。实际8000新版静态+Mock API宽窄屏生命周期2 passed/2.6s；原chat4509新Chrome headless两尺寸只读打开，历史消息/输入正常，无过期排队或资源错误，写请求0/外网0。首次同名项目/chat选择器歧义已限定容器并重验成功。未发消息/模型/R、取消或改DB。证据ignored data/queue-fix-20261118/live，详见本任务review。

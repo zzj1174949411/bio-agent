@@ -259,6 +259,8 @@ def build_dependencies(
     if not isinstance(search_repository_value, GeoSearchRepository):
         raise TypeError("geo_search_repository override must be a GeoSearchRepository")
     search_repository = search_repository_value
+    if isinstance(factory, ConfiguredChatFactory):
+        factory.bind_geo_search_repository(search_repository)
     geo_repository_value = supplied.get("geo_repository") or GeoRepository(
         settings.data_dir / "sources", search_repository=search_repository
     )

@@ -50,6 +50,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .chat-heading h1 { font-size: 1rem; margin: 0; font-weight: 500; overflow-wrap: anywhere; }
 .chat-heading > div { display: flex; gap: 6px; flex-shrink: 0; }
 .chat-content { --chat-column-width: clamp(840px, 82%, 1200px); display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.timeline-shell { position: relative; display: flex; flex: 1 1 0; min-height: 0; }
+.timeline-latest { position: absolute; right: 26px; bottom: 12px; z-index: 3; box-shadow: 0 2px 10px #0002; }
 .timeline { flex: 1 1 0; min-height: 0; width: 100%; max-width: var(--chat-column-width); margin: 0 auto; padding: 22px 30px; overflow: auto; overscroll-behavior: contain; }
 .empty,.workspace-empty { margin: auto; padding: 12vh 20px; color: var(--muted); text-align: center; }
 .workspace-empty h1 { color: var(--text); font-size: 1.5rem; }

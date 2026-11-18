@@ -29,6 +29,12 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const alive = useRef(true); const requestVersion = useRef(0); const draftRef = useRef(draft); draftRef.current = draft; const updateRef = useRef(onDraftChange); updateRef.current = onDraftChange;
   const conversationRef = useRef(conversation); conversationRef.current = conversation;
   const openedAt = useRef(Date.now());
+  const messageOrder = useRef(new Map<string, number>());
+  const geoTurns = useRef(new Map<string, string>());
+  const [geoTurnId, setGeoTurnId] = useState<string | null>(null);
+  const [geoSourceTurnId, setGeoSourceTurnId] = useState<string | null>(null);
+  const [followRequest, setFollowRequest] = useState(0);
+  const chronological = (rows: Message[]) => rows.sort((a, b) => (messageOrder.current.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (messageOrder.current.get(b.id) ?? Number.MAX_SAFE_INTEGER));
   const [geoError, setGeoError] = useState("");
   const searchSync = useRef<ReturnType<typeof createGeoSearchSync> | null>(null);
   const [runId, setRunId] = useState<string | null>(null); const runRef = useRef<string | null>(null);
@@ -47,7 +53,8 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   };
   const fetchTurn = async (id: string) => { const version = ++requestVersion.current; try { const next = await api.turn(id); if (alive.current && version === requestVersion.current) applyTurn(next); } catch { if (alive.current) setError("无法恢复当前轮次，请检查连接。"); } };
   const safe = <T,>(promise: Promise<T>, apply: (value: T) => void) => { void promise.then((value) => { if (alive.current) apply(value); }).catch((cause) => { if (alive.current) setError(accessFailure(cause, "无法核验当前对话资源，请检查连接。")); }); };
-  const applySearch = (search: GeoSearchState) => { setGeoSearch(search); onConversationChange({ ...conversationRef.current, geo_search_id: search.id, geo_source_id: search.source_id ?? conversationRef.current.geo_source_id }); if (search.source_id) safe(api.geoSource(search.source_id), setGeoSource); };
+  const applySource = (source: GeoSourceState) => { setGeoSource(source); setGeoSourceTurnId(geoTurns.current.get(source.id) ?? null); };
+  const applySearch = (search: GeoSearchState) => { setGeoTurnId(geoTurns.current.get(search.id) ?? null); setGeoSearch(search); onConversationChange({ ...conversationRef.current, geo_search_id: search.id, geo_source_id: search.source_id ?? conversationRef.current.geo_source_id }); if (search.source_id) { const origin = geoTurns.current.get(search.id); if (origin) geoTurns.current.set(search.source_id, origin); safe(api.geoSource(search.source_id), applySource); } };
   useEffect(() => {
     alive.current = true; const controller = new AbortController(); let sequence = 0;
     let geoObserved = !!conversation.geo_search_id;
@@ -60,21 +67,22 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
     void ensureOwnerSession(api).then(() => {
     if (!alive.current || controller.signal.aborted) return;
     setOwnerReady(true);
-    void api.messages(conversation.id).then((result) => { if (!alive.current) return; setMessages((current) => [...new Map([...result.items.slice().reverse(), ...current].map((message) => [message.id, message])).values()]); const ids = [...new Set(result.items.map((message) => message.turn_id).filter((id): id is string => !!id))];
+    void api.messages(conversation.id).then((result) => { if (!alive.current) return; setMessages((current) => chronological([...new Map([...result.items.slice().reverse(), ...current].map((message) => [message.id, message])).values()])); const ids = [...new Set(result.items.map((message) => message.turn_id).filter((id): id is string => !!id))];
       if (ids[0] && !turnRef.current) void fetchTurn(ids[0]);
       // Keep the latest analysis visible even when later ordinary turns have no run_id.
       void (async () => { for (const id of ids) { if (!alive.current || runRef.current) break; try { const saved = await api.turn(id); if (!alive.current || runRef.current) break; if (saved.run_id) { runRef.current = saved.run_id; setRunId(saved.run_id); break; } } catch { if (alive.current) setError("无法恢复历史分析文件，请检查连接。"); break; } } })(); }).catch(() => { if (alive.current) setError("无法读取对话消息。"); });
     safe(api.matrixLatest(conversation.id), (value) => { if (value?.id) setShowMatrix(true); });
     if (conversation.geo_search_id) refreshGeo();
     window.addEventListener("focus", focusGeo);
-    if (conversation.geo_source_id) safe(api.geoSource(conversation.geo_source_id), setGeoSource);
+    if (conversation.geo_source_id) safe(api.geoSource(conversation.geo_source_id), applySource);
     void (async () => { try { for await (const event of api.events(conversation.id, controller.signal)) {
       if (!alive.current || controller.signal.aborted) return; if (event.seq <= sequence) continue; sequence = event.seq;
       const payload = event.payload;
       if (["message.completed", "message.delta"].includes(event.kind)) {
         const id = typeof payload.message_id === "string" ? payload.message_id : `event-${event.seq}`; const text = typeof payload.text === "string" ? payload.text : "";
-        setMessages((current) => { const existing = current.find((item) => item.id === id); if (existing) return current.map((item) => item.id === id ? { ...item, content: event.kind === "message.delta" ? item.content + text : text, partial: event.kind === "message.delta" } : item);
-          return [...current, { id, role: payload.role === "user" ? "user" : "assistant", content: text, partial: event.kind === "message.delta", dataset_ids: Array.isArray(payload.dataset_ids) ? payload.dataset_ids.filter((item): item is string => typeof item === "string") : [], turn_id: typeof payload.turn_id === "string" ? payload.turn_id : undefined, knowledge_ask_id: typeof payload.knowledge_ask_id === "string" ? payload.knowledge_ask_id : null }]; });
+        if (!messageOrder.current.has(id)) messageOrder.current.set(id, event.seq);
+        setMessages((current) => { const existing = current.find((item) => item.id === id); if (existing) return chronological(current.map((item) => item.id === id ? { ...item, turn_id: typeof payload.turn_id === "string" ? payload.turn_id : item.turn_id, content: event.kind === "message.delta" ? item.content + text : text, partial: event.kind === "message.delta" } : item));
+          return chronological([...current, { id, role: payload.role === "user" ? "user" : "assistant", content: text, partial: event.kind === "message.delta", dataset_ids: Array.isArray(payload.dataset_ids) ? payload.dataset_ids.filter((item): item is string => typeof item === "string") : [], turn_id: typeof payload.turn_id === "string" ? payload.turn_id : undefined, knowledge_ask_id: typeof payload.knowledge_ask_id === "string" ? payload.knowledge_ask_id : null }]); });
       }
       if (["turn.started", "input.required", "turn.completed", "turn.failed", "turn.cancelled", "run.updated"].includes(event.kind)) {
         if (geoObserved) sync.refresh();
@@ -85,11 +93,17 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
           void fetchTurn(id);
         }
       }
-      if (event.kind === "geo.source" && typeof payload.source_id === "string") safe(api.geoSource(payload.source_id), setGeoSource);
-      if (["geo.search.updated", "geo.search.selected"].includes(event.kind)) refreshGeo();
+      if (event.kind === "geo.source" && typeof payload.source_id === "string") {
+        if (typeof payload.turn_id === "string") geoTurns.current.set(payload.source_id, payload.turn_id);
+        safe(api.geoSource(payload.source_id), applySource);
+      }
+      if (["geo.search.updated", "geo.search.selected"].includes(event.kind)) {
+        if (typeof payload.id === "string" && typeof payload.turn_id === "string") geoTurns.current.set(payload.id, payload.turn_id);
+        refreshGeo();
+      }
       if (event.kind === "geo.updated" && typeof payload.id === "string") {
-        if (payload.resource === "source") safe(api.geoSource(payload.id), setGeoSource);
-        if (payload.resource === "import") safe(api.geoImport(payload.id), setGeoImport);
+        if (payload.resource === "source") { if (typeof payload.turn_id === "string") geoTurns.current.set(payload.id, payload.turn_id); safe(api.geoSource(payload.id), applySource); }
+        if (payload.resource === "import") { if (typeof payload.turn_id === "string") setGeoSourceTurnId(payload.turn_id); safe(api.geoImport(payload.id), setGeoImport); }
       }
     } } catch { if (!controller.signal.aborted && alive.current) setError("事件连接已断开，请检查本地 API。"); } })();
     }).catch((cause) => { if (alive.current) setError(accessFailure(cause, "无法连接本机工作区，请检查连接后刷新。")); });
@@ -97,7 +111,7 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   }, [api, conversation.id]);
 
   const changeConversation = async (changes: Parameters<ApiClient["updateConversation"]>[1]) => { if (saving) return; setSaving(true); onConversationChange({ ...conversation, ...changes }); try { await ensureOwnerSession(api); if (!alive.current) return; const value = await api.updateConversation(conversation.id, changes); if (alive.current) onConversationChange(value); } catch (cause) { if (alive.current) { onConversationChange(conversation); setError(accessFailure(cause, "对话配置保存失败，请重试。")); } } finally { if (alive.current) setSaving(false); } };
-  const send = async (text: string) => { if (submitting) return; if (!profiles.some((profile) => profile.id === conversation.selected_profile_id)) { setError("请选择已保存的模型，或进入设置添加配置。"); patchDraft({ text }); return; } setSubmitting(true); setError(""); const version = requestVersion.current;
+  const send = async (text: string) => { if (submitting) return; if (!profiles.some((profile) => profile.id === conversation.selected_profile_id)) { setError("请选择已保存的模型，或进入设置添加配置。"); patchDraft({ text }); return; } setSubmitting(true); setFollowRequest(value => value + 1); setError(""); const version = requestVersion.current;
     try { await ensureOwnerSession(api); if (!alive.current) return; const next = await api.submitTurn(conversation.id, text, draftRef.current.selectedDatasetIds, conversation.selected_profile_id ?? undefined); if (!alive.current) return; if (version === requestVersion.current || turnRef.current?.id !== next.id) applyTurn(next); }
     catch (cause) { if (alive.current) { setError(accessFailure(cause, "消息提交失败，请检查连接后重试。")); patchDraft({ text }); } } finally { if (alive.current) setSubmitting(false); }
   };
@@ -126,7 +140,7 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const datasets = [...new Map([...historyDatasets, ...draft.datasets].map((item) => [item.id, item])).values()];
   const selectedBases = conversation.selected_knowledge_base_ids ?? [];
   const knowledge = <details className="composer-knowledge"><summary>知识库{selectedBases.length ? ` (${selectedBases.length})` : " · 未选择"}</summary><fieldset aria-label="对话知识库"><legend>对话知识库</legend>{knowledgeBases.map((base) => <label key={base.id}><input type="checkbox" aria-label={`知识库 ${base.name}`} checked={selectedBases.includes(base.id)} disabled={saving || operationBusy} onChange={(event) => void changeConversation({ selected_knowledge_base_ids: event.target.checked ? [...selectedBases, base.id] : selectedBases.filter((id) => id !== base.id) })} />{base.name}</label>)}{selectedBases.some((id) => !knowledgeBases.some((base) => base.id === id)) && <p>已选库已删除，请清除选择。</p>}<button disabled={saving || operationBusy || !selectedBases.length} onClick={() => void changeConversation({ selected_knowledge_base_ids: [] })}>清除知识库选择</button><label>知识检索模式<select aria-label="知识检索模式" value={conversation.knowledge_mode ?? "rag"} disabled={saving || operationBusy} onChange={(event) => void changeConversation({ knowledge_mode: event.target.value as "rag" | "hybrid" })}><option value="rag">原文 RAG（默认）</option><option value="hybrid">原文 + Wiki 混合</option></select></label><small>仅文献问题使用所选库；普通对话和 GEO 入口照常可用。</small></fieldset></details>;
-  return <FilePreviewProvider api={api} files={analysis.files}><section className="chat-workspace"><header className="chat-heading"><h1>{conversation.title}</h1><div>{operationBusy && !turn?.run_id && <button onClick={stop}>停止</button>}<FilesToggle /></div></header>{(error || geoError || analysis.error) && <p role="alert" className="error">{error || geoError || analysis.error}</p>}{ownerReady && <EvidenceSelection key={conversation.id} api={api} conversationId={conversation.id}/>}<div className="chat-content"><ChatTimeline api={api} conversationId={conversation.id} messages={messages} geo={{ search: geoSearch, source: geoSource, imported: geoImport, confirmedUnknown: unknown, onSearchSelect: searchSelect, onSearchNext: searchNext, onSearchCancel: searchCancel, onSearchRetry: searchRetry, onConfirm: confirm, onSelection: selectGroups, onCancel: cancelImport, onBack: cancelImport }} toolApproval={toolApproval} onToolDecision={decideTool}>
+  return <FilePreviewProvider api={api} files={analysis.files}><section className="chat-workspace"><header className="chat-heading"><h1>{conversation.title}</h1><div>{operationBusy && !turn?.run_id && <button onClick={stop}>停止</button>}<FilesToggle /></div></header>{(error || geoError || analysis.error) && <p role="alert" className="error">{error || geoError || analysis.error}</p>}{ownerReady && <EvidenceSelection key={conversation.id} api={api} conversationId={conversation.id}/>}<div className="chat-content"><ChatTimeline followRequest={followRequest} api={api} conversationId={conversation.id} messages={messages} geo={{ turnId: geoTurnId, sourceTurnId: geoSourceTurnId, search: geoSearch, source: geoSource, imported: geoImport, confirmedUnknown: unknown, onSearchSelect: searchSelect, onSearchNext: searchNext, onSearchCancel: searchCancel, onSearchRetry: searchRetry, onConfirm: confirm, onSelection: selectGroups, onCancel: cancelImport, onBack: cancelImport }} toolApproval={toolApproval} onToolDecision={decideTool}>
     {operationBusy && <p className="turn-status" role="status">{turn?.status === "QUEUED" ? "已排队，等待处理…" : "正在处理请求并检查工具…"}</p>}
     {ownerReady && showMatrix && <MatrixImport onQuestion={(text) => patchDraft({ text })} api={api} chat={conversation.id} profile={conversation.selected_profile_id ?? ""} onConfirmed={(value) => { if (value.dataset_id) patchDraft({ datasets: [...draftRef.current.datasets.filter((d) => d.id !== value.dataset_id), { id: value.dataset_id, label: "已确认单矩阵" }], selectedDatasetIds: [value.dataset_id] }); if (value.turn_id) void fetchTurn(value.turn_id); }} />}
     {validation && <details className="card"><summary>本次数据集校验结果</summary><pre>{JSON.stringify(validation, null, 2)}</pre></details>}
