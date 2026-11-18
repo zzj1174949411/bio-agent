@@ -2,11 +2,17 @@
 
 **最后更新：** 2026-11-18
 
-## Task64 上下文与分层记忆（源码调研/设计阶段，功能尚未实现）
+## Task64 统一上下文与额度圆环（实现验证完成，待发布）
+
+用户批准开始，按同编号[实施计划](../superpowers/plans/2026-11-18-task64-context-meter.md)交付主聊天ContextRequest、容量来源/输出预留、只读语义POST预览、context.updated安全事件和额度圆环。共享请求构建计入system/工具schema/完整非partial历史/GEO/草稿，每次工具续轮重算；已替换主聊天20条/64KiB静默截断，读取1024条/2MiB或输入预算超出则明确停止供应商请求。圆环明确保守估算，1M型号与131,072应用预算分开；未知不显示百分比，模型切换/迟到响应/失败重试/配置保存及宽窄屏覆盖。自动摘要/长期事实尚未实现，80%仅提示；下一Task65可恢复压缩，之后66长期事实，先分别细化计划/失败测试。
+
+先红后绿，扩展Python192 passed/25.43s；前端161通过、最后阈值文案后定向21/typecheck/全新release-dist13文件通过，Ruff/mypy143通过，完整浏览器63通过5原环境skip/55s，1280/390截图已目视。原fixture、沙箱停滞、两个错误测试文件名、两次移动端导航失败均保留在[review](../reviews/2026-11-18-task64-context-meter.md)，不隐藏。现已只读确认原chat21条历史约10,352估算，10库51表备份/无活跃任务；原server43796/launcher22504未动，发布仍需临近无活跃检查与dist备份。原renv哈希保持，未发真实模型/R调用，未把Mock测试当供应商质量验收。
+
+### Task64 设计来源
 
 用户要求参考DeepSeek Harness和Pi。固定核对Harness ca33fd6843b205e279c7ccb6cb73a472c78f5760与Pi 05fd3fbda0bbb9a1c7a76e4bf92ab58ed77c8d94的压缩/计量/会话源码，形成[调研记录](../research/2026-11-18-harness-context-memory.md)，修订[设计稿](../context-and-memory-proposal.md)：统一模型请求与额度快照、按token保留近期原文、输出预留/安全余量、usage锚点失效、可恢复压缩attempt和CAS、长期事实单独管理。上游默认与Bio-Agent建议明确区分，SQLite继续使用；不照搬TypeScript框架或执行权限。
 
-本阶段仅4份文档，未改服务/数据库/运行代码、未发模型/R调用；60处本地文档链接存在、引用符号/默认值核对一致，适用pre-commit检查通过。首轮沙箱pre-commit缓存只读，提权重跑通过；全树diff检查发现原renv空白，任务文档定向检查通过，原renv SHA256不变。未运行产品测试，也未把圆环、压缩或长期事实库标成已交付。下一领取Task64实现阶段，先细化ContextBuilder/计量API/圆环的失败测试与验收命令，摘要与长期事实再独立编号执行；不沿用20条截断充当压缩。[阶段计划](../superpowers/plans/2026-11-18-task64-context-memory-design.md)。
+前一设计阶段2310957仅4份文档，60处本地链接与适用pre-commit通过；沙箱缓存只读、原renv空白均有记录。该阶段未运行产品测试，随后用户批准进入上段实现。设计阶段边界见[原计划](../superpowers/plans/2026-11-18-task64-context-memory-design.md)，不得把历史阶段设计验证当产品验证。
 
 ## Task47.4 聊天可见性与GEO结果上下文（已部署，记忆新功能仅设计）
 

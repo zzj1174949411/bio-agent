@@ -96,6 +96,13 @@ class InputResponse(BaseModel):
     value: str = Field(min_length=1, max_length=16384)
 
 
+class ContextPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(default="", max_length=16384)
+    dataset_ids: tuple[UUID, ...] = Field(default=(), max_length=20)
+    profile_id: UUID | None = None
+
+
 @router.post("/projects", status_code=201)
 def create_project(payload: CreateProject, deps: Deps) -> Project:
     return deps.workbench.create_project(payload.title)
@@ -337,6 +344,17 @@ async def submit_turn(
             raise WorkbenchError("DATASET_NOT_FOUND") from None
     return await deps.turn_service.submit(
         identity, payload.client_request_id, payload.text, payload.profile_id, payload.dataset_ids
+    )
+
+
+@router.post("/conversations/{identity}/context")
+def preview_context(
+    identity: UUID, payload: ContextPreview, request: Request, response: Response, deps: Deps
+) -> dict[str, object]:
+    _prepare_local_access(identity, request, response, deps)
+    response.headers["Cache-Control"] = "no-store"
+    return deps.turn_service.preview_context(
+        identity, payload.text, payload.dataset_ids, payload.profile_id
     )
 
 

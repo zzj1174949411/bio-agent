@@ -1,4 +1,6 @@
 const messages: Record<string, string> = {
+  CONTEXT_BUDGET_EXCEEDED: "本次上下文超过输入预算，未向供应商发送请求。请减少待发送内容或另开聊天；自动压缩尚未启用。",
+  CONTEXT_HISTORY_TOO_LARGE: "聊天历史超过本次读取上限，已保留原文且未静默截断。请另开聊天继续。",
   MODEL_AUTH_FAILED: "认证或访问权限失败，请检查已保存凭据和该模型的访问权限。",
   MODEL_NOT_CONFIGURED: "请在设置中配置模型并保存凭据。",
   SECRET_STORE_UNAVAILABLE: "系统凭据库不可用，请检查本机凭据服务。",

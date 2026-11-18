@@ -13,6 +13,8 @@ import { ClarificationCard } from "./ClarificationCard";
 import { Composer } from "./Composer";
 import { useRun } from "./useRun";
 import { createGeoSearchSync } from "./geoSearchSync";
+import { ContextMeter } from "./ContextMeter";
+import type { ContextUsage } from "../../api/types";
 
 export type ChatDraft = { text: string; counts: File | null; metadata: File | null; datasets: DatasetOption[]; selectedDatasetIds: string[] };
 export const emptyDraft = (): ChatDraft => ({ text: "", counts: null, metadata: null, datasets: [], selectedDatasetIds: [] });
@@ -34,6 +36,7 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const [geoTurnId, setGeoTurnId] = useState<string | null>(null);
   const [geoSourceTurnId, setGeoSourceTurnId] = useState<string | null>(null);
   const [followRequest, setFollowRequest] = useState(0);
+  const [liveContext, setLiveContext] = useState<(ContextUsage & { turn_id?: string }) | null>(null);
   const chronological = (rows: Message[]) => rows.sort((a, b) => (messageOrder.current.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (messageOrder.current.get(b.id) ?? Number.MAX_SAFE_INTEGER));
   const [geoError, setGeoError] = useState("");
   const searchSync = useRef<ReturnType<typeof createGeoSearchSync> | null>(null);
@@ -78,6 +81,9 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
     void (async () => { try { for await (const event of api.events(conversation.id, controller.signal)) {
       if (!alive.current || controller.signal.aborted) return; if (event.seq <= sequence) continue; sequence = event.seq;
       const payload = event.payload;
+      if (event.kind === "context.updated" && typeof payload.request_hash === "string") {
+        setLiveContext(payload as unknown as ContextUsage & { turn_id?: string });
+      }
       if (["message.completed", "message.delta"].includes(event.kind)) {
         const id = typeof payload.message_id === "string" ? payload.message_id : `event-${event.seq}`; const text = typeof payload.text === "string" ? payload.text : "";
         if (!messageOrder.current.has(id)) messageOrder.current.set(id, event.seq);
@@ -147,5 +153,5 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
     {pending && !isTool && !(geoSearch && pending.question === "请从 GEO 搜索结果中选择一个数据集继续。") && <ClarificationCard requestId={pending.request_id} revision={pending.revision} question={pending.question} onRespond={respond} />}
     {analysis.plan && <ApprovalCard key={`${analysis.plan.run_id}:${analysis.plan.plan_revision}`} revision={analysis.plan.plan_revision} plan={analysis.plan.plan} busy={analysis.busy} onApprove={(revision) => void analysis.approve(revision)} onReject={() => void analysis.cancel()} />}
     {analysis.run && <article className="message assistant run-message"><small>运行与结果</small><p role="status">运行状态：{analysis.run.status}</p>{analysis.run.qc_status && <p>QC: {analysis.run.qc_status}</p>}{["QUEUED", "RUNNING"].includes(analysis.run.status) && <button disabled={analysis.busy} onClick={() => void analysis.cancel()}>停止运行</button>}{analysis.files.map((file) => <div className="result-file" key={file.url}><FileButton file={file} /><a href={file.url} download>下载 {file.name}</a></div>)}</article>}
-    </ChatTimeline><Composer value={draft.text} onValueChange={(text) => patchDraft({ text })} counts={draft.counts} metadata={draft.metadata} onFilesChange={(counts, metadata) => patchDraft({ counts, metadata })} onSend={(text) => void send(text)} disabled={saving || uploading} sending={operationBusy} datasets={datasets} selectedDatasetIds={draft.selectedDatasetIds} onDatasetChange={(selectedDatasetIds) => patchDraft({ selectedDatasetIds })} profiles={profiles} selectedProfileId={conversation.selected_profile_id ?? ""} onProfileChange={(id) => void changeConversation({ selected_profile_id: id || null })} onOpenSettings={onOpenSettings} onOpenMatrix={() => setShowMatrix(true)} onOpenKnowledge={onOpenKnowledge} onUpload={(a, b) => void upload(a, b)} knowledge={knowledge} /></div></section></FilePreviewProvider>;
+    </ChatTimeline><Composer value={draft.text} onValueChange={(text) => patchDraft({ text })} counts={draft.counts} metadata={draft.metadata} onFilesChange={(counts, metadata) => patchDraft({ counts, metadata })} onSend={(text) => void send(text)} disabled={saving || uploading} sending={operationBusy} datasets={datasets} selectedDatasetIds={draft.selectedDatasetIds} onDatasetChange={(selectedDatasetIds) => patchDraft({ selectedDatasetIds })} profiles={profiles} selectedProfileId={conversation.selected_profile_id ?? ""} onProfileChange={(id) => void changeConversation({ selected_profile_id: id || null })} onOpenSettings={onOpenSettings} onOpenMatrix={() => setShowMatrix(true)} onOpenKnowledge={onOpenKnowledge} onUpload={(a, b) => void upload(a, b)} knowledge={<>{knowledge}{ownerReady && <ContextMeter api={api} conversationId={conversation.id} profileId={conversation.selected_profile_id} text={draft.text} datasetIds={draft.selectedDatasetIds} refreshKey={`${messages.length}:${messages.at(-1)?.id}:${messages.at(-1)?.partial}:${geoSearch?.revision}:${geoSource?.revision}:${conversation.selected_knowledge_base_ids?.join(",")}:${profiles.find(p => p.id === conversation.selected_profile_id)?.revision}`} busy={operationBusy || saving} live={liveContext?.turn_id === turn?.id ? liveContext : null} />}</>} /></div></section></FilePreviewProvider>;
 }

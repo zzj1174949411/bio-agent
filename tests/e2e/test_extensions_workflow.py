@@ -216,7 +216,8 @@ def test_single_cell_qc_runs_after_approval_through_local_mcp(
                     bound_tools[:] = tools
                     return self
 
-                async def astream(self, messages):
+                async def astream(self, messages, **kwargs):
+                    assert kwargs["options"]["num_predict"] == 8192
                     for message in messages:
                         if message.content.startswith("[UNTRUSTED TOOL RESULT"):
                             assert '"status": "completed"' in message.content

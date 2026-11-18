@@ -1128,6 +1128,20 @@ class WorkbenchStore:
                 "conversations", Conversation, limit, cursor, "project_id", project_id
             )
 
+    def context_messages(self, conversation_id: UUID | str) -> tuple[Message, ...]:
+        with self._lock:
+            self._get(
+                self._db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND"
+            )
+            rows = self._db.execute(
+                """SELECT record FROM messages WHERE conversation_id=?
+                   AND json_extract(record, '$.partial')=0 ORDER BY rowid LIMIT 1025""",
+                (_id(conversation_id),),
+            ).fetchall()
+        if len(rows) > 1024 or sum(len(row["record"].encode("utf-8")) for row in rows) > 2_097_152:
+            raise WorkbenchError("CONTEXT_HISTORY_TOO_LARGE")
+        return tuple(Message.model_validate_json(row["record"]) for row in rows)
+
     def list_messages(
         self,
         conversation_id: UUID | str,

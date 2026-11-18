@@ -321,7 +321,7 @@ def test_default_driver_freezes_config_and_excludes_private_reasoning(
     profiles.request_config.return_value = (profile, SecretStr("synthetic-not-for-db"))
     prompt = []
 
-    async def output(messages):
+    async def output(messages, **kwargs):
         prompt.extend(messages)
         yield SimpleNamespace(
             content=[
@@ -367,7 +367,7 @@ def test_configured_driver_exposes_only_restricted_geo_tools(monkeypatch):
     profiles.request_config.return_value = (profile, None)
 
     class BoundModel:
-        async def astream(self, _messages):
+        async def astream(self, _messages, **kwargs):
             yield SimpleNamespace(
                 content="",
                 tool_calls=[
@@ -410,7 +410,7 @@ def test_configured_driver_reassembles_streamed_geo_tool_arguments(monkeypatch):
     profiles.request_config.return_value = (profile, None)
 
     class BoundModel:
-        async def astream(self, _messages):
+        async def astream(self, _messages, **kwargs):
             yield SimpleNamespace(
                 content="",
                 tool_call_chunks=[
@@ -501,7 +501,7 @@ def test_configured_driver_validates_complete_mcp_stream(
         def bind_tools(self, _tools):
             return self
 
-        async def astream(self, _messages):
+        async def astream(self, _messages, **kwargs):
             for position, delta in enumerate(argument_deltas):
                 yield AIMessageChunk(
                     content="",
@@ -546,7 +546,7 @@ def test_chat_prompt_separates_general_bioinformatics_from_executable_tools(monk
         def bind_tools(self, _tools):
             return self
 
-        async def astream(self, messages):
+        async def astream(self, messages, **kwargs):
             prompt.extend(messages)
             yield SimpleNamespace(content="咨询说明", tool_calls=[])
 
@@ -580,7 +580,7 @@ def test_configured_driver_rejects_untrusted_geo_tool_fields(monkeypatch):
     profiles.request_config.return_value = (profile, None)
 
     class BoundModel:
-        async def astream(self, _messages):
+        async def astream(self, _messages, **kwargs):
             yield SimpleNamespace(
                 content="",
                 tool_calls=[

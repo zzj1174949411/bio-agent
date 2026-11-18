@@ -179,3 +179,20 @@ th,td { text-align: left; border: 1px solid var(--line); padding: 7px 9px; overf
 .sidebar-library span { display: block; }
 .sidebar-management { display: flex; gap: 8px; margin: 18px 0 8px; }
 .sidebar-notice { padding: 8px 20px; margin: 0; }
+
+.context-meter { position: relative; flex: 0 0 auto; color: var(--accent, #4969b2); }
+.context-ring-button { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 2px !important; border: none; background: transparent; }
+.context-ring-button svg { position: absolute; width: 36px; height: 36px; }
+.context-ring-button span { font-size: 10px; font-variant-numeric: tabular-nums; }
+.context-ring-track, .context-ring-value { fill: none; stroke-width: 3; }
+.context-ring-track { stroke: var(--line); }
+.context-ring-value { stroke: currentColor; transform: rotate(-90deg); transform-origin: center; }
+.context-meter.warn { color: #936700; }
+.context-meter.high, .context-meter.over { color: #b13930; }
+.context-details { position: absolute; bottom: 48px; right: -40px; z-index: 20; width: min(350px, calc(100vw - 48px)); max-height: min(560px, 65vh); overflow-y: auto; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg, white); color: var(--text, #263348); box-shadow: 0 6px 28px #0002; font-size: 13px; overflow-wrap: anywhere; }
+.context-details header { display: flex; justify-content: space-between; align-items: center; }
+.context-details dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
+.context-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.context-source { display: contents; }
+.context-details p { margin: 10px 0; line-height: 1.55; }
+@media(max-width:599px) { .context-details { position: fixed; left: 24px; right: 24px; bottom: 145px; width: auto; } }

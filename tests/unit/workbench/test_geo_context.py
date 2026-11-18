@@ -54,9 +54,10 @@ def test_model_receives_current_catalog_snapshot_when_user_asks_for_recommendati
     profile = ModelProfile(id=uuid4(), label="Mock", credential_ref=None, **snapshot.model_dump())
     profiles = Mock()
     profiles.request_config.return_value = (profile, None)
+    profiles.get.return_value = profile
     prompt = []
 
-    async def output(messages):
+    async def output(messages, **kwargs):
         prompt.extend(messages)
         yield SimpleNamespace(content="建议先核查 GSE12345 的 raw counts。")
 
@@ -73,6 +74,11 @@ def test_model_receives_current_catalog_snapshot_when_user_asks_for_recommendati
         prepared = ConfiguredChatFactory(
             profiles, workbench=store, geo_search_repository=repository
         )(profile.id, None)
+
+        preview = ConfiguredChatFactory(
+            profiles, workbench=store, geo_search_repository=repository
+        ).preview_context(profile.id, tuple(store.list_messages(chat.id).items))
+        assert preview["breakdown"]["geo"] > 0
 
         async def run():
             return [

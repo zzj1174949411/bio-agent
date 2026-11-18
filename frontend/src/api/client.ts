@@ -93,6 +93,11 @@ export class ApiClient {
   createConversation(projectId: string, title: string): Promise<Conversation> { return this.request("/workbench/conversations", { method: "POST", body: JSON.stringify({ project_id: projectId, title }) }); }
   updateConversation(id: string, payload: { title?: string; archived?: boolean; selected_profile_id?: string | null; selected_knowledge_base_ids?: string[]; knowledge_mode?: "rag" | "hybrid"; selected_evidence_bundle_ids?: string[] }): Promise<Conversation> { return this.request(`/workbench/conversations/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
   messages(conversationId: string): Promise<{ items: Message[] }> { return this.request(`/workbench/conversations/${conversationId}/messages`); }
+  contextPreview(conversationId: string, text: string, datasetIds: string[], profileId: string): Promise<import("./types").ContextUsage> {
+    return this.request(`/workbench/conversations/${encodeURIComponent(conversationId)}/context`, {
+      method: "POST", body: JSON.stringify({ text, dataset_ids: datasetIds, profile_id: profileId }),
+    });
+  }
   submitTurn(conversationId: string, text: string, datasetIds: string[] = [], profileId?: string): Promise<Turn> {
     return this.request(`/workbench/conversations/${conversationId}/turns`, { method: "POST", body: JSON.stringify({ client_request_id: crypto.randomUUID(), text, dataset_ids: datasetIds, profile_id: profileId }) });
   }

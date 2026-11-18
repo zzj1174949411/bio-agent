@@ -32,3 +32,13 @@ export type McpServer = { id: string; label: string; transport: "stdio" | "http"
 export type ToolPolicy = "DENY" | "CONFIRM" | "ALLOW_READ";
 export type ToolDescriptor = { qualified_name: string; server_id: string; tool_name: string; description: string; input_schema: Record<string, unknown>; output_schema?: Record<string, unknown> | null; schema_hash: string; policy: ToolPolicy; connection_revision: number; capability_revision: string };
 export type ToolApprovalRequest = { id: string; callId?: string; tool: string; target: string; arguments: Record<string, unknown>; capabilityRevision: string; argumentsHash: string; expiresAt: string; currentCapabilityRevision?: string; result?: unknown; errorCode?: string | null };
+export type ContextUsage = {
+  profile_id: string; profile_revision: number; model: string; provider: string; phase: string;
+  estimated: boolean; estimation_method: string; estimated_input_tokens: number;
+  breakdown: Record<string, number>; context_window: number | null; capacity_source: string;
+  capacity_checked_at?: string | null; capacity_reference?: string | null;
+  app_input_budget: number; effective_input_budget: number; output_reserve: number;
+  safety_headroom: number; ratio: number | null; compression_threshold: number | null;
+  compression_enabled: boolean; threshold_reached: boolean; over_budget: boolean;
+  request_hash: string; message_count: number; summary_revision: number | null;
+};

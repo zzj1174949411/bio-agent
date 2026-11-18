@@ -13,6 +13,7 @@ from bioagent.models.diagnostics import ModelDiagnostic
 Title = Annotated[str, Field(min_length=1, max_length=200)]
 EventKind = Literal[
     "turn.started",
+    "context.updated",
     "message.delta",
     "message.completed",
     "action.started",
