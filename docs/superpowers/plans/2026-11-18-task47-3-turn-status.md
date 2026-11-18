@@ -7,6 +7,6 @@
 - [x] 将turn.started纳入现有权威turn读取/版本保护路径，不凭历史事件直接设RUNNING。
 - [x] 全前端155通过、typecheck/独立build通过；浏览器定向5通过，完整59通过5原环境skip。全仓Ruff遇并发63.1测试E501，不改他人文件；其他静态情况见review。
 - [x] 更新current-state，精确本任务文件门禁/cached检查及独立Task47.3提交。
-- [ ] 协调仅静态发布、hash校验和生产只读验证，不重启后端、不修改用户任务。
+- [x] 协调仅静态发布、hash校验和生产只读验证，不重启后端、不修改用户任务。
 
 任务文件：frontend/src/features/chat/ChatWorkspace.tsx、frontend/src/features/chat/ChatWorkspace.test.tsx、frontend/e2e/turn-status.spec.ts、本计划、docs/reviews/2026-11-18-task47-3-turn-status.md、docs/progress/current-state.md。并发63.1和原renv不得纳入。

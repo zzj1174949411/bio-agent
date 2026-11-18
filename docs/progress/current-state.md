@@ -2,11 +2,13 @@
 
 **最后更新：** 2026-11-18
 
-## Task47.3 聊天执行状态同步（验证完成，待静态发布）
+## Task47.3 聊天执行状态同步（已静态发布并完成现场验收）
+
+实现9a4f251，63.1 d777d36明确释放窗口后已备份并静态发布13文件，本地/实际HTTP逐项hash一致，Agent HTML 7f9d7bb0bbc20f63343bb55b78fcfd288ebc50f17354ac718e1e52324451c11a。uvicorn41636/launcher62264保持不变。实际8000新版静态+Mock API宽窄屏生命周期2 passed/2.6s；原chat4509新Chrome headless两尺寸只读打开，历史消息/输入正常，无过期排队或资源错误，写请求0/外网0。首次同名项目/chat选择器歧义已限定容器并重验成功。未发消息/模型/R、取消或改DB。证据ignored data/queue-fix-20261118/live，详见本任务review。
 
 用户2026-11-18反馈每次消息显示已排队。原chat最近3条实际4–7ms开始、2.6–4.8s完成，无当前排队；前端漏处理turn.started导致执行期间仍显示QUEUED。仅将事件加入原权威GET turn/版本保护路径，保留迟到QUEUED不覆盖RUNNING及历史started不复活已COMPLETED任务。先红3失败→17组件通过，最终前端155 passed/6.66s、typecheck/独立build成功，定向浏览器5通过、完整59通过5原环境skip/46.9s。宽窄屏队列→运行→完成截图已目视。mypy141通过；全仓Ruff首遇并发63.1测试E501，对方自有文件已修并通过，不改他人文件。
 
-承接d777d36/63.1、63/GEO恢复和47.2；原renv哈希不变，6文件独立提交，不含其他任务文件。用户已在本聊天直接授权跨聊天交接与协调上线，63.1独立提交/后端发布后明确释放窗口；本次仅静态更新，不再重启41636/launcher62264，不发真实消息、取消/调用模型或R。产物ignored data/queue-fix-20261118/{dist,manifest.json,browser}；[验证记录](../reviews/2026-11-18-task47-3-turn-status.md)、[计划](../superpowers/plans/2026-11-18-task47-3-turn-status.md)。现场验证完成后补记录，不提前声称上线。
+承接d777d36/63.1、63/GEO恢复和47.2；原renv哈希不变，6文件独立提交，不含其他任务文件。用户已在本聊天直接授权跨聊天交接与协调上线，63.1独立提交/后端发布后明确释放窗口；本次仅静态更新，不再重启41636/launcher62264，不发真实消息、取消/调用模型或R。产物ignored data/queue-fix-20261118/{dist,manifest.json,browser}；[验证记录](../reviews/2026-11-18-task47-3-turn-status.md)、[计划](../superpowers/plans/2026-11-18-task47-3-turn-status.md)。现场发布结果以上段为准，不扩展到任意容量/网络问题。
 
 ## Task63.1 移除环境模型目录入口（已发布并完成只读验收）
 
