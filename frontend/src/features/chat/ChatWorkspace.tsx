@@ -118,7 +118,19 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
 
   const changeConversation = async (changes: Parameters<ApiClient["updateConversation"]>[1]) => { if (saving) return; setSaving(true); onConversationChange({ ...conversation, ...changes }); try { await ensureOwnerSession(api); if (!alive.current) return; const value = await api.updateConversation(conversation.id, changes); if (alive.current) onConversationChange(value); } catch (cause) { if (alive.current) { onConversationChange(conversation); setError(accessFailure(cause, "对话配置保存失败，请重试。")); } } finally { if (alive.current) setSaving(false); } };
   const send = async (text: string) => { if (submitting) return; if (!profiles.some((profile) => profile.id === conversation.selected_profile_id)) { setError("请选择已保存的模型，或进入设置添加配置。"); patchDraft({ text }); return; } setSubmitting(true); setFollowRequest(value => value + 1); setError(""); const version = requestVersion.current;
-    try { await ensureOwnerSession(api); if (!alive.current) return; const next = await api.submitTurn(conversation.id, text, draftRef.current.selectedDatasetIds, conversation.selected_profile_id ?? undefined); if (!alive.current) return; if (version === requestVersion.current || turnRef.current?.id !== next.id) applyTurn(next); }
+    try {
+      await ensureOwnerSession(api); if (!alive.current) return;
+      const current = turnRef.current;
+      const pending = current?.status === "WAITING_USER" ? current.pending_input : null;
+      if (pending?.question.startsWith("TOOL_APPROVAL:")) {
+        setError("请在工具确认卡中批准或拒绝本次调用。"); patchDraft({ text }); return;
+      }
+      const next = current && pending
+        ? await api.respondToTurn(current.id, pending.request_id, pending.revision, text, draftRef.current.selectedDatasetIds)
+        : await api.submitTurn(conversation.id, text, draftRef.current.selectedDatasetIds, conversation.selected_profile_id ?? undefined);
+      if (!alive.current) return;
+      if (version === requestVersion.current || turnRef.current?.id !== next.id) applyTurn(next);
+    }
     catch (cause) { if (alive.current) { setError(accessFailure(cause, "消息提交失败，请检查连接后重试。")); patchDraft({ text }); } } finally { if (alive.current) setSubmitting(false); }
   };
   const stop = () => { if (turn) safe(api.cancelTurn(turn.id), applyTurn); };

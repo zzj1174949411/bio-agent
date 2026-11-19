@@ -23,6 +23,36 @@ function apiFixture() {
 }
 const profiles = [{ id: "model", label: "Mock", provider: "ollama", model: "mock", base_url: "http://localhost", credential_configured: false }];
 
+test("composer continues a pending GEO clarification without another form", async () => {
+  const api = apiFixture();
+  vi.mocked(api.submitTurn).mockResolvedValue({ id: "geo", status: "WAITING_USER", run_id: null, input_revision: 3, pending_input: { request_id: "request", revision: 3, question: "请选择 GEO 数据集" } });
+  vi.spyOn(api, "respondToTurn").mockResolvedValue({ id: "geo", status: "QUEUED", run_id: null, input_revision: 3, pending_input: null });
+  render(<Harness api={api} />);
+  fireEvent.change(screen.getByLabelText("消息"), { target: { value: "搜索肺癌数据" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  await screen.findByText("请选择 GEO 数据集");
+  fireEvent.change(screen.getByLabelText("消息"), { target: { value: "选第1个" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  await waitFor(() => expect(api.respondToTurn).toHaveBeenCalledWith("geo", "request", 3, "选第1个", []));
+  expect(api.submitTurn).toHaveBeenCalledTimes(1);
+});
+
+test("composer text cannot approve a pending tool call", async () => {
+  const api = apiFixture();
+  vi.mocked(api.submitTurn).mockResolvedValue({ id: "tool", status: "WAITING_USER", run_id: null, input_revision: 1, pending_input: { request_id: "approval", revision: 1, question: "TOOL_APPROVAL:{}" } });
+  vi.spyOn(api, "respondToTurn");
+  render(<Harness api={api} />);
+  fireEvent.change(screen.getByLabelText("消息"), { target: { value: "运行工具" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  await waitFor(() => expect(api.submitTurn).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByLabelText("消息"), { target: { value: "批准" } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "发送" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  await screen.findByText("请在工具确认卡中批准或拒绝本次调用。");
+  expect(api.respondToTurn).not.toHaveBeenCalled();
+  expect(api.submitTurn).toHaveBeenCalledTimes(1);
+});
+
 test("replaying older messages missing from a paginated snapshot keeps chronological order", async () => {
   const api = apiFixture(); let replay!: () => void;
   const ready = new Promise<void>(resolve => { replay = resolve; });

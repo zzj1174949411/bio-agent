@@ -65,6 +65,8 @@ describe("GeoSearchResults", () => {
 
     expect(screen.getByText("AD brain RNA-seq")).toBeInTheDocument();
     expect(screen.getByText("<untrusted GEO title>")).toBeInTheDocument();
+    expect(screen.getByRole("list").tagName).toBe("OL");
+    expect(screen.getByText(/也可以在聊天中说/)).toHaveTextContent("选第 1 个");
     expect(screen.getByText("还需检查 raw counts 与样本信息。")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "检查 GSE111 的可分析文件" }));
     expect(onSelect).toHaveBeenCalledWith("GSE111", readySearch.revision);

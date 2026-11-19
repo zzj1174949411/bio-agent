@@ -864,7 +864,10 @@ class WorkbenchStore:
                 db, turn.conversation_id, turn.id, "input.required", pending.model_dump(mode="json")
             )
 
-    def accept_response(self, turn_id: UUID, request_id: UUID, revision: int, value: str) -> Turn:
+    def accept_response(
+        self, turn_id: UUID, request_id: UUID, revision: int, value: str,
+        *, dataset_ids: tuple[UUID, ...] = (),
+    ) -> Turn:
         with self._transaction() as db:
             turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
             pending = turn.pending_input
@@ -886,6 +889,7 @@ class WorkbenchStore:
                     turn_id=turn.id,
                     role="user",
                     content=value,
+                    dataset_ids=dataset_ids,
                     created_at=now,
                     updated_at=now,
                 ),

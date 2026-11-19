@@ -259,6 +259,7 @@ def build_dependencies(
     if not isinstance(search_repository_value, GeoSearchRepository):
         raise TypeError("geo_search_repository override must be a GeoSearchRepository")
     search_repository = search_repository_value
+    turn_service.bind_geo_search_repository(search_repository)
     if isinstance(factory, ConfiguredChatFactory):
         factory.bind_geo_search_repository(search_repository)
     geo_repository_value = supplied.get("geo_repository") or GeoRepository(
@@ -267,6 +268,9 @@ def build_dependencies(
     if not isinstance(geo_repository_value, GeoRepository):
         raise TypeError("geo_repository override must be a GeoRepository")
     geo_repository = geo_repository_value
+    turn_service.bind_geo_repository(geo_repository)
+    if isinstance(factory, ConfiguredChatFactory):
+        factory.bind_geo_repository(geo_repository)
     geo_repository.bind_search_repository(search_repository)
     _recover_orphaned_api_runs(
         run_repository,

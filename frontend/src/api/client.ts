@@ -103,8 +103,8 @@ export class ApiClient {
   }
   turn(turnId: string): Promise<Turn> { return this.request(`/workbench/turns/${turnId}`); }
   cancelTurn(turnId: string): Promise<Turn> { return this.request(`/workbench/turns/${turnId}/cancel`, { method: "POST", body: "{}" }); }
-  respondToTurn(turnId: string, requestId: string, revision: number, value: string): Promise<Turn> {
-    return this.request(`/workbench/turns/${turnId}/responses`, { method: "POST", body: JSON.stringify({ request_id: requestId, revision, action: "clarify", value }) });
+  respondToTurn(turnId: string, requestId: string, revision: number, value: string, datasetIds: string[] = []): Promise<Turn> {
+    return this.request(`/workbench/turns/${turnId}/responses`, { method: "POST", body: JSON.stringify({ request_id: requestId, revision, action: "clarify", value, ...(datasetIds.length ? { dataset_ids: datasetIds } : {}) }) });
   }
   approveRun(runId: string, planRevision: number): Promise<Record<string, unknown>> {
     return this.request(`/runs/${runId}/approval`, { method: "POST", body: JSON.stringify({ action: "approve", plan_revision: planRevision }) });

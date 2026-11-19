@@ -94,6 +94,7 @@ class InputResponse(BaseModel):
     revision: int = Field(ge=1, strict=True)
     action: Literal["clarify"]
     value: str = Field(min_length=1, max_length=16384)
+    dataset_ids: tuple[UUID, ...] = Field(default=(), max_length=20)
 
 
 class ContextPreview(BaseModel):
@@ -371,7 +372,8 @@ async def cancel_turn(identity: UUID, deps: Deps) -> Turn:
 @router.post("/turns/{identity}/responses", status_code=202)
 async def respond(identity: UUID, payload: InputResponse, deps: Deps) -> Turn:
     return await deps.turn_service.respond(
-        identity, payload.request_id, payload.revision, payload.action, payload.value
+        identity, payload.request_id, payload.revision, payload.action, payload.value,
+        dataset_ids=payload.dataset_ids,
     )
 
 

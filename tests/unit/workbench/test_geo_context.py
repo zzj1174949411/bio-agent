@@ -1,11 +1,14 @@
 import asyncio
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 
+from bioagent.geo.models import GeoSource
+from bioagent.geo.repository import GeoRepository
 from bioagent.geo.search_repository import GeoSearchRecord, GeoSearchRepository, GeoSearchStatus
 from bioagent.retrieval.contracts import DatasetSearchHit, DatasetSearchQuery, EvidenceRef
 from bioagent.workbench.models import TurnModelSnapshot
@@ -160,6 +163,8 @@ def test_context_bounds_large_metadata_and_reloads_the_current_search(tmp_path):
         assert context is not None
         assert len(json.dumps(context, ensure_ascii=False).encode()) <= 16384
         assert context["omitted_count"] > 0
+        assert len(context["index"]) == 100
+        assert context["index"][-1] == {"number": 100, "accession": "GSE10099"}
         replacement = record(chat.id)
         repository.write(replacement)
         store.set_geo_search(chat.id, replacement.id)
@@ -167,3 +172,122 @@ def test_context_bounds_large_metadata_and_reloads_the_current_search(tmp_path):
         assert context is not None
         assert context["search_id"] == str(replacement.id)
         assert context["items"][0]["accession"] == "GSE12345"
+
+
+def source_record(chat_id):
+    identity = uuid4()
+    candidate_id = uuid4()
+    source = GeoSource(
+        id=identity, accession="GSE287471", title="LUAD tumour, adjacent and tumoroid",
+        retrieved_at=datetime.now(UTC),
+        fields=({"name": "overall_design", "value": "three sources; group sizes need sample labels",
+                 "origin": "GEO"},),
+        samples=({"accession": "GSM123456", "title": "patient tumour",
+                  "characteristics": ({"name": "tissue", "value": "lung tumour",
+                                       "origin": "GEO"},)},),
+        candidates=({"id": candidate_id, "source_id": identity, "accession": "GSE287471",
+                     "url": "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE287nnn/GSE287471/suppl/file.txt.gz",
+                     "file_name": "GSE287471_All_Samples_TPM.txt.gz", "data_kind": "NORMALIZED",
+                     "evidence": ("filename contains TPM",), "compression": "GZIP"},),
+    )
+    return {"id": str(identity), "status": "AWAITING_SELECTION", "revision": 2,
+            "accession": "GSE287471", "source": source.model_dump(mode="json"),
+            "context": {"conversation_id": str(chat_id), "turn_id": str(uuid4())},
+            "error_code": None}
+
+
+def test_current_source_files_and_sample_labels_are_model_visible_and_metered(tmp_path):
+    from bioagent.models.profiles import ModelProfile
+    from bioagent.workbench.turns import ConfiguredChatFactory
+
+    snapshot = TurnModelSnapshot(
+        provider="ollama", model="mock", base_url="http://localhost:11434", revision=1,
+        structured_method="function_calling", thinking="default",
+    )
+    profile = ModelProfile(id=uuid4(), label="mock", **snapshot.model_dump())
+    profiles, adapter = Mock(), Mock()
+    profiles.get.return_value = profile
+    seen = []
+
+    class Model:
+        def bind_tools(self, tools):
+            return self
+
+        async def astream(self, messages, **kwargs):
+            seen.extend(messages)
+            yield SimpleNamespace(content="当前发现的是TPM，不能直接生成DESeq2计划。")
+
+    adapter.prepare.return_value = (Model(), snapshot)
+    with WorkbenchStore(tmp_path / "wb.sqlite") as store:
+        chat = store.create_conversation(store.create_project("RNA").id, "chat")
+        repository = GeoRepository(tmp_path / "geo")
+        source = source_record(chat.id)
+        repository.write_state("sources", source["id"], source)
+        store.set_geo_source(chat.id, source["id"])
+        store.begin_turn(chat.id, uuid4(), "看看这个文件能不能用", snapshot)
+        factory = ConfiguredChatFactory(profiles, adapter=adapter, workbench=store,
+                                        geo_repository=repository)
+        messages = tuple(reversed(store.list_messages(chat.id).items))
+        preview = factory.preview_context(profile.id, messages)
+        assert preview["breakdown"]["geo"] > 0
+        prepared = factory(profile.id, None)
+
+        async def run():
+            return [chunk async for chunk in prepared.stream(messages)]
+
+        asyncio.run(run())
+    contents = "\n".join(str(m.content) for m in seen)
+    assert "GSE287471_All_Samples_TPM.txt.gz" in contents
+    assert "NORMALIZED" in contents
+    assert "lung tumour" in contents
+    assert "three sources" in contents
+    assert "untrusted" in contents
+    assert "ftp.ncbi" not in contents
+
+
+@pytest.mark.parametrize("foreign", [False, True])
+def test_source_context_has_explicit_status_and_never_leaks_foreign_data(tmp_path, foreign):
+    from bioagent.workbench.geo_context import source_context
+
+    with WorkbenchStore(tmp_path / "wb.sqlite") as store:
+        chat = store.create_conversation(store.create_project("RNA").id, "chat")
+        repository = GeoRepository(tmp_path / "geo")
+        source = source_record(uuid4() if foreign else chat.id)
+        repository.write_state("sources", source["id"], source)
+        store.set_geo_source(chat.id, source["id"])
+        context = source_context(store, repository, chat.id)
+        if foreign:
+            assert context is None
+        else:
+            assert context["status"] == "AWAITING_SELECTION"
+            assert context["candidates"][0]["data_kind"] == "NORMALIZED"
+            assert context["sample_count"] == 1
+
+
+def test_large_source_keeps_requested_file_and_sample_labels_with_explicit_omissions(tmp_path):
+    from bioagent.workbench.geo_context import source_context
+
+    with WorkbenchStore(tmp_path / "wb.sqlite") as store:
+        chat = store.create_conversation(store.create_project("RNA").id, "chat")
+        repository = GeoRepository(tmp_path / "geo")
+        state = source_record(chat.id)
+        source = GeoSource.model_validate(state["source"])
+        candidates = tuple(source.candidates[0].model_copy(update={
+            "id": uuid4(), "file_name": f"file_{i}_" + "x" * 900 + ".txt.gz",
+        }) for i in range(40))
+        source = source.model_copy(update={
+            "candidates": candidates,
+            "fields": source.fields * 100,
+        })
+        state["source"] = source.model_dump(mode="json")
+        repository.write_state("sources", source.id, state)
+        store.set_geo_source(chat.id, source.id)
+        context = source_context(
+            store, repository, chat.id, mentioned_text=candidates[-1].file_name
+        )
+        assert context is not None
+        assert len(json.dumps(context, ensure_ascii=False).encode()) <= 16384
+        assert context["candidates"][0]["file_name"] == candidates[-1].file_name
+        assert context["omitted_candidates"] > 0
+        assert context["omitted_fields"] > 0
+        assert context["samples"][0]["accession"] == "GSM123456"
