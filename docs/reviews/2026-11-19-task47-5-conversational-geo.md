@@ -35,3 +35,11 @@
 ## 最终分组验收
 
 其余后端231 passed/23.30s，加上传/GEO规划文件10 passed/96.44s，包含新增审批附件不可变测试。前端163 passed，mypy143、Ruff与typecheck通过；新增聊天输入框序号选择及原GEO→下载确认→映射→审批浏览器2 passed/4.7s（其中原场景与63项全浏览器重复一次，不把重复项加总）。发布构建13文件，Agent脚本为agent-BEpSjMZw.js，未清理旧dist。仅fixture链路与只读现场核验，不声称真实NCBI/供应商模型/统计分析已跑通。
+
+## 发布完成
+
+19文件真实pre-commit全部适用钩子通过，精确暂存及git diff --cached --check通过后提交679038f。提交仅临时指定空hooks目录，避免默认钩子stash用户renv；实际检查没有跳过。发布备份前再次无活跃，10库51表在线备份和旧dist保存后启动原脚本，launcher51520/server40896；没有现存8000进程需要停止。
+
+health200；13静态文件本地/HTTP SHA256一致，原chat上下文预览200/no-store，保留29条消息，估算35,241/131,072约27%，GEO占17,577，窗口1,048,576。之后guard after对比全部51表行数和逐表完整内容摘要，all_tables_preserved=true且无活跃。没有向原chat发消息、调用供应商模型、取消任务或进行R统计分析；原脚本R依赖预检输出若干既有包构建版本提示，启动正常。
+
+静态发布、SQLite备份/前后摘要、原chat额度结果和原脚本日志均位于ignored data/task47-5/live。上线前后renv哈希保持，原screenshots保留。Task65压缩、Task66长期事实及领域执行器扩展尚未实现，见进度下一步。
