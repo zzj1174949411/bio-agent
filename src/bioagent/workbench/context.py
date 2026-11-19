@@ -33,6 +33,7 @@ class ContextRequest:
     capacity_source: str
     output_reserve: int
     headroom: int
+    summary_revision: int | None = None
 
     @classmethod
     def create(
@@ -115,12 +116,12 @@ class ContextRequest:
             "safety_headroom": self.headroom,
             "ratio": tokens / effective if self.context_window and effective > 0 else None,
             "compression_threshold": threshold if self.context_window else None,
-            "compression_enabled": False,
+            "compression_enabled": True,
             "threshold_reached": tokens >= threshold if self.context_window else False,
             "over_budget": effective <= 0 or tokens > effective,
             "request_hash": hashlib.sha256(wire.encode("utf-8")).hexdigest(),
             "message_count": sum(source == "history" for source in self.sources),
-            "summary_revision": None,
+            "summary_revision": self.summary_revision,
         }
 
     def ensure_fits(self) -> None:

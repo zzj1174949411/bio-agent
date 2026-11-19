@@ -50,3 +50,35 @@ test("late old model response cannot replace current model reading", async () =>
   await act(async () => { old(reading()); });
   expect(screen.getByRole("button", { name: "上下文额度：75%，估算" })).toBeInTheDocument();
 });
+
+test("manual compaction reports real before/after usage and keeps the draft", async () => {
+  const api = new ApiClient();
+  vi.spyOn(api, "contextPreview").mockResolvedValueOnce(reading("mock", { compression_enabled: true }))
+    .mockResolvedValue(reading("mock", { compression_enabled: true, ratio: 0.23, summary_revision: 1 }));
+  const compact = vi.fn().mockResolvedValue({ status: "SUCCEEDED", before_tokens: 120000,
+    after_tokens: 30000, summary_revision: 1, usage: reading("mock", { ratio: 0.23, summary_revision: 1 }) });
+  Object.assign(api, { compactContext: compact });
+  render(<ContextMeter api={api} conversationId="c" profileId="m" text="保留草稿" datasetIds={[]} refreshKey="1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "上下文额度：25%，估算" }));
+  fireEvent.click(screen.getByRole("button", { name: "压缩当前聊天" }));
+  await screen.findByText(/120,000 → 30,000/);
+  expect(compact).toHaveBeenCalledWith("c", "m");
+  await screen.findByRole("button", { name: "上下文额度：23%，估算" });
+});
+
+test("late manual preview cannot replace a newer draft reading", async () => {
+  const api = new ApiClient(); let old!: (value: ReturnType<typeof reading>) => void;
+  vi.spyOn(api, "contextPreview").mockResolvedValueOnce(reading("mock", { compression_enabled: true }))
+    .mockImplementationOnce(() => new Promise(resolve => { old = resolve; }))
+    .mockResolvedValue(reading("mock", { compression_enabled: true, ratio: 0.5 }));
+  Object.assign(api, { compactContext: vi.fn().mockResolvedValue({ status: "SUCCEEDED", before_tokens: 120000, after_tokens: 30000 }) });
+  const props = { api, conversationId: "c", profileId: "m", datasetIds: [], refreshKey: "1" };
+  const view = render(<ContextMeter {...props} text="D1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "上下文额度：25%，估算" }));
+  fireEvent.click(screen.getByRole("button", { name: "压缩当前聊天" }));
+  await waitFor(() => expect(api.contextPreview).toHaveBeenCalledTimes(2));
+  view.rerender(<ContextMeter {...props} text="D2" />);
+  await screen.findByRole("button", { name: "上下文额度：50%，估算" });
+  await act(async () => { old(reading("old", { ratio: 0.1 })); });
+  expect(screen.getByRole("button", { name: "上下文额度：50%，估算" })).toBeInTheDocument();
+});

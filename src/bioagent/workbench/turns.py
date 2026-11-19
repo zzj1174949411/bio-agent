@@ -5,10 +5,10 @@ import json
 import re
 from collections import Counter, deque
 from collections.abc import AsyncGenerator, Callable
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from uuid import UUID, uuid4
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -37,7 +37,13 @@ from bioagent.workbench.actions import (
     LoadSkillAction,
     McpCallAction,
     PlanAnalysisAction,
+    ReadContextAction,
     parse_action,
+)
+from bioagent.workbench.compaction import (
+    ContextCompactor,
+    bounded_context_stream,
+    project_request,
 )
 from bioagent.workbench.context import ContextRequest, context_history
 from bioagent.workbench.geo_context import catalog_context, source_context
@@ -102,6 +108,18 @@ _GEO_TOOLS: tuple[dict[str, object], ...] = (
                 "properties": {"question": {"type": "string", "minLength": 1, "maxLength": 4096}},
                 "required": ["question"],
                 "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_context_record",
+            "description": "Read one cited original message in this conversation by message ID.",
+            "parameters": {
+                "type": "object", "properties": {
+                    "message_id": {"type": "string", "format": "uuid"},
+                }, "required": ["message_id"], "additionalProperties": False,
             },
         },
     },
@@ -191,6 +209,8 @@ def _validated_geo_action(name: object, args: object) -> dict[str, object]:
 def _validated_model_action(
     name: object, args: object, mcp_names: dict[str, str]
 ) -> dict[str, object]:
+    if name == "read_context_record" and isinstance(args, dict) and "kind" not in args:
+        return ReadContextAction.model_validate({"kind": name, **args}).model_dump(mode="json")
     if name == "knowledge_ask" and isinstance(args, dict) and "kind" not in args:
         return KnowledgeAskAction.model_validate({"kind": name, **args}).model_dump(mode="json")
     if name == "plan_analysis" and isinstance(args, dict) and "kind" not in args:
@@ -236,12 +256,19 @@ class ConfiguredChatFactory:
         self._workbench = workbench
         self._geo_search_repository = geo_search_repository
         self._geo_repository = geo_repository
+        self._run_reader: Callable[[str], dict[str, Any]] | None = None
 
     def bind_geo_search_repository(self, repository: GeoSearchRepository) -> None:
         self._geo_search_repository = repository
 
     def bind_geo_repository(self, repository: GeoRepository) -> None:
         self._geo_repository = repository
+
+    def _chat_tools(self, knowledge: bool = False) -> list[dict[str, object]]:
+        return [tool for tool in (_GEO_TOOLS if knowledge else _GEO_TOOLS[1:])
+                if self._workbench or cast(dict[str, object], tool["function"])["name"] != (
+                    "read_context_record"
+                )]
 
     def _directory(self) -> tuple[
         list[dict[str, object]], dict[str, str], list[dict[str, object]], list[dict[str, object]]
@@ -435,7 +462,69 @@ class ConfiguredChatFactory:
             "system" if i == 0 else "geo" if m.type == "system" else "history"
             for i, m in enumerate(prompt)
         )
-        return ContextRequest.create(snapshot, metadata, entries, tuple(tools), sources=sources)
+        request = ContextRequest.create(snapshot, metadata, entries, tuple(tools), sources=sources)
+        if latest_user and self._workbench:
+            from dataclasses import replace
+
+            authority = self._workbench.compactions.authority(latest_user.conversation_id)
+            if self._run_reader:
+                state = json.loads(authority)
+                facts = []
+                for reference in state["turn_references"]:
+                    if not reference.get("run_id"):
+                        continue
+                    try:
+                        run = self._run_reader(reference["run_id"])
+                    except Exception:
+                        facts.append({"run_id": reference["run_id"], "unavailable": True})
+                        continue
+                    selected = {key: run.get(key) for key in (
+                        "run_id", "dataset_id", "status", "plan", "plan_revision",
+                        "approval", "attempt_id", "summary", "qc",
+                    )} if isinstance(run, dict) else {"unavailable": True}
+                    rendered = json.dumps(selected, ensure_ascii=False, sort_keys=True)
+                    if len(rendered.encode()) <= 8192:
+                        facts.append(selected)
+                    else:
+                        from bioagent.workbench.compaction_store import digest
+
+                        facts.append({"run_id": reference["run_id"], "state_hash": digest(selected),
+                                      "omitted": "Run state exceeds context limit; read original."})
+                state["run_state"] = facts
+                authority = json.dumps(state, ensure_ascii=False, sort_keys=True)
+            boundary = len(request.entries) - len(messages)
+            request = replace(
+                request, entries=(*request.entries[:boundary], ("system", authority),
+                                  *request.entries[boundary:]),
+                sources=(*request.sources[:boundary], "authority", *request.sources[boundary:]),
+            )
+            request = project_request(
+                request, messages, self._workbench.compactions.summary(latest_user.conversation_id)
+            )
+        return request
+
+    async def compact_context(
+        self, identity: UUID, messages: tuple[Message, ...],
+    ) -> dict[str, Any]:
+        if not self._workbench or not messages:
+            raise WorkbenchError("COMPACTION_NOTHING_TO_COMPACT")
+        profile = self._profiles.get(identity)
+        if self.preview_context(identity, messages)["context_window"] is None:
+            raise WorkbenchError("COMPACTION_CAPACITY_UNKNOWN")
+        model, snapshot = self._adapter.prepare(identity, None)
+        mcp, names, directory, skills = self._directory()
+        latest = next((m for m in reversed(messages) if m.role == "user"), None)
+        tools = self._chat_tools(bool(latest and latest.knowledge_base_ids)) + mcp
+        result = await ContextCompactor(self._workbench).compact(
+            messages[-1].conversation_id, messages,
+            lambda items: self._request(snapshot, profile.catalog_metadata, items,
+                                        directory, skills, tools), model, force=True,
+            profile_id=identity, retry_failed=True,
+            validate=lambda: self._profiles.get(identity) == profile and (
+                self._directory() == (mcp, names, directory, skills)
+            ),
+        )
+        return {**result, "usage": self.preview_context(identity, messages)}
 
     def preview_context(
         self, identity: UUID, messages: tuple[Message, ...]
@@ -443,12 +532,16 @@ class ConfiguredChatFactory:
         profile = self._profiles.get(identity)
         mcp_tools, _, tool_summary, skill_summary = self._directory()
         latest = next((m for m in reversed(messages) if m.role == "user"), None)
-        tools = list(_GEO_TOOLS if latest and latest.knowledge_base_ids else _GEO_TOOLS[1:])
+        tools = self._chat_tools(bool(latest and latest.knowledge_base_ids))
         request = self._request(
             profile.snapshot(), profile.catalog_metadata, messages,
             tool_summary, skill_summary, tools + mcp_tools,
         )
-        return {**request.measurement(), "profile_id": str(identity), "phase": "preview"}
+        status = self._workbench.compactions.public_status(latest.conversation_id) if (
+            self._workbench and latest
+        ) else {}
+        return {**request.measurement(), **status,
+                "profile_id": str(identity), "phase": "preview"}
 
     def __call__(self, identity: UUID, fixed: TurnModelSnapshot | None) -> PreparedChat:
         model, snapshot = self._adapter.prepare(identity, fixed)
@@ -461,7 +554,7 @@ class ConfiguredChatFactory:
         bind_tools = getattr(model, "bind_tools", None)
         if callable(bind_tools):
             try:
-                action_model = bind_tools(list(_GEO_TOOLS[1:]) + mcp_tools)
+                action_model = bind_tools(self._chat_tools() + mcp_tools)
                 native_tools = True
             except (NotImplementedError, TypeError):
                 # Providers without native tool calls retain text-only chat;
@@ -477,10 +570,10 @@ class ConfiguredChatFactory:
             )
             selected_bases = latest_user.knowledge_base_ids if latest_user else ()
             turn_model = action_model
-            tools = list(_GEO_TOOLS[1:]) + mcp_tools if native_tools else []
+            tools = self._chat_tools() + mcp_tools if native_tools else []
             if selected_bases and callable(bind_tools):
                 try:
-                    selected_tools = list(_GEO_TOOLS) + mcp_tools
+                    selected_tools = self._chat_tools(True) + mcp_tools
                     turn_model = bind_tools(selected_tools)
                     tools = selected_tools
                 except (NotImplementedError, TypeError):
@@ -488,14 +581,28 @@ class ConfiguredChatFactory:
             request = self._request(
                 snapshot, metadata, messages, tool_summary, skill_summary, tools
             )
+            if latest_user and self._workbench and request.measurement()["threshold_reached"]:
+                with suppress(WorkbenchError):
+                    await ContextCompactor(self._workbench).compact(
+                        latest_user.conversation_id, messages,
+                        lambda items: self._request(
+                            snapshot, metadata, items, tool_summary, skill_summary, tools
+                        ), model, profile_id=identity,
+                        validate=lambda: self._profiles.get(identity) == profile and (
+                            self._directory() == (mcp_tools, mcp_names, tool_summary, skill_summary)
+                        ),
+                    )
+                request = self._request(
+                    snapshot, metadata, messages, tool_summary, skill_summary, tools
+                )
             if latest_user and self._workbench:
                 self._workbench.append_event(
                     latest_user.conversation_id, latest_user.turn_id, "context.updated",
                     {**request.measurement(), "profile_id": str(identity), "phase": "prepared",
-                     "turn_id": str(latest_user.turn_id)},
+                     "turn_id": str(latest_user.turn_id),
+                     **self._workbench.compactions.public_status(latest_user.conversation_id)},
                 )
             request.ensure_fits()
-            prompt = request.prompt()
             output_options = (
                 {"options": {"num_predict": request.output_reserve}}
                 if snapshot.provider == "ollama" else {"max_tokens": request.output_reserve}
@@ -507,11 +614,40 @@ class ConfiguredChatFactory:
                 str(self._workbench.get_conversation(latest_user.conversation_id).project_id)
                 if self._workbench and latest_user else None
             )
-            async for chunk in tracked_stream(
-                turn_model.astream(prompt, **output_options), source="agent_chat",
-                project_id=project_id,
-                task_id=str(latest_user.turn_id) if latest_user and latest_user.turn_id else None,
-            ):
+            async def recover_context() -> ContextRequest:
+                if not latest_user or not self._workbench:
+                    raise WorkbenchError("CONTEXT_BUDGET_EXCEEDED")
+                last = self._workbench.compactions.latest(latest_user.conversation_id)
+                if last and last["request_hash"] == request.measurement()["request_hash"]:
+                    raise WorkbenchError("COMPACTION_PREVIOUS_ATTEMPT_FAILED")
+                await ContextCompactor(self._workbench).compact(
+                    latest_user.conversation_id, messages,
+                    lambda items: self._request(
+                        snapshot, metadata, items, tool_summary, skill_summary, tools
+                    ), model, force=True, profile_id=identity,
+                    validate=lambda: self._profiles.get(identity) == profile and (
+                        self._directory() == (mcp_tools, mcp_names, tool_summary, skill_summary)
+                    ),
+                )
+                updated = self._request(
+                    snapshot, metadata, messages, tool_summary, skill_summary, tools
+                )
+                updated.ensure_fits()
+                return updated
+
+            async def provider_stream(current: ContextRequest) -> AsyncGenerator[Any, None]:
+                if latest_user and self._workbench:
+                    turn = self._workbench.get_turn(latest_user.turn_id)
+                    if turn.cancel_requested or turn.status == TurnStatus.CANCELLED:
+                        raise WorkbenchError("COMPACTION_CANCELLED")
+                async for chunk in tracked_stream(
+                    turn_model.astream(current.prompt(), **output_options), source="agent_chat",
+                    project_id=project_id,
+                    task_id=str(latest_user.turn_id) if latest_user else None,
+                ):
+                    yield chunk
+
+            async for chunk in bounded_context_stream(request, provider_stream, recover_context):
                 # LangChain repairs partial JSON in tool_calls, losing the original
                 # fragment and index. Only fall back to it for complete provider calls.
                 calls = getattr(chunk, "tool_call_chunks", ()) or getattr(chunk, "tool_calls", ())
@@ -604,6 +740,7 @@ class TurnService:
         self._submit_lock = asyncio.Lock()
         self._workers: list[asyncio.Task[None]] = []
         self._running: dict[UUID, asyncio.Task[None]] = {}
+        self._compacting: set[asyncio.Task[Any]] = set()
         self._closed = False
         self._analysis = analysis
         self._geo = geo
@@ -644,6 +781,33 @@ class TurnService:
 
     def bind_analysis(self, analysis: object) -> None:
         self._analysis = analysis
+        reader = getattr(analysis, "read_run", None)
+        if isinstance(self._prepare, ConfiguredChatFactory) and callable(reader):
+            self._prepare._run_reader = reader
+
+    async def compact_context(
+        self, conversation_id: UUID, profile_id: UUID | None,
+    ) -> dict[str, Any]:
+        if not isinstance(self._prepare, ConfiguredChatFactory):
+            raise WorkbenchError("CONTEXT_UNAVAILABLE")
+        chat = self.store.get_conversation(conversation_id)
+        if chat.deleted or self.store.get_project(chat.project_id).deleted:
+            raise WorkbenchError("WORKBENCH_DELETED")
+        if self.store.active_turn(chat.id):
+            raise WorkbenchError("TURN_BUSY")
+        selected = profile_id or chat.selected_profile_id
+        if selected is None:
+            raise WorkbenchError("MODEL_NOT_CONFIGURED")
+        task = asyncio.current_task()
+        if task:
+            self._compacting.add(task)
+        try:
+            return await self._prepare.compact_context(
+                selected, context_history(self.store, chat.id)
+            )
+        finally:
+            if task:
+                self._compacting.discard(task)
 
     def bind_geo(self, geo: GeoConversationService) -> None:
         self._geo = geo
@@ -747,6 +911,7 @@ class TurnService:
         if self._workers:
             return
         self.store.interrupt_unfinished()
+        self.store.compactions.interrupt()
         # An approval is a one-turn capability.  A process restart must not
         # replay it against a newly constructed model context.
         if self._gateway is not None:
@@ -759,9 +924,11 @@ class TurnService:
         self._closed = True
         self.store.interrupt_unfinished()
         self._pending.clear()
-        for task in (*self._workers, *self._running.values()):
+        for task in (*self._workers, *self._running.values(), *self._compacting):
             task.cancel()
-        await asyncio.gather(*self._workers, *self._running.values(), return_exceptions=True)
+        await asyncio.gather(
+            *self._workers, *self._running.values(), *self._compacting, return_exceptions=True
+        )
 
     def _capacity(self) -> None:
         if self._closed or not self._workers:

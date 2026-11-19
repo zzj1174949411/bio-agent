@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 from bioagent.knowledge.snapshots import WikiSnapshot
 from bioagent.models.diagnostics import ModelDiagnostic
+from bioagent.workbench.compaction_store import CompactionStore
 from bioagent.workbench.models import (
     Conversation,
     Event,
@@ -68,6 +69,15 @@ _MIGRATIONS = (
             conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
             owner_token_sha256 TEXT NOT NULL)""",
     ),
+    (
+        """CREATE TABLE chat_summaries (
+            conversation_id TEXT PRIMARY KEY REFERENCES conversations(id), record TEXT NOT NULL)""",
+        """CREATE TABLE context_compaction_attempts (
+            id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id),
+            status TEXT NOT NULL, record TEXT NOT NULL)""",
+        """CREATE UNIQUE INDEX one_compaction ON context_compaction_attempts(conversation_id)
+            WHERE status='RUNNING'""",
+    ),
 )
 _TRANSITIONS = {
     TurnStatus.QUEUED: {TurnStatus.RUNNING, TurnStatus.FAILED, TurnStatus.CANCELLED},
@@ -111,6 +121,7 @@ class WorkbenchStore:
         try:
             self._db.execute("PRAGMA foreign_keys = ON")
             self._migrate()
+            self.compactions = CompactionStore(self)
         except BaseException:
             self._db.close()
             raise
@@ -172,6 +183,9 @@ class WorkbenchStore:
                 "turn_request_once",
                 "one_active_turn",
                 "event_sequence",
+                "chat_summaries",
+                "context_compaction_attempts",
+                "one_compaction",
             }
             objects = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
             if not required <= objects:
@@ -434,6 +448,11 @@ class WorkbenchStore:
                 if duplicate["request_hash"] != fingerprint:
                     raise ValueError("REQUEST_ID_CONFLICT")
                 return Turn.model_validate_json(duplicate["record"])
+            if db.execute(
+                "SELECT 1 FROM context_compaction_attempts WHERE conversation_id=? "
+                "AND status='RUNNING'", (_id(conversation_id),),
+            ).fetchone():
+                raise WorkbenchError("COMPACTION_BUSY")
             active = db.execute(
                 """SELECT 1 FROM turns WHERE conversation_id=?
                                    AND status IN ('QUEUED','RUNNING','WAITING_USER')""",
@@ -1075,10 +1094,11 @@ class WorkbenchStore:
         cursor: str | None,
         scope_column: str | None = None,
         scope_id: UUID | str | None = None,
+        *, extra: str | None = None,
     ) -> Page[T]:
         _limit(limit)
         scope = f"{table}:{_id(scope_id) if scope_id is not None else ''}"
-        clauses = []
+        clauses = [extra] if extra else []
         params: list[object] = []
         if scope_column is not None and scope_id is not None:
             clauses.append(f"{scope_column}=?")
@@ -1158,5 +1178,6 @@ class WorkbenchStore:
                 self._db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND"
             )
             return self._page(
-                "messages", Message, limit, cursor, "conversation_id", conversation_id
+                "messages", Message, limit, cursor, "conversation_id", conversation_id,
+                extra="COALESCE(json_extract(record, '$.context_only'), 0)=0",
             )

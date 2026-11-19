@@ -133,6 +133,8 @@ class Message(TimedRecord):
     partial: bool = False
     knowledge_ask_id: UUID | None = None
     knowledge_base_ids: tuple[UUID, ...] = ()
+    context_only: bool = False
+    context_kind: Literal["chat", "tool_result", "skill"] = "chat"
 
     @field_validator("content")
     @classmethod

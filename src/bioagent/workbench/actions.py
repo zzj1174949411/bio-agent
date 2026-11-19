@@ -74,6 +74,11 @@ class LoadSkillAction(_Action):
     skill_id: UUID
 
 
+class ReadContextAction(_Action):
+    kind: Literal["read_context_record"]
+    message_id: UUID
+
+
 AssistantAction = Annotated[
     AnswerAction
     | KnowledgeAskAction
@@ -83,7 +88,8 @@ AssistantAction = Annotated[
     | DatasetSearchAction
     | GeoImportAction
     | McpCallAction
-    | LoadSkillAction,
+    | LoadSkillAction
+    | ReadContextAction,
     Field(discriminator="kind"),
 ]
 _ACTION_ADAPTER: TypeAdapter[AssistantAction] = TypeAdapter(AssistantAction)
@@ -101,5 +107,6 @@ def parse_action(
     | GeoImportAction
     | McpCallAction
     | LoadSkillAction
+    | ReadContextAction
 ):
     return _ACTION_ADAPTER.validate_python(value)

@@ -235,7 +235,7 @@ def build_dependencies(
     turn_service = TurnService(
         workbench,
         factory,
-        tool_loop=ToolLoop(gateway, extension_store),
+        tool_loop=ToolLoop(gateway, extension_store, workbench=workbench),
         gateway=gateway,
     )
     project_root = Path(__file__).resolve().parents[3]

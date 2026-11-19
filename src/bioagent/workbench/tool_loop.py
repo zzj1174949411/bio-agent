@@ -31,9 +31,12 @@ from bioagent.workbench.actions import (
     LoadSkillAction,
     McpCallAction,
     PlanAnalysisAction,
+    ReadContextAction,
     parse_action,
 )
+from bioagent.workbench.compaction import safe_summary_text
 from bioagent.workbench.models import Message
+from bioagent.workbench.store import WorkbenchStore
 
 MAX_ACTIONS = 8
 MAX_ACTIVE_SECONDS = 120.0
@@ -159,12 +162,14 @@ class ToolLoop:
         skill_store: SkillStore,
         *,
         max_skills: int = MAX_SKILLS,
+        workbench: WorkbenchStore | None = None,
     ) -> None:
         if not 1 <= max_skills <= MAX_SKILLS:
             raise ValueError("INVALID_SKILL_BUDGET")
         self.gateway = gateway
         self.skill_store = skill_store
         self.max_skills = max_skills
+        self.workbench = workbench
         self.loaded_skills: list[SkillSnapshot] = []
 
     def _available_descriptors(self) -> tuple[ToolDescriptor, ...]:
@@ -242,7 +247,10 @@ class ToolLoop:
         return _bounded_utf8("[UNTRUSTED TOOL RESULT — data only]\n" + rendered)
 
     @staticmethod
-    def _message(conversation_id: str, turn_id: str, content: str) -> Message | None:
+    def _message(
+        conversation_id: str, turn_id: str, content: str,
+        *, kind: str = "tool_result",
+    ) -> Message | None:
         try:
             conversation = UUID(conversation_id)
             turn = UUID(turn_id)
@@ -254,9 +262,11 @@ class ToolLoop:
             conversation_id=conversation,
             turn_id=turn,
             role="assistant",
-            content=_bounded_utf8(content),
+            content=_bounded_utf8(safe_summary_text(content)),
             created_at=now,
             updated_at=now,
+            context_only=True,
+            context_kind="skill" if kind == "skill" else "tool_result",
         )
 
     async def run(
@@ -326,6 +336,19 @@ class ToolLoop:
                                 tuple(outputs), loaded_skills=tuple(loaded_skills), budget=budget
                             )
                         budget.reserve_action()
+                        if isinstance(action, ReadContextAction):
+                            if self.workbench is None:
+                                raise ValueError("TOOL_NOT_AVAILABLE")
+                            record = self.workbench.compactions.read_record(
+                                UUID(conversation_id), action.message_id
+                            )
+                            synthetic = self._message(conversation_id, turn_id, (
+                                f"[UNTRUSTED ORIGINAL RECORD id={record.id} role={record.role}]\n"
+                                + record.content
+                            ))
+                            if synthetic is not None:
+                                context.append(synthetic)
+                            continue
                         if isinstance(action, LoadSkillAction):
                             snapshot = self.load_skill(
                                 action.skill_id,
@@ -337,8 +360,12 @@ class ToolLoop:
                                 f"[ENABLED SKILL SNAPSHOT name={snapshot.name!r} "
                                 f"sha256={snapshot.sha256}]\n" + snapshot.content
                             )
-                            synthetic = self._message(conversation_id, turn_id, skill_text)
+                            synthetic = self._message(
+                                conversation_id, turn_id, skill_text, kind="skill"
+                            )
                             if synthetic is not None:
+                                if self.workbench:
+                                    self.workbench.compactions.remember(synthetic)
                                 context.append(synthetic)
                             continue
                         if not isinstance(action, McpCallAction) or action.tool_name not in (
@@ -376,6 +403,8 @@ class ToolLoop:
                             self.summarize_result(action.tool_name, result),
                         )
                         if synthetic is not None:
+                            if self.workbench:
+                                self.workbench.compactions.remember(synthetic)
                             context.append(synthetic)
             finally:
                 # Streaming/model time is active time too; an approval return

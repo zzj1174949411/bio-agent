@@ -1,5 +1,6 @@
 """Project/chat HTTP API; streamed events are durable, not workflow commands."""
 
+import asyncio
 from html import escape
 from pathlib import Path
 from typing import Annotated, Literal
@@ -101,6 +102,11 @@ class ContextPreview(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(default="", max_length=16384)
     dataset_ids: tuple[UUID, ...] = Field(default=(), max_length=20)
+    profile_id: UUID | None = None
+
+
+class CompactContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     profile_id: UUID | None = None
 
 
@@ -357,6 +363,30 @@ def preview_context(
     return deps.turn_service.preview_context(
         identity, payload.text, payload.dataset_ids, payload.profile_id
     )
+
+
+@router.post("/conversations/{identity}/compact")
+async def compact_context(
+    identity: UUID, payload: CompactContext, request: Request, response: Response, deps: Deps
+) -> dict[str, object]:
+    _prepare_local_access(identity, request, response, deps)
+    response.headers["Cache-Control"] = "no-store"
+    task = asyncio.create_task(deps.turn_service.compact_context(identity, payload.profile_id))
+
+    async def watch_disconnect() -> None:
+        while not task.done():
+            if await request.is_disconnected():
+                task.cancel()
+                return
+            await asyncio.sleep(.2)
+
+    watcher = asyncio.create_task(watch_disconnect())
+    try:
+        return await task
+    finally:
+        task.cancel()
+        watcher.cancel()
+        await asyncio.gather(task, watcher, return_exceptions=True)
 
 
 @router.get("/turns/{identity}")

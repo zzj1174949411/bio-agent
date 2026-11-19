@@ -41,4 +41,6 @@ export type ContextUsage = {
   safety_headroom: number; ratio: number | null; compression_threshold: number | null;
   compression_enabled: boolean; threshold_reached: boolean; over_budget: boolean;
   request_hash: string; message_count: number; summary_revision: number | null;
+  compaction_status?: string; compaction_error?: string;
+  before_tokens?: number; after_tokens?: number;
 };

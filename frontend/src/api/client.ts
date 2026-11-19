@@ -98,6 +98,13 @@ export class ApiClient {
       method: "POST", body: JSON.stringify({ text, dataset_ids: datasetIds, profile_id: profileId }),
     });
   }
+  compactContext(conversationId: string, profileId: string): Promise<{
+    status: string; before_tokens: number; after_tokens: number; summary_revision: number; usage: import("./types").ContextUsage;
+  }> {
+    return this.request(`/workbench/conversations/${encodeURIComponent(conversationId)}/compact`, {
+      method: "POST", body: JSON.stringify({ profile_id: profileId }),
+    });
+  }
   submitTurn(conversationId: string, text: string, datasetIds: string[] = [], profileId?: string): Promise<Turn> {
     return this.request(`/workbench/conversations/${conversationId}/turns`, { method: "POST", body: JSON.stringify({ client_request_id: crypto.randomUUID(), text, dataset_ids: datasetIds, profile_id: profileId }) });
   }
