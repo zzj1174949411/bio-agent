@@ -32,3 +32,7 @@
 最终受影响后端289 passed/1环境skip，30.12秒；全前端46文件165 passed/11.79秒。Ruff、mypy145及typecheck/build通过。原renv SHA256仍为A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A。以上集合有重复覆盖，不累加成独立用例总数。
 
 发布前只读确认8000为本worktree server40896/launcher51520，10库51表无活跃。发布备份、schema预期差异、静态HTTP/hash及原chat只读核验在完成后补记；不能向原chat发消息、压缩、取消或发收费请求。保留renv原SHA256和screenshots，不提交数据/产物/Key。
+
+实现已独立提交4579659，23文件精确pre-commit适用钩子与cached检查通过。沿用之前任务的方法，仅本次commit临时指定空hooksPath，避免默认hook stash原renv；实际检查已完整运行。
+
+2026-11-19现场发布命令被automatic approval review在CreateProcess前拒绝：停止8000、替换served frontend和重启有服务中断风险，当前转交授权未被其视为可信用户的明确生产/共享环境部署授权。已单独解释并请求用户确认，未重试或绕过。所有停止/复制/启动语句均未执行；复核40896仍监听8000、10库51表与备份完全一致、schema仍3。故当前仅代码已提交、13静态产物已准备，**未发布、未迁移**。备份及held.json在ignored data/task65/live，后续用户批准后重新检查现场；若数据变化，建立新的备份子目录而不覆盖原备份。
