@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -27,6 +27,8 @@ from bioagent.workflows.models import (
 from bioagent.workflows.store import WorkflowStore
 
 Publication = Callable[[UUID], AbstractContextManager[bool]]
+DraftPublication = Callable[[], AbstractContextManager[None]]
+EvidenceGuard = Callable[[UUID, tuple[UUID, ...]], AbstractContextManager[None]]
 logger = logging.getLogger(__name__)
 
 
@@ -91,19 +93,26 @@ def prepare_plan(
 
 class WorkflowService:
     def __init__(
-        self, store: WorkflowStore, catalog: CapabilityCatalog, adapter: StepAdapter
+        self, store: WorkflowStore, catalog: CapabilityCatalog, adapter: StepAdapter, *,
+        method_evidence_guard: EvidenceGuard | None = None,
     ) -> None:
         self.store = store
         self._catalog = catalog
         self._adapter = adapter
+        self._method_evidence_guard = method_evidence_guard
         self._lock = RLock()
 
     def create(
-        self, draft: WorkflowDraft, *, conversation_id: UUID | None = None
+        self, draft: WorkflowDraft, *, conversation_id: UUID | None = None,
+        publication: DraftPublication | None = None,
     ) -> WorkflowRun:
         plan = prepare_plan(draft, self._catalog, self._adapter.input_hashes)
-        run = WorkflowRun.new(uuid4(), plan, datetime.now(UTC), conversation_id=conversation_id)
-        self.store.create(run)
+        run = WorkflowRun.new(
+            uuid4(), plan, datetime.now(UTC), conversation_id=conversation_id,
+            verify_method_evidence=publication is not None,
+        )
+        with publication() if publication is not None else nullcontext():
+            self.store.create(run)
         return run
 
     def _current(self, identity: UUID, revision: int) -> WorkflowRun:
@@ -160,9 +169,18 @@ class WorkflowService:
                 raise WorkflowConflict("WORKFLOW_PLAN_MISMATCH")
             if run.approved:
                 return run
-            for step in run.plan.steps:
-                self._validate_snapshot(step)
-            return self._save(run, "APPROVED", approved_at=datetime.now(UTC))
+            evidence = tuple(dict.fromkeys(
+                identity for step in run.plan.steps for identity in step.step.tool.method_evidence
+            ))
+            guard: AbstractContextManager[None] = nullcontext()
+            if run.verify_method_evidence and evidence:
+                if run.conversation_id is None or self._method_evidence_guard is None:
+                    raise WorkflowConflict("WORKFLOW_EVIDENCE_UNAVAILABLE")
+                guard = self._method_evidence_guard(run.conversation_id, evidence)
+            with guard:
+                for step in run.plan.steps:
+                    self._validate_snapshot(step)
+                return self._save(run, "APPROVED", approved_at=datetime.now(UTC))
 
     def _observe(
         self, run: WorkflowRun, item: StepRun, step: PreparedStep
@@ -274,7 +292,10 @@ class WorkflowService:
                     run = self._observe(run, item, prepared)
             return run
 
-    def revise(self, identity: UUID, revision: int, draft: WorkflowDraft) -> WorkflowRun:
+    def revise(
+        self, identity: UUID, revision: int, draft: WorkflowDraft, *,
+        publication: DraftPublication | None = None,
+    ) -> WorkflowRun:
         with self._lock:
             prev = self._current(identity, revision)
             # Approval is impossible before a child run ID is durably published.
@@ -288,6 +309,7 @@ class WorkflowService:
             new = WorkflowRun.new(
                 identity, plan, datetime.now(UTC), revision=revision + 1,
                 conversation_id=prev.conversation_id,
+                verify_method_evidence=prev.verify_method_evidence or publication is not None,
             )
             original_steps = {item.step_id: item for item in prev.steps}
             old_plan = {entry.step.id: entry for entry in prev.plan.steps}
@@ -309,7 +331,8 @@ class WorkflowService:
             new = new.model_copy(update={
                 "steps": tuple(reused.get(item.step_id, item) for item in new.steps),
             })
-            self.store.create(new, previous=prev)
+            with publication() if publication is not None else nullcontext():
+                self.store.create(new, previous=prev)
             return new
 
     @contextmanager

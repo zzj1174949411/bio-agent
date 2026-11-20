@@ -2,7 +2,14 @@ export type Project = { id: string; title: string; archived: boolean; deleted?: 
 export type ModelDiagnostic = { stage: "preparing" | "chat" | "retrieving" | "generating" | "validating" | "probe"; exception_category: "timeout" | "connection" | "http" | "validation" | "protocol" | "internal"; http_status: number | null; request_id: string | null };
 export type Conversation = Project & { selected_evidence_bundle_ids?: string[]; project_id: string; selected_profile_id: string | null; geo_source_id?: string | null; geo_search_id?: string | null; selected_knowledge_base_ids?: string[]; knowledge_mode?: "rag" | "hybrid" };
 export type Message = { id: string; role: "user" | "assistant"; content: string; partial: boolean; dataset_ids: string[]; turn_id?: string; knowledge_ask_id?: string | null };
-export type Turn = { id: string; status: string; run_id: string | null; updated_at?: string; error_code?: string | null; diagnostic?: ModelDiagnostic | null; input_revision: number; pending_input: { request_id: string; revision: number; question: string } | null; pending_tool_call?: Record<string, unknown> | null };
+export type TurnRouting = {
+  route: "llm" | "rag" | "chat_memory" | "controlled" | "rag_then_workflow" | "clarify" |
+    "legacy_actions" | "geo_selection" | "resume" | "not_dispatched" | null;
+  source: "jev" | "legacy" | "deterministic";
+  reason_code: string;
+  workflow_status?: "pending_evidence" | "pending_plan" | "awaiting_approval" | "blocked" | "cancelled" | null;
+};
+export type Turn = { id: string; status: string; run_id: string | null; updated_at?: string; error_code?: string | null; diagnostic?: ModelDiagnostic | null; input_revision: number; pending_input: { request_id: string; revision: number; question: string } | null; pending_tool_call?: Record<string, unknown> | null; routing?: TurnRouting | null };
 export type ModelProfile = { connection_id?: string | null; connection_label?: string; catalog_metadata?: Record<string,unknown>; id: string; label: string; provider: string; model: string; base_url: string; credential_configured: boolean; credential_error?: string; read_only?: boolean; revision?: number; structured_method?: string; thinking?: string };
 export type DatasetOption = { id: string; label: string };
 export type ProfileOption = { id: string; label: string; model?: string; connection_label?: string };

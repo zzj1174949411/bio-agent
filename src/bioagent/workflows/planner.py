@@ -1,7 +1,8 @@
 """Resolve a chat proposal against user intent and conversation-owned references."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager
 from uuid import UUID
 
 from bioagent.workbench.models import Message, Turn, WorkbenchError
@@ -35,12 +36,15 @@ class WorkflowPlanner:
         self.service = service
 
     def propose(
-        self, turn: Turn, action: PlanWorkflowAction, messages: tuple[Message, ...]
+        self, turn: Turn, action: PlanWorkflowAction, messages: tuple[Message, ...], *,
+        publication: Callable[[], AbstractContextManager[None]] | None = None,
     ) -> WorkflowRun:
         user_messages = tuple(message for message in messages if message.role == "user")
         own_turn = tuple(message for message in user_messages if message.turn_id == turn.id)
         datasets = {key for message in user_messages for key in message.dataset_ids}
         evidence = set(turn.frozen_evidence_bundle_ids)
+        if publication is not None and turn.derived_method_evidence_id is not None:
+            evidence.add(turn.derived_method_evidence_id)
         explicit = _explicit_choice(own_turn)
         latest = self.service.store.latest(turn.conversation_id)
         previous = {}
@@ -69,11 +73,19 @@ class WorkflowPlanner:
                 "tool": choice.model_copy(update={"method_evidence": evidence_refs}),
             }))
         draft = action.draft.model_copy(update={"steps": tuple(steps)})
+        if publication is not None and not any(
+            evidence.intersection(step.tool.method_evidence) for step in draft.steps
+        ):
+            raise WorkbenchError("METHOD_EVIDENCE_NOT_SELECTED")
         if action.workflow_id is not None and action.revision is not None:
-            return self.service.revise(action.workflow_id, action.revision, draft)
+            return self.service.revise(
+                action.workflow_id, action.revision, draft, publication=publication,
+            )
         if latest is not None and latest.status in {"APPROVED", "RUNNING", "NEEDS_REVIEW"}:
             raise WorkflowConflict("WORKFLOW_ACTIVE_OR_UNKNOWN")
-        return self.service.create(draft, conversation_id=turn.conversation_id)
+        return self.service.create(
+            draft, conversation_id=turn.conversation_id, publication=publication,
+        )
 
     def context(self, conversation: UUID) -> dict[str, object] | None:
         latest = self.service.store.latest(conversation)

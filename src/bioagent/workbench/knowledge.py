@@ -1,6 +1,8 @@
 """Bind trusted literature answers to a server-owned chat turn, without copying answer text."""
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 from uuid import UUID
 
@@ -53,7 +55,39 @@ class WorkbenchKnowledge:
         self.answers.engine.validate(ref, task.evidence)
         return next(hit for hit in task.evidence if hit.reference == ref)
 
-    async def run(self, turn: Turn, action: KnowledgeAskAction, model: Any) -> None:
+    def derive_method_evidence(self, turn: Turn, task: AskTask) -> UUID:
+        from bioagent.knowledge.evidence import EvidenceService
+
+        return EvidenceService(self).create_for_workflow(turn.conversation_id, turn.id, task.id).id
+
+    @contextmanager
+    def method_evidence_guard(
+        self, conversation: UUID, identities: tuple[UUID, ...],
+    ) -> Iterator[None]:
+        from bioagent.knowledge.evidence import EvidenceService
+
+        service = EvidenceService(self)
+        with service._publication():
+            for identity in identities:
+                service.get(conversation, identity)
+            yield
+
+    @contextmanager
+    def evidence_guard(self, turn: Turn) -> Iterator[None]:
+        identities = turn.frozen_evidence_bundle_ids
+        if turn.derived_method_evidence_id is not None:
+            identities = (turn.derived_method_evidence_id,)
+        if not identities:
+            raise KnowledgeError("EVIDENCE_INVALID")
+        with self.method_evidence_guard(turn.conversation_id, identities):
+            task = self.task(turn.conversation_id, turn.id)
+            if task.status != "COMPLETED":
+                raise KnowledgeError(task.error_code or "EVIDENCE_STALE")
+            yield
+
+    async def run(
+        self, turn: Turn, action: KnowledgeAskAction, model: Any, *, complete_turn: bool = True,
+    ) -> AskTask:
         if not turn.knowledge_base_ids:
             raise WorkbenchError("KNOWLEDGE_NOT_SELECTED")
         if turn.model_snapshot is None or turn.profile_id is None or model is None:
@@ -74,11 +108,9 @@ class WorkbenchKnowledge:
             else None,
             evidence_bundle_ids=turn.frozen_evidence_bundle_ids,
         )
-        self.store.update_turn_progress(turn.id, knowledge_ask_id=task.id)
         # Durable chat messages/events contain only this capability ID, never revoked answer text.
-        self.store.append_message(
-            turn.conversation_id, turn.id, "assistant", "", knowledge_ask_id=task.id
-        )
+        if not self.store.attach_knowledge_ask(turn.id, task.id):
+            return await self.answers.cancel(str(task.id))
         sequence = 0
         try:
             while True:
@@ -104,8 +136,9 @@ class WorkbenchKnowledge:
                 raise WorkbenchError(task.error_code or "KNOWLEDGE_FAILED")
             if task.status == "CANCELLED":
                 self.store.cancel_turn(turn.id)
-            else:
+            elif complete_turn:
                 self.store.complete_output(turn.id)
+            return task
         except asyncio.CancelledError:
             await self.answers.cancel(str(task.id))
             raise

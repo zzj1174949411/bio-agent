@@ -23,6 +23,30 @@ function apiFixture() {
 }
 const profiles = [{ id: "model", label: "Mock", provider: "ollama", model: "mock", base_url: "http://localhost", credential_configured: false }];
 
+test("shows the persisted routing stage after a live decision event", async () => {
+  const api = apiFixture();
+  let decide!: () => void;
+  const decision = new Promise<void>(resolve => { decide = resolve; });
+  const running = { id: "jev-turn", status: "RUNNING", run_id: null, input_revision: 0, pending_input: null };
+  vi.mocked(api.submitTurn).mockResolvedValue(running);
+  vi.spyOn(api, "turn").mockResolvedValue({
+    ...running,
+    routing: { route: "rag_then_workflow", source: "jev", reason_code: "JEV_INTENT",
+               workflow_status: "pending_plan" },
+  });
+  vi.mocked(api.events).mockImplementation(async function* () {
+    await decision;
+    yield { seq: 1, kind: "route.updated", payload: { turn_id: "jev-turn" } };
+  });
+  render(<Harness api={api}/>);
+  fireEvent.change(screen.getByLabelText("消息"), { target: { value: "比较论文并草拟方案" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  await screen.findByText("正在处理请求并检查工具…");
+  await act(async () => { decide(); });
+  expect(await screen.findByText("Jev · 文献问答与分析草案")).toBeVisible();
+  expect(screen.getByText("正在根据已核验引用准备方案")).toBeVisible();
+});
+
 test("composer continues a pending GEO clarification without another form", async () => {
   const api = apiFixture();
   vi.mocked(api.submitTurn).mockResolvedValue({ id: "geo", status: "WAITING_USER", run_id: null, input_revision: 3, pending_input: { request_id: "request", revision: 3, question: "请选择 GEO 数据集" } });

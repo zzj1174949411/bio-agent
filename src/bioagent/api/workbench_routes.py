@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
@@ -15,6 +15,8 @@ from bioagent.api.knowledge_retrieval_routes import ask_events
 from bioagent.api.workbench_owner import ensure_workbench_owner, require_local_conversation
 from bioagent.knowledge.preview import render_page
 from bioagent.knowledge.retrieval_models import AskTask
+from bioagent.models.jev import JevModel
+from bioagent.models.jev_config import JevConfigError, JevSettings
 from bioagent.workbench.events import event_cursor, stream_events
 from bioagent.workbench.knowledge import WorkbenchKnowledge
 from bioagent.workbench.models import Conversation, Message, Page, Project, Turn, WorkbenchError
@@ -28,6 +30,63 @@ Cursor = Annotated[str | None, Query(max_length=1024)]
 class CreateProject(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=200)
+
+
+class JevRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: int = Field(ge=1, strict=True)
+
+
+class JevSettingsUpdate(JevRevision):
+    enabled: bool = Field(strict=True)
+    model: JevModel
+
+
+class JevCredentialUpdate(JevRevision):
+    key: SecretStr = Field(min_length=1, max_length=8192)
+
+
+def _jev_error(error: JevConfigError) -> HTTPException:
+    status = {"JEV_REVISION_CONFLICT": 409, "JEV_CREDENTIAL_INVALID": 422}.get(error.code, 503)
+    return HTTPException(status, detail={"code": error.code}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/jev-routing")
+def jev_settings(response: Response, deps: Deps) -> JevSettings:
+    response.headers["Cache-Control"] = "no-store"
+    return deps.jev_settings.status()
+
+
+@router.patch("/jev-routing")
+def configure_jev(payload: JevSettingsUpdate, response: Response, deps: Deps) -> JevSettings:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return deps.jev_settings.update(
+            payload.expected_revision, enabled=payload.enabled, model=payload.model,
+        )
+    except JevConfigError as error:
+        raise _jev_error(error) from None
+
+
+@router.put("/jev-routing/credential")
+def put_jev_credential(payload: JevCredentialUpdate, response: Response, deps: Deps) -> JevSettings:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return deps.jev_settings.set_credential(payload.expected_revision, payload.key)
+    except JevConfigError as error:
+        raise _jev_error(error) from None
+
+
+@router.delete("/jev-routing/credential")
+def delete_jev_credential(
+    response: Response, deps: Deps, expected_revision: int = Query(ge=1),
+) -> JevSettings:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return deps.jev_settings.set_credential(expected_revision, None)
+    except JevConfigError as error:
+        raise _jev_error(error) from None
 
 
 @router.get("/owner-session", status_code=204)

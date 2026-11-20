@@ -18,12 +18,49 @@ import { ContextMeter } from "./ContextMeter";
 import { WorkflowCard, workflowFiles } from "../workflows/WorkflowCard";
 import { useWorkflow } from "../workflows/useWorkflow";
 import { ResearchPanel } from "../research/ResearchPanel";
-import type { ContextUsage } from "../../api/types";
+import type { ContextUsage, TurnRouting } from "../../api/types";
 
 export type ChatDraft = { text: string; counts: File | null; metadata: File | null; datasets: DatasetOption[]; selectedDatasetIds: string[] };
 export const emptyDraft = (): ChatDraft => ({ text: "", counts: null, metadata: null, datasets: [], selectedDatasetIds: [] });
 type Props = { api: ApiClient; conversation: Conversation; profiles: ModelProfile[]; knowledgeBases: KnowledgeBase[]; draft: ChatDraft; onDraftChange: (draft: ChatDraft) => void; onConversationChange: (chat: Conversation) => void; onOpenSettings: () => void; onOpenKnowledge: () => void; tools?: ToolDescriptor[]; mcpServers?: McpServer[] };
 function FilesToggle() { const preview = useFilePreview(); return <button onClick={() => preview?.openList()}>文件</button>; }
+
+const routeTitles: Record<NonNullable<TurnRouting["route"]>, string> = {
+  llm: "普通回答", rag: "文献问答", chat_memory: "当前聊天回顾",
+  controlled: "受控工具", rag_then_workflow: "文献问答与分析草案",
+  clarify: "等待补充信息", legacy_actions: "生成模型动作", geo_selection: "GEO 序号选择",
+  resume: "接续本轮", not_dispatched: "处理已停止",
+};
+
+const legacyReasons: Record<string, string> = {
+  JEV_DISABLED: "Jev 已关闭", JEV_MISSING_CREDENTIAL: "Jev 未配置",
+  JEV_SECRET_STORE_UNAVAILABLE: "系统凭据库不可用", JEV_AUTH: "TypeSafe 凭据验证失败",
+  JEV_RATE_LIMIT: "TypeSafe 请求受限", JEV_TIMEOUT: "Jev 请求超时",
+  JEV_INVALID_RESPONSE: "Jev 响应未通过校验", JEV_UNAVAILABLE: "TypeSafe 暂时不可用",
+  JEV_REQUEST_REJECTED: "TypeSafe 拒绝了请求", JEV_INPUT_TOO_LARGE: "消息超出 Jev 路由上限",
+  JEV_INPUT_CONTAINS_CREDENTIAL: "本轮消息未发送给 TypeSafe",
+};
+
+const workflowStages: Record<NonNullable<TurnRouting["workflow_status"]>, string> = {
+  pending_evidence: "正在检索并核验论文引文",
+  pending_plan: "正在根据已核验引用准备方案",
+  awaiting_approval: "分析草案已生成，进度见审批卡",
+  blocked: "未能生成分析草案",
+  cancelled: "分析草案准备已取消",
+};
+
+function RoutingStatus({ routing }: { routing?: TurnRouting | null }) {
+  if (!routing?.route) return null;
+  const source = routing.source === "jev" ? "Jev" :
+    routing.source === "legacy" ? "原路由" : "工作台";
+  const reason = routing.source === "legacy" ? legacyReasons[routing.reason_code] : null;
+  const stage = routing.workflow_status ? workflowStages[routing.workflow_status] : null;
+  return <div className="turn-status" role="status" aria-label="本轮路由">
+    <span>{source} · {routeTitles[routing.route]}</span>
+    {reason && <small> · {reason}</small>}
+    {stage && <p>{stage}</p>}
+  </div>;
+}
 
 // Mounted by conversation ID: every request, stream and preview has one conversation owner.
 export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, draft, onDraftChange, onConversationChange, onOpenSettings, onOpenKnowledge, tools = [], mcpServers = [] }: Props) {
@@ -51,6 +88,9 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const patchDraft = (changes: Partial<ChatDraft>) => { const next = { ...draftRef.current, ...changes }; draftRef.current = next; updateRef.current(next); };
   const applyTurn = (next: Turn) => {
     if (!alive.current) return;
+    const previous = turnRef.current;
+    if (previous?.id === next.id && previous.updated_at && next.updated_at &&
+        Date.parse(next.updated_at) < Date.parse(previous.updated_at)) return;
     turnRef.current = next;
     setTurn(next);
     if (next.run_id) { runRef.current = next.run_id; setRunId(next.run_id); }
@@ -89,6 +129,10 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
       const payload = event.payload;
       if (event.kind === "context.updated" && typeof payload.request_hash === "string") {
         setLiveContext(payload as unknown as ContextUsage & { turn_id?: string });
+      }
+      if (event.kind === "route.updated" && typeof payload.turn_id === "string" &&
+          (!turnRef.current || turnRef.current.id === payload.turn_id)) {
+        void fetchTurn(payload.turn_id);
       }
       if (["message.completed", "message.delta"].includes(event.kind)) {
         const id = typeof payload.message_id === "string" ? payload.message_id : `event-${event.seq}`; const text = typeof payload.text === "string" ? payload.text : "";
@@ -165,6 +209,7 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const selectedBases = conversation.selected_knowledge_base_ids ?? [];
   const knowledge = <details className="composer-knowledge"><summary>知识库{selectedBases.length ? ` (${selectedBases.length})` : " · 未选择"}</summary><fieldset aria-label="对话知识库"><legend>对话知识库</legend>{knowledgeBases.map((base) => <label key={base.id}><input type="checkbox" aria-label={`知识库 ${base.name}`} checked={selectedBases.includes(base.id)} disabled={saving || operationBusy} onChange={(event) => void changeConversation({ selected_knowledge_base_ids: event.target.checked ? [...selectedBases, base.id] : selectedBases.filter((id) => id !== base.id) })} />{base.name}</label>)}{selectedBases.some((id) => !knowledgeBases.some((base) => base.id === id)) && <p>已选库已删除，请清除选择。</p>}<button disabled={saving || operationBusy || !selectedBases.length} onClick={() => void changeConversation({ selected_knowledge_base_ids: [] })}>清除知识库选择</button><label>知识检索模式<select aria-label="知识检索模式" value={conversation.knowledge_mode ?? "rag"} disabled={saving || operationBusy} onChange={(event) => void changeConversation({ knowledge_mode: event.target.value as "rag" | "hybrid" })}><option value="rag">原文 RAG（默认）</option><option value="hybrid">原文 + Wiki 混合</option></select></label><small>仅文献问题使用所选库；普通对话和 GEO 入口照常可用。</small></fieldset></details>;
   return <FilePreviewProvider api={api} files={[...analysis.files, ...workflowFiles(api, workflow.run)]}><section className="chat-workspace"><header className="chat-heading"><h1>{conversation.title}</h1><div>{operationBusy && !turn?.run_id && <button onClick={stop}>停止</button>}<button disabled={!ownerReady} aria-pressed={showResearch} onClick={() => setShowResearch(value => !value)}>分析流程</button><FilesToggle /></div></header>{(error || geoError || analysis.error || workflow.error) && <p role="alert" className="error">{error || geoError || analysis.error || workflow.error}</p>}{ownerReady && !showResearch && <EvidenceSelection key={conversation.id} api={api} conversationId={conversation.id}/>} {showResearch && <ResearchPanel chat={conversation.id} api={api} />}<div className="chat-content" hidden={showResearch}><ChatTimeline followRequest={followRequest} api={api} conversationId={conversation.id} messages={messages} geo={{ turnId: geoTurnId, sourceTurnId: geoSourceTurnId, search: geoSearch, source: geoSource, imported: geoImport, confirmedUnknown: unknown, onSearchSelect: searchSelect, onSearchNext: searchNext, onSearchCancel: searchCancel, onSearchRetry: searchRetry, onConfirm: confirm, onSelection: selectGroups, onCancel: cancelImport, onBack: cancelImport }} toolApproval={toolApproval} onToolDecision={decideTool}>
+    <RoutingStatus routing={turn?.routing} />
     {operationBusy && !analysis.run && <p className="turn-status" role="status">{turn?.status === "QUEUED" ? "已排队，等待处理…" : "正在处理请求并检查工具…"}</p>}
     {ownerReady && showMatrix && <MatrixImport onQuestion={(text) => patchDraft({ text })} api={api} chat={conversation.id} profile={conversation.selected_profile_id ?? ""} onConfirmed={(value) => { if (value.dataset_id) patchDraft({ datasets: [...draftRef.current.datasets.filter((d) => d.id !== value.dataset_id), { id: value.dataset_id, label: "已确认单矩阵" }], selectedDatasetIds: [value.dataset_id] }); if (value.turn_id) void fetchTurn(value.turn_id); }} />}
     {validation && <details className="card"><summary>本次数据集校验结果</summary><pre>{JSON.stringify(validation, null, 2)}</pre></details>}

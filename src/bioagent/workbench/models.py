@@ -9,11 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from bioagent.knowledge.snapshots import WikiSnapshot
 from bioagent.models.diagnostics import ModelDiagnostic
+from bioagent.models.jev import JevModel, JevProbabilities
 
 Title = Annotated[str, Field(min_length=1, max_length=200)]
 EventKind = Literal[
     "turn.started",
     "context.updated",
+    "route.updated",
     "message.delta",
     "message.completed",
     "action.started",
@@ -98,6 +100,28 @@ class PendingInput(Record):
     question: str = Field(min_length=1, max_length=4096)
 
 
+Route = Literal[
+    "llm", "rag", "chat_memory", "controlled", "rag_then_workflow", "clarify",
+    "legacy_actions", "geo_selection", "resume", "not_dispatched",
+]
+
+
+class TurnRouting(Record):
+    route: Route | None = None
+    source: Literal["jev", "legacy", "deterministic"]
+    reason_code: str
+    question_version: str | None = None
+    policy_version: str | None = None
+    config_revision: int | None = None
+    requested_model: JevModel | None = None
+    actual_model: JevModel | None = None
+    probabilities: JevProbabilities | None = None
+    deferred: tuple[Literal["personal_memory", "execution"], ...] = ()
+    workflow_status: Literal[
+        "pending_evidence", "pending_plan", "awaiting_approval", "blocked", "cancelled",
+    ] | None = None
+
+
 class Turn(TimedRecord):
     frozen_evidence_bundle_ids: tuple[UUID, ...] = Field(default=(), max_length=4)
     id: UUID
@@ -121,6 +145,8 @@ class Turn(TimedRecord):
     knowledge_mode: Literal["rag", "hybrid"] = "rag"
     knowledge_wiki_snapshot: tuple[WikiSnapshot, ...] = ()
     knowledge_ask_id: UUID | None = None
+    routing: TurnRouting | None = None
+    derived_method_evidence_id: UUID | None = None
 
 
 class Message(TimedRecord):

@@ -14,7 +14,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Source = Literal["agent_chat", "agent_planner", "rag_ask", "wiki", "probe", "evaluation"]
+Source = Literal[
+    "agent_chat", "agent_planner", "agent_route", "rag_ask", "wiki", "probe", "evaluation",
+]
 Status = Literal["RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "INTERRUPTED"]
 
 

@@ -156,16 +156,19 @@ class WorkflowRun(_Record):
     approved_at: datetime | None = None
     cancel_requested: bool = False
     updated_at: datetime
+    verify_method_evidence: bool = False
 
     @classmethod
     def new(
         cls, identity: UUID, plan: PreparedPlan, stamp: datetime, *,
         revision: int = 1, conversation_id: UUID | None = None,
+        verify_method_evidence: bool = False,
     ) -> Self:
         return cls(
             id=identity, title=plan.title, revision=revision, state_version=1, plan=plan,
             steps=tuple(StepRun(step_id=entry.step.id) for entry in plan.steps),
             updated_at=stamp, conversation_id=conversation_id,
+            verify_method_evidence=verify_method_evidence,
         )
 
     @computed_field  # type: ignore[prop-decorator]

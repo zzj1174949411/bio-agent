@@ -1,4 +1,4 @@
-export const usageSources={agent_chat:'Agent 聊天',agent_planner:'Agent 规划',rag_ask:'RAG 问答',wiki:'Wiki 生成',probe:'连接探测',evaluation:'评测调用'};
+export const usageSources={agent_chat:'Agent 聊天',agent_planner:'Agent 规划',agent_route:'Jev 意图路由',rag_ask:'RAG 问答',wiki:'Wiki 生成',probe:'连接探测',evaluation:'评测调用'};
 export const usageStatuses={RUNNING:'调用中',SUCCEEDED:'成功',FAILED:'失败',CANCELLED:'已取消',INTERRUPTED:'已中断'};
 export type UsageRow={id:string;source:keyof typeof usageSources;profile_id:string;model:string;provider:string;model_revision:number;status:keyof typeof usageStatuses;started_at:string;duration_ms:number|null;project_id:string|null;task_id:string|null;input_tokens:number|null;output_tokens:number|null;total_tokens:number|null;cached_input_tokens:number|null;price_id:string|null;cost:string|null;currency:string|null;sdk_max_retries:number;observation:string};
 export type UsagePage={items:UsageRow[];total:number;collection_started_at:string|null;summary:{calls:number;input_tokens:number|null;output_tokens:number|null;total_tokens:number|null;unknown_usage:number;unknown_cost:number;sdk_retry_calls:number;costs:Record<string,string>}};

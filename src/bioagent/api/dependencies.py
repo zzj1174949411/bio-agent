@@ -12,6 +12,7 @@ from threading import RLock, local
 from typing import Any, cast
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import Request
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
@@ -50,6 +51,8 @@ from bioagent.knowledge.wiki import WikiService
 from bioagent.llm.factory import create_chat_model
 from bioagent.llm.planner import AnalysisPlanner
 from bioagent.models.adapters import ModelAdapter
+from bioagent.models.jev import JevClient
+from bioagent.models.jev_config import JevSettingsStore
 from bioagent.models.secrets import SecretStore, SystemSecretStore
 from bioagent.models.store import ModelProfileStore
 from bioagent.reporting.workflow import ArtifactReporter
@@ -62,6 +65,7 @@ from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
 from bioagent.workbench.knowledge import WorkbenchKnowledge
 from bioagent.workbench.models import EventKind, TurnStatus
+from bioagent.workbench.routing import IntentRouter
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.tool_loop import ToolLoop
 from bioagent.workbench.turns import ChatFactory, ConfiguredChatFactory, TurnService
@@ -140,6 +144,7 @@ class DependencyContainer:
     model_adapter: ModelAdapter
     workbench: WorkbenchStore
     turn_service: TurnService
+    jev_settings: JevSettingsStore
     geo_repository: GeoRepository
     geo_search_repository: GeoSearchRepository
     geo_service: GeoImportService
@@ -229,6 +234,9 @@ def build_dependencies(
         ModelAdapter, supplied.get("model_adapter") or ModelAdapter(model_profiles, usage)
     )
     workbench = stack.enter_context(WorkbenchStore(settings.workbench_db))
+    jev_settings = JevSettingsStore(model_profiles)
+    jev_transport = cast(httpx.AsyncBaseTransport | None, supplied.get("jev_transport"))
+    jev_router = IntentRouter(jev_settings, JevClient(jev_transport), usage)
     gateway = ToolGateway(extension_store, mcp_client, workbench)
     factory = cast(
         ChatFactory,
@@ -246,6 +254,7 @@ def build_dependencies(
         factory,
         tool_loop=ToolLoop(gateway, extension_store, workbench=workbench),
         gateway=gateway,
+        intent_router=jev_router,
     )
     project_root = Path(__file__).resolve().parents[3]
     errors: list[str] = []
@@ -494,6 +503,7 @@ def build_dependencies(
         model_adapter=model_adapter,
         workbench=workbench,
         turn_service=turn_service,
+        jev_settings=jev_settings,
         geo_repository=geo_repository,
         geo_search_repository=search_repository,
         geo_service=geo_service,
@@ -514,17 +524,19 @@ def build_dependencies(
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service
+    workbench_knowledge = WorkbenchKnowledge(workbench, answer_service)
     container.workflows = WorkflowService(
         WorkflowStore(settings.data_dir / "workflows.sqlite"),
         capabilities,
         DESeq2Adapter(container),
+        method_evidence_guard=workbench_knowledge.method_evidence_guard,
     )
     turn_service.bind_analysis(analysis_service)
     container.research = ResearchService(
         settings.data_dir / "research", project_root, settings.rscript, job_runner
     )
     turn_service.bind_workflow_planner(WorkflowPlanner(container.workflows))
-    turn_service.bind_knowledge(WorkbenchKnowledge(workbench, answer_service))
+    turn_service.bind_knowledge(workbench_knowledge)
     turn_service.bind_geo(geo_service)
     turn_service.bind_geo_search(geo_search_service)
     geo_service.bind_event_sink(_workbench_geo_event_sink(workbench))

@@ -27,6 +27,7 @@ from bioagent.workbench.models import (
     Record,
     Turn,
     TurnModelSnapshot,
+    TurnRouting,
     TurnStatus,
     WorkbenchError,
 )
@@ -607,6 +608,94 @@ class WorkbenchStore:
             )
             return changed
 
+    def _persist_routing(
+        self, db: sqlite3.Connection, turn: Turn, routing: TurnRouting, *,
+        derived: UUID | None = None, notify: bool = True,
+    ) -> Turn:
+        changed = turn.model_copy(update={
+            "routing": routing, "updated_at": datetime.now(UTC),
+            "derived_method_evidence_id": derived or turn.derived_method_evidence_id,
+        })
+        db.execute(
+            "UPDATE turns SET record=? WHERE id=?", (changed.model_dump_json(), str(turn.id)),
+        )
+        if notify:
+            self._insert_event(db, turn.conversation_id, turn.id, "route.updated", {
+                "routing": routing.model_dump(mode="json"),
+            })
+        return changed
+
+    def claim_routing(self, turn_id: UUID, routing: TurnRouting) -> bool:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if turn.status != TurnStatus.RUNNING or turn.cancel_requested or turn.routing:
+                return False
+            self._persist_routing(db, turn, routing, notify=False)
+            return True
+
+    def attach_knowledge_ask(self, turn_id: UUID, ask_id: UUID) -> bool:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if turn.status != TurnStatus.RUNNING or turn.cancel_requested or turn.knowledge_ask_id:
+                return False
+            now = datetime.now(UTC)
+            updated = turn.model_copy(update={"knowledge_ask_id": ask_id, "updated_at": now})
+            db.execute(
+                "UPDATE turns SET record=? WHERE id=?", (updated.model_dump_json(), str(turn.id)),
+            )
+            self._insert_message(db, Message(
+                id=uuid4(), conversation_id=turn.conversation_id, turn_id=turn.id,
+                role="assistant", content="", knowledge_ask_id=ask_id,
+                created_at=now, updated_at=now,
+            ))
+            return True
+
+    def finish_routing(self, turn_id: UUID, routing: TurnRouting) -> Turn | None:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if (
+                turn.status != TurnStatus.RUNNING or turn.cancel_requested
+                or (turn.routing is not None and turn.routing.route is not None)
+            ):
+                return None
+            return self._persist_routing(db, turn, routing)
+
+    def update_workflow_routing(
+        self, turn_id: UUID, stage: Literal["pending_plan", "awaiting_approval", "blocked"],
+        *, ask_id: UUID | None = None, derived: UUID | None = None,
+    ) -> Turn | None:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if (
+                turn.status != TurnStatus.RUNNING or turn.cancel_requested
+                or turn.routing is None or turn.routing.route != "rag_then_workflow"
+                or (ask_id is not None and turn.knowledge_ask_id != ask_id)
+                or (derived is not None and turn.derived_method_evidence_id not in (None, derived))
+            ):
+                return None
+            return self._persist_routing(
+                db, turn, turn.routing.model_copy(update={"workflow_status": stage}),
+                derived=derived,
+            )
+
+    @contextmanager
+    def workflow_publication(self, expected: Turn) -> Iterator[None]:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", expected.id, Turn, "TURN_NOT_FOUND")
+            if (
+                turn.status != TurnStatus.RUNNING or turn.cancel_requested
+                or turn.knowledge_ask_id != expected.knowledge_ask_id
+                or turn.derived_method_evidence_id != expected.derived_method_evidence_id
+            ):
+                raise WorkbenchError("TURN_CANCELLED")
+            yield
+            if turn.routing is not None and turn.routing.route == "rag_then_workflow":
+                self._persist_routing(
+                    db, turn, turn.routing.model_copy(
+                        update={"workflow_status": "awaiting_approval"}
+                    ),
+                )
+
     def _change_turn(
         self, db: sqlite3.Connection, original: Turn, status: TurnStatus, **updates: object
     ) -> Turn:
@@ -616,6 +705,17 @@ class WorkbenchStore:
             raise WorkbenchError("INVALID_TURN_TRANSITION")
         data = original.model_dump()
         data.update(updates)
+        routing = original.routing
+        if routing is not None and status in (TurnStatus.CANCELLED, TurnStatus.FAILED):
+            if routing.route is None:
+                data["routing"] = routing.model_copy(update={
+                    "route": "not_dispatched", "source": "deterministic",
+                    "reason_code": updates.get("error_code") or "TURN_CANCELLED",
+                })
+            elif routing.workflow_status in ("pending_evidence", "pending_plan"):
+                data["routing"] = routing.model_copy(update={
+                    "workflow_status": "cancelled" if status == TurnStatus.CANCELLED else "blocked",
+                })
         data.update(status=status, updated_at=datetime.now(UTC))
         turn = Turn.model_validate(data)
         db.execute(

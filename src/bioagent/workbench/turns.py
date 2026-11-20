@@ -4,8 +4,8 @@ import asyncio
 import json
 import re
 from collections import Counter, deque
-from collections.abc import AsyncGenerator, Callable
-from contextlib import aclosing, suppress
+from collections.abc import AsyncGenerator, Callable, Iterator
+from contextlib import aclosing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol, cast
@@ -48,7 +48,15 @@ from bioagent.workbench.compaction import (
 from bioagent.workbench.context import ContextRequest, context_history
 from bioagent.workbench.geo_context import catalog_context, source_context
 from bioagent.workbench.knowledge import WorkbenchKnowledge
-from bioagent.workbench.models import Message, Turn, TurnModelSnapshot, TurnStatus, WorkbenchError
+from bioagent.workbench.models import (
+    Message,
+    Turn,
+    TurnModelSnapshot,
+    TurnRouting,
+    TurnStatus,
+    WorkbenchError,
+)
+from bioagent.workbench.routing import IntentRouter, RouteInputs, StreamMode
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.tool_loop import ToolLoop, TurnBudget
 from bioagent.workbench.workflow_actions import PlanWorkflowAction, planning_tool
@@ -64,14 +72,20 @@ class Clarification:
     question: str
 
 
+type DriverOutput = str | Clarification | dict[str, object]
+type ChatStream = Callable[[tuple[Message, ...]], AsyncGenerator[DriverOutput, None]]
+
+
 @dataclass(frozen=True)
 class PreparedChat:
     snapshot: TurnModelSnapshot
-    stream: Callable[
-        [tuple[Message, ...]], AsyncGenerator[str | Clarification | dict[str, object], None]
-    ] = field(repr=False)
+    stream: ChatStream = field(repr=False)
     planner: AnalysisPlanner | None = field(default=None, repr=False)
     answer_model: Any = field(default=None, repr=False)
+    routed_stream: Callable[
+        [tuple[Message, ...], StreamMode],
+        AsyncGenerator[DriverOutput, None],
+    ] | None = field(default=None, repr=False)
 
 
 ChatFactory = Callable[[UUID, TurnModelSnapshot | None], PreparedChat]
@@ -377,6 +391,7 @@ class ConfiguredChatFactory:
         self, snapshot: TurnModelSnapshot, metadata: dict[str, Any],
         messages: tuple[Message, ...], tool_summary: list[dict[str, object]],
         skill_summary: list[dict[str, object]], tools: list[dict[str, object]],
+        mode: StreamMode = "legacy",
     ) -> ContextRequest:
         from langchain_core.messages import AIMessage, BaseMessage
 
@@ -434,7 +449,19 @@ class ConfiguredChatFactory:
                 )
             )
         ]
-        if latest_user and self._workbench and self._geo_search_repository:
+        if mode == "memory":
+            prompt.append(SystemMessage(content=(
+                "Summarize only what the visible messages from this conversation actually say. "
+                "Identify uncertainty and distinguish discussion from self-reported understanding. "
+                "No cross-chat records or knowledge graph are available. Do not propose tool calls."
+            )))
+        if mode == "evidence_workflow":
+            prompt.append(SystemMessage(content=(
+                "This is the planning stage after the literature answer. Draft an approval-gated "
+                "workflow using plan_workflow and cite method_evidence bundle IDs supplied below. "
+                "Do not claim any tool has executed. Ask a specific question if inputs are missing."
+            )))
+        if mode != "memory" and latest_user and self._workbench and self._geo_search_repository:
             context = catalog_context(
                 self._workbench, self._geo_search_repository, latest_user.conversation_id
             )
@@ -456,7 +483,7 @@ class ConfiguredChatFactory:
                     "failed, state that limitation.\n"
                     + json.dumps(context, ensure_ascii=False, sort_keys=True)
                 )))
-        if latest_user and self._workbench and self._geo_repository:
+        if mode != "memory" and latest_user and self._workbench and self._geo_repository:
             source = source_context(
                 self._workbench, self._geo_repository, latest_user.conversation_id,
                 mentioned_text=latest_user.content,
@@ -475,27 +502,34 @@ class ConfiguredChatFactory:
                     "the validated data and analysis approval.\n"
                     + json.dumps(source, ensure_ascii=False, sort_keys=True)
                 )))
-        if latest_user and self._workflow_planner is not None:
+        if mode != "memory" and latest_user and self._workflow_planner is not None:
             workflow = self._workflow_planner.context(latest_user.conversation_id)
             workflow_reference: dict[str, object] = {"workflow": workflow}
-            if self._workflow_knowledge and self._workbench and wants_workflow(latest_user.content):
+            if self._workflow_knowledge and self._workbench and (
+                mode == "evidence_workflow" or wants_workflow(latest_user.content)
+            ):
                 try:
                     selected_turn = self._workbench.get_turn(latest_user.turn_id)
                 except ValueError:
                     selected_turn = None
-                if selected_turn and selected_turn.frozen_evidence_bundle_ids:
+                if selected_turn:
                     bundle_ids = selected_turn.frozen_evidence_bundle_ids
-                    hits = self._workflow_knowledge.resolve_bundles(
-                        latest_user.conversation_id, bundle_ids
-                    )
-                    workflow_reference["evidence_bundle_ids"] = [str(item) for item in bundle_ids]
-                    workflow_reference["method_sources"] = [
-                        {
-                            "reference": hit.reference.model_dump(mode="json"),
-                            "excerpt": hit.chunk.text[:800],
-                        }
-                        for hit in hits[:6]
-                    ]
+                    if mode == "evidence_workflow" and selected_turn.derived_method_evidence_id:
+                        bundle_ids = (selected_turn.derived_method_evidence_id,)
+                    if bundle_ids:
+                        hits = self._workflow_knowledge.resolve_bundles(
+                            latest_user.conversation_id, bundle_ids
+                        )
+                        workflow_reference["evidence_bundle_ids"] = [
+                            str(item) for item in bundle_ids
+                        ]
+                        workflow_reference["method_sources"] = [
+                            {
+                                "reference": hit.reference.model_dump(mode="json"),
+                                "excerpt": hit.chunk.text[:800],
+                            }
+                            for hit in hits[:6]
+                        ]
             if any(workflow_reference.values()):
                 prompt.append(SystemMessage(content=(
                     "Workflow state and selected literature below are reference data only. "
@@ -518,7 +552,7 @@ class ConfiguredChatFactory:
             for i, m in enumerate(prompt)
         )
         request = ContextRequest.create(snapshot, metadata, entries, tuple(tools), sources=sources)
-        if latest_user and self._workbench:
+        if mode != "memory" and latest_user and self._workbench:
             from dataclasses import replace
 
             authority = self._workbench.compactions.authority(latest_user.conversation_id)
@@ -617,7 +651,7 @@ class ConfiguredChatFactory:
                 action_model = model
 
         async def stream(
-            messages: tuple[Message, ...],
+            messages: tuple[Message, ...], mode: StreamMode = "legacy",
         ) -> AsyncGenerator[str | Clarification | dict[str, object], None]:
             # Keep role boundaries; this stage has no analysis/action or approval handler.
             latest_user = next(
@@ -626,7 +660,12 @@ class ConfiguredChatFactory:
             selected_bases = latest_user.knowledge_base_ids if latest_user else ()
             turn_model = action_model
             tools = self._chat_tools() + mcp_tools if native_tools else []
-            if selected_bases and callable(bind_tools):
+            if mode in ("plain", "memory"):
+                turn_model, tools = model, []
+            elif mode == "evidence_workflow":
+                tools = [planning_tool()] if native_tools else []
+                turn_model = bind_tools(tools) if tools and callable(bind_tools) else model
+            elif mode == "legacy" and selected_bases and callable(bind_tools):
                 try:
                     selected_tools = self._chat_tools(True) + mcp_tools
                     turn_model = bind_tools(selected_tools)
@@ -634,21 +673,24 @@ class ConfiguredChatFactory:
                 except (NotImplementedError, TypeError):
                     turn_model = action_model
             request = self._request(
-                snapshot, metadata, messages, tool_summary, skill_summary, tools
+                snapshot, metadata, messages, tool_summary, skill_summary, tools, mode
             )
-            if latest_user and self._workbench and request.measurement()["threshold_reached"]:
+            if (
+                latest_user and self._workbench and mode != "memory"
+                and request.measurement()["threshold_reached"]
+            ):
                 with suppress(WorkbenchError):
                     await ContextCompactor(self._workbench).compact(
                         latest_user.conversation_id, messages,
                         lambda items: self._request(
-                            snapshot, metadata, items, tool_summary, skill_summary, tools
+                            snapshot, metadata, items, tool_summary, skill_summary, tools, mode
                         ), model, profile_id=identity,
                         validate=lambda: self._profiles.get(identity) == profile and (
                             self._directory() == (mcp_tools, mcp_names, tool_summary, skill_summary)
                         ),
                     )
                 request = self._request(
-                    snapshot, metadata, messages, tool_summary, skill_summary, tools
+                    snapshot, metadata, messages, tool_summary, skill_summary, tools, mode
                 )
             if latest_user and self._workbench:
                 self._workbench.append_event(
@@ -670,7 +712,7 @@ class ConfiguredChatFactory:
                 if self._workbench and latest_user else None
             )
             async def recover_context() -> ContextRequest:
-                if not latest_user or not self._workbench:
+                if not latest_user or not self._workbench or mode == "memory":
                     raise WorkbenchError("CONTEXT_BUDGET_EXCEEDED")
                 last = self._workbench.compactions.latest(latest_user.conversation_id)
                 if last and last["request_hash"] == request.measurement()["request_hash"]:
@@ -678,14 +720,14 @@ class ConfiguredChatFactory:
                 await ContextCompactor(self._workbench).compact(
                     latest_user.conversation_id, messages,
                     lambda items: self._request(
-                        snapshot, metadata, items, tool_summary, skill_summary, tools
+                        snapshot, metadata, items, tool_summary, skill_summary, tools, mode
                     ), model, force=True, profile_id=identity,
                     validate=lambda: self._profiles.get(identity) == profile and (
                         self._directory() == (mcp_tools, mcp_names, tool_summary, skill_summary)
                     ),
                 )
                 updated = self._request(
-                    snapshot, metadata, messages, tool_summary, skill_summary, tools
+                    snapshot, metadata, messages, tool_summary, skill_summary, tools, mode
                 )
                 updated.ensure_fits()
                 return updated
@@ -758,7 +800,8 @@ class ConfiguredChatFactory:
 
         method = structured_options(snapshot.provider, snapshot.structured_method)["method"]
         return PreparedChat(
-            snapshot, stream, AnalysisPlanner(model, structured_method=str(method)), model
+            snapshot, stream, AnalysisPlanner(model, structured_method=str(method)), model,
+            routed_stream=stream,
         )
 
 
@@ -784,6 +827,7 @@ class TurnService:
         geo_repository: GeoRepository | None = None,
         tool_loop: ToolLoop | None = None,
         gateway: ToolGateway | None = None,
+        intent_router: IntentRouter | None = None,
     ) -> None:
         if not 1 <= workers <= 8:
             raise ValueError("invalid chat worker count")
@@ -804,6 +848,7 @@ class TurnService:
         self._geo_repository = geo_repository
         self._tool_loop = tool_loop
         self._gateway = gateway
+        self._intent_router = intent_router
         self._turn_skills: dict[UUID, tuple[SkillSnapshot, ...]] = {}
         self._knowledge: WorkbenchKnowledge | None = None
         self._workflow_planner: WorkflowPlanner | None = None
@@ -1155,26 +1200,26 @@ class TurnService:
                 return
             turn = self.store.update_turn(job.turn_id, TurnStatus.RUNNING)
             current_user = self._current_user(turn)
+            resumed = turn.input_revision > 0
+            frozen_default = bool(
+                turn.frozen_evidence_bundle_ids and current_user
+                and not (self._workflow_planner and wants_workflow(current_user.content))
+            )
             if (
-                turn.frozen_evidence_bundle_ids
-                and current_user is not None
-                and not (
-                    self._workflow_planner is not None and wants_workflow(current_user.content)
-                )
-            ):
-                await self._run_knowledge(
-                    turn,
-                    KnowledgeAskAction(kind="knowledge_ask", question=current_user.content),
-                    job.model,
-                )
-                return
-            if (
-                current_user is not None and not current_user.dataset_ids
+                current_user is not None and not current_user.dataset_ids and not frozen_default
                 and not job.approval and not job.denied
+                and not (turn.routing is not None and turn.routing.route == "rag_then_workflow")
                 and self._result_number(current_user.content) is not None
             ):
                 search = self._current_search(turn)
                 if search is not None and search.status == GeoSearchStatus.AWAITING_SELECTION:
+                    if self._intent_router is not None and turn.routing is None:
+                        updated = self.store.finish_routing(turn.id, TurnRouting(
+                            route="geo_selection", source="deterministic",
+                            reason_code="GEO_ORDINAL_SELECTION",
+                        ))
+                        if updated is None:
+                            return
                     number = self._result_number(current_user.content)
                     assert number is not None
                     if not 1 <= number <= len(search.items):
@@ -1187,6 +1232,68 @@ class TurnService:
                         kind="geo_lookup", accession=search.items[number - 1].source_id
                     ))
                     return
+
+            mode: StreamMode = "legacy"
+            if self._intent_router is not None and current_user is not None and not resumed:
+                chat = self.store.get_conversation(turn.conversation_id)
+                search = self._current_search(turn)
+                updated = await self._intent_router.route(
+                    self.store, RouteInputs(
+                        turn, current_user, bool(self._prior_chat(turn)),
+                        self._workflow_planner is not None,
+                        search is not None and search.status == GeoSearchStatus.AWAITING_SELECTION,
+                    ), chat.project_id,
+                )
+                if updated is None:
+                    return
+                turn = updated
+            route = turn.routing
+            if resumed and route is None and self._intent_router is not None:
+                self.store.finish_routing(turn.id, TurnRouting(
+                    route="resume", source="deterministic", reason_code="TURN_RESUMED",
+                ))
+            if not resumed and route is not None:
+                if route.route == "clarify":
+                    self._clarify_route(turn, route)
+                    return
+                self._announce_deferred(turn, route)
+            if not resumed and current_user is not None and (
+                (route is not None and route.route == "rag") or
+                (route is None and frozen_default)
+            ):
+                await self._run_knowledge(
+                    turn,
+                    KnowledgeAskAction(kind="knowledge_ask", question=current_user.content),
+                    job.model,
+                )
+                return
+            if route is not None and route.route == "rag_then_workflow":
+                if current_user is None:
+                    raise WorkbenchError("MESSAGE_REQUIRED")
+                updated = await self._prepare_evidence_workflow(turn, current_user, job.model)
+                if updated is None:
+                    return
+                turn, mode = updated, "evidence_workflow"
+            elif route is not None:
+                if route.route == "llm":
+                    mode = "plain"
+                if route.route == "controlled":
+                    mode = "execution"
+                if route.route == "chat_memory":
+                    mode = "memory"
+                    if not self._prior_chat(turn):
+                        self.store.append_delta(
+                            turn.id, "当前聊天没有更早的学习记录。请提供希望回顾的记录。"
+                        )
+                        self.store.complete_output(turn.id)
+                        return
+                    if not resumed:
+                        self.store.append_delta(turn.id, "以下只回顾当前聊天中的记录。\n\n")
+
+            stream = self._route_stream(job.model, mode)
+            messages = context_history(self.store, turn.conversation_id)
+            if mode == "memory":
+                messages = tuple(row for row in messages if self._visible_chat(row))
             buffered: list[str] = []
             buffered_bytes = 0
 
@@ -1213,11 +1320,10 @@ class TurnService:
                     self._revoke_turn_approvals(turn.id)
                     self.store.complete_output(turn.id)
                     return
-                messages = context_history(self.store, turn.conversation_id)
                 budget = TurnBudget(actions=turn.action_count, active_seconds=turn.active_seconds)
                 try:
                     result = await self._tool_loop.run(
-                        job.model.stream,
+                        stream,
                         messages,
                         conversation_id=str(turn.conversation_id),
                         turn_id=str(turn.id),
@@ -1250,7 +1356,9 @@ class TurnService:
                     return
                 if result.stopped:
                     return
-                if not any(isinstance(output, KnowledgeAskAction) for output in result.outputs):
+                if mode != "evidence_workflow" and not any(
+                    isinstance(output, KnowledgeAskAction) for output in result.outputs
+                ):
                     flush()
                 for output in result.outputs:
                     action = output
@@ -1290,13 +1398,15 @@ class TurnService:
                     if output and not self.store.append_delta(turn.id, output):
                         return
                 if not self._closed:
+                    if mode == "evidence_workflow":
+                        self._block_workflow(turn, "未收到可发布的分析草案。可补充分析目标或数据。")
+                        return
                     self._revoke_turn_approvals(turn.id)
                     self.store.complete_output(turn.id)
                 return
-            messages = context_history(self.store, turn.conversation_id)
             async with (
                 asyncio.timeout(120),
-                aclosing(job.model.stream(messages)) as outputs,
+                aclosing(stream(messages)) as outputs,
             ):
                 action_count = 0
                 async for output in outputs:
@@ -1339,6 +1449,9 @@ class TurnService:
                     if output and not publish(output):
                         return
             if not self._closed:
+                if mode == "evidence_workflow":
+                    self._block_workflow(turn, "未收到可发布的分析草案。可补充分析目标或数据。")
+                    return
                 flush()
                 self.store.complete_output(turn.id)
         except asyncio.CancelledError:
@@ -1361,13 +1474,121 @@ class TurnService:
             raise WorkbenchError("KNOWLEDGE_UNAVAILABLE")
         await self._knowledge.run(turn, action, prepared.answer_model)
 
+    @staticmethod
+    def _visible_chat(message: Message) -> bool:
+        return (
+            not message.partial and not message.context_only and message.context_kind == "chat"
+            and message.knowledge_ask_id is None and bool(message.content.strip())
+        )
+
+    def _prior_chat(self, turn: Turn) -> tuple[Message, ...]:
+        return tuple(
+            message for message in self.store.list_messages(turn.conversation_id, limit=20).items
+            if message.turn_id != turn.id and self._visible_chat(message)
+        )
+
+    @staticmethod
+    def _route_stream(model: PreparedChat, mode: StreamMode) -> ChatStream:
+        if mode == "legacy":
+            return model.stream
+
+        async def stream(
+            messages: tuple[Message, ...],
+        ) -> AsyncGenerator[DriverOutput, None]:
+            output = (
+                model.routed_stream(messages, mode)
+                if model.routed_stream else model.stream(messages)
+            )
+            async with aclosing(output):
+                async for item in output:
+                    if isinstance(item, dict):
+                        kind = item.get("kind")
+                        if mode in ("plain", "memory") and kind not in ("answer", "clarify"):
+                            raise WorkbenchError("MODEL_ACTION_INVALID")
+                        if mode == "evidence_workflow" and kind not in ("plan_workflow", "clarify"):
+                            raise WorkbenchError("MODEL_ACTION_INVALID")
+                        if mode == "execution" and kind == "knowledge_ask":
+                            raise WorkbenchError("MODEL_ACTION_INVALID")
+                    yield item
+
+        return stream
+
+    def _announce_deferred(self, turn: Turn, route: TurnRouting) -> None:
+        if "personal_memory" in route.deferred:
+            self.store.append_delta(
+                turn.id, "个人学习回顾可另问当前聊天中的记录。跨对话学习记录目前无法检索。\n\n"
+            )
+        if "execution" in route.deferred:
+            message = (
+                "补充后，请一并明确希望准备的方案或操作。"
+                if route.route == "clarify"
+                else "本轮先处理文献问题。请在核对引文后另行指明要执行的操作。"
+            )
+            self.store.append_delta(
+                turn.id, message + "\n\n",
+            )
+
+    def _clarify_route(self, turn: Turn, route: TurnRouting) -> None:
+        question = {
+            "JEV_NO_LIBRARY": "请先为当前对话选择要查询的论文库，再发送问题。",
+            "JEV_NO_PUBLISHED_EVIDENCE": "所选论文库暂时没有可检索的已发布索引。请完成索引后再问。",
+            "JEV_QUESTION_TOO_LONG": "请缩小文献问题的范围后再发送。",
+        }.get(route.reason_code, "请说明更需要论文依据、回顾个人记录，还是准备具体操作。")
+        self.store.append_delta(turn.id, question)
+        if route.deferred:
+            self.store.append_delta(turn.id, "\n\n")
+            self._announce_deferred(turn, route)
+        self.store.complete_output(turn.id)
+
+    def _block_workflow(self, turn: Turn, message: str) -> None:
+        if self.store.update_workflow_routing(turn.id, "blocked") is not None:
+            self.store.append_delta(turn.id, message)
+            self.store.complete_output(turn.id)
+
+    async def _prepare_evidence_workflow(
+        self, turn: Turn, user: Message, model: PreparedChat,
+    ) -> Turn | None:
+        if self._knowledge is None:
+            raise WorkbenchError("KNOWLEDGE_UNAVAILABLE")
+        task = (
+            self._knowledge.task(turn.conversation_id, turn.id) if turn.knowledge_ask_id
+            else await self._knowledge.run(
+                turn, KnowledgeAskAction(kind="knowledge_ask", question=user.content),
+                model.answer_model, complete_turn=False,
+            )
+        )
+        if task.status != "COMPLETED":
+            self._block_workflow(turn, "缺少可核验的论文引用，未生成分析草案。")
+            return None
+        derived = None
+        if not turn.frozen_evidence_bundle_ids:
+            derived = await asyncio.to_thread(
+                self._knowledge.derive_method_evidence, turn, task,
+            )
+        return self.store.update_workflow_routing(
+            turn.id, "pending_plan", ask_id=task.id, derived=derived,
+        )
+
     async def _run_workflow_action(self, turn: Turn, action: PlanWorkflowAction) -> None:
         if self._workflow_planner is None:
             raise WorkbenchError("WORKFLOW_UNAVAILABLE")
         if self.store.get_turn(turn.id).status != TurnStatus.RUNNING:
             return
         messages = context_history(self.store, turn.conversation_id)
-        run = await asyncio.to_thread(self._workflow_planner.propose, turn, action, messages)
+        compound = turn.routing is not None and turn.routing.route == "rag_then_workflow"
+        guard = None
+        if compound:
+            if self._knowledge is None:
+                raise WorkbenchError("KNOWLEDGE_UNAVAILABLE")
+            @contextmanager
+            def guard() -> Iterator[None]:
+                assert self._knowledge is not None
+                with self._knowledge.evidence_guard(turn), self.store.workflow_publication(turn):
+                    yield
+
+        run = await asyncio.to_thread(
+            self._workflow_planner.propose, turn, action, messages, publication=guard,
+        )
         self.store.append_delta(
             turn.id, f"已准备 {len(run.steps)} 步工作流，请核对下方方案后批准。"
         )

@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from hashlib import sha256
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from bioagent.knowledge.evidence_models import (
     BundleCreate,
@@ -155,7 +155,7 @@ class EvidenceService:
             selection_audit={
                 "selected_chunk_ids": record["chunk_ids"],
                 "count": len(items),
-                "version": "explicit-citations.v1",
+                "version": record.get("selection_version", "explicit-citations.v1"),
             },
             sha256="",
         )
@@ -176,15 +176,52 @@ class EvidenceService:
         ]
 
     def create(self, conversation: UUID, request: BundleCreate) -> EvidenceBundle:
+        return self._create(conversation, request, uuid4(), "explicit-citations.v1")
+
+    def create_for_workflow(self, conversation: UUID, turn: UUID, ask: UUID) -> EvidenceBundle:
+        """Use only citations that the completed Ask actually validated."""
+        version = "turn-workflow-citations.v1"
+        identity = uuid5(ask, version)
+        with self._publication() as db:
+            if db.execute(
+                "SELECT 1 FROM evidence_bundles WHERE id=?", (str(identity),),
+            ).fetchone():
+                saved = self.get(conversation, identity)
+                if saved.turn_id != turn or saved.ask_id != ask:
+                    raise KnowledgeError("EVIDENCE_INVALID")
+                return saved
+            task = self._task(conversation, turn, ask)
+            first_by_document: dict[UUID, UUID] = {}
+            for citation in task.citations:
+                first_by_document.setdefault(citation.document_id, citation.chunk_id)
+            ordered = tuple(dict.fromkeys((
+                *first_by_document.values(), *(item.chunk_id for item in task.citations),
+            )))[:6]
+            for count in range(len(ordered), 0, -1):
+                try:
+                    return self._create(
+                        conversation,
+                        BundleCreate(turn_id=turn, ask_id=ask, chunk_ids=ordered[:count]),
+                        identity, version,
+                    )
+                except KnowledgeError as error:
+                    if error.code != "EVIDENCE_LIMIT":
+                        raise
+            raise KnowledgeError("EVIDENCE_LIMIT")
+
+    def _create(
+        self, conversation: UUID, request: BundleCreate, identity: UUID, version: str,
+    ) -> EvidenceBundle:
         if len(set(request.chunk_ids)) != len(request.chunk_ids):
             raise KnowledgeError("EVIDENCE_INVALID")
         record: dict[str, Any] = {
-            "id": str(uuid4()),
+            "id": str(identity),
             "created_at": _now(),
             "conversation_id": str(conversation),
             "turn_id": str(request.turn_id),
             "ask_id": str(request.ask_id),
             "chunk_ids": [str(k) for k in request.chunk_ids],
+            "selection_version": version,
         }
         # Match AnswerService lock order; nested calls reuse BEGIN IMMEDIATE.
         with self._publication() as db:
