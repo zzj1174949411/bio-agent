@@ -1,0 +1,88 @@
+"""Conversation-owned entry points for approved workbench research runs."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, ConfigDict, ValidationError
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.responses import FileResponse
+
+from bioagent.api.workbench_owner import require_local_conversation
+from bioagent.api.workbench_routes import Deps
+from bioagent.services.research import FILES, PLAN, UPLOAD_BYTES, Digest, ResearchError, ResearchRun
+
+router = APIRouter(
+    prefix="/api/v1/workbench/conversations/{chat}/research", tags=["Workbench research"]
+)
+
+
+class ResearchApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    digest: Digest
+
+
+@router.post("", status_code=201)
+async def create(chat: UUID, request: Request, deps: Deps) -> ResearchRun:
+    await run_in_threadpool(require_local_conversation, deps.workbench, chat)
+    uploads: dict[str, bytes] = {}
+    remaining = UPLOAD_BYTES
+    async with request.form(max_files=len(FILES), max_fields=1, max_part_size=8192) as form:
+        encoded = form.get("plan")
+        if not isinstance(encoded, str):
+            raise ResearchError("RESEARCH_PLAN_INVALID")
+        try:
+            plan = PLAN.validate_json(encoded)
+        except ValidationError:
+            raise ResearchError("RESEARCH_PLAN_INVALID") from None
+        for key, part in form.multi_items():
+            if key == "plan":
+                continue
+            if key not in FILES or key in uploads or not isinstance(part, UploadFile):
+                raise ResearchError("RESEARCH_INPUTS_INVALID")
+            uploads[key] = await part.read(remaining + 1)
+            remaining -= len(uploads[key])
+            if remaining < 0:
+                raise ResearchError("RESEARCH_UPLOAD_TOO_LARGE", 413)
+    return await run_in_threadpool(deps.research.create, chat, plan, uploads)
+
+
+@router.get("")
+def latest(chat: UUID, deps: Deps) -> ResearchRun | None:
+    require_local_conversation(deps.workbench, chat)
+    return deps.research.latest(chat)
+
+
+@router.get("/history")
+def history(chat: UUID, deps: Deps) -> tuple[ResearchRun, ...]:
+    require_local_conversation(deps.workbench, chat)
+    return deps.research.history(chat)
+
+
+@router.get("/{identity}")
+def read(chat: UUID, identity: UUID, deps: Deps) -> ResearchRun:
+    require_local_conversation(deps.workbench, chat)
+    return deps.research.read(chat, identity)
+
+
+@router.post("/{identity}/approve", status_code=202)
+def approve(chat: UUID, identity: UUID, request: ResearchApproval, deps: Deps) -> ResearchRun:
+    require_local_conversation(deps.workbench, chat)
+    return deps.research.approve(chat, identity, request.digest)
+
+
+@router.get("/{identity}/artifacts/{name}")
+def artifact(chat: UUID, identity: UUID, name: str, deps: Deps) -> FileResponse:
+    require_local_conversation(deps.workbench, chat)
+    path = deps.research.artifact(chat, identity, name)
+    inline = path.suffix in {".html", ".png"}
+    return FileResponse(
+        path,
+        filename=path.name,
+        content_disposition_type="inline" if inline else "attachment",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; img-src data:; base-uri 'none'",
+        },
+    )

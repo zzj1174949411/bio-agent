@@ -7,6 +7,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from bioagent.knowledge.limits import MAX_REQUEST_BYTES
+from bioagent.services.research import UPLOAD_BYTES
 
 
 def is_workbench_path(path: str) -> bool:
@@ -104,9 +105,12 @@ class LocalAccessMiddleware:
                 scope.get("method") == "POST"
                 and one(b"content-type").split(";", 1)[0].strip().lower() == "multipart/form-data"
                 and path.startswith("/api/v1/workbench/conversations/")
-                and path.endswith("/matrices")
+                and path.endswith(("/matrices", "/research"))
             ):
-                body_limit = self._matrix_request_bytes
+                body_limit = (
+                    UPLOAD_BYTES + 256 * 1024
+                    if path.endswith("/research") else self._matrix_request_bytes
+                )
             elif path == "/api/v1/geo" or path.startswith("/api/v1/geo/"):
                 body_limit = 2 * 1024 * 1024
             else:

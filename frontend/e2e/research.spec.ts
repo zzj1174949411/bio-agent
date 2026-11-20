@@ -1,0 +1,90 @@
+import { expect, test } from "@playwright/test";
+
+for (const width of [1280, 390]) {
+  test(`direct analysis approval and figures at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const chat = { id: "chat", project_id: "project", title: "数据分析", archived: false,
+      selected_profile_id: null, selected_knowledge_base_ids: [] };
+    const digest = "a".repeat(64);
+    const draft = {
+      id: "run", digest, created_at: "2026-11-20T00:00:00Z", status: "AWAITING_APPROVAL",
+      plan: { kind: "limma-voom", numerator: "Treated", denominator: "Control",
+        batch: "batch", factor: "condition", alpha: 0.05 },
+      input_hashes: { counts: digest, metadata: digest, gene_sets: digest },
+      summary: null, error: null, artifacts: [],
+    };
+    const complete = { ...draft, status: "COMPLETED", summary: { tested_genes: 100 },
+      artifacts: [{ name: "pca_batch_corrected.png", sha256: digest, size: 68 },
+        { name: "report.html", sha256: digest, size: 100 }] };
+    let requests = 0;
+    let submitted = false;
+    await page.route("**/api/v1/**", async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/bootstrap")) return route.fulfill({ json: { csrf_token: "test" } });
+      if (path.endsWith("/projects")) return route.fulfill({ json: {
+        items: [{ id: "project", title: "科研项目", archived: false }],
+      } });
+      if (path.endsWith("/conversations")) return route.fulfill({ json: { items: [chat] } });
+      if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+      if (path.endsWith("/research/history")) return route.fulfill({ json: requests ? [complete] : [] });
+      if (path.endsWith("/research") && route.request().method() === "POST") {
+        expect(route.request().postData()).toContain('"batch":"batch"');
+        expect(route.request().postData()).toContain('name="gene_sets"');
+        submitted = true;
+        return route.fulfill({ json: draft, status: 201 });
+      }
+      if (path.endsWith("/approve")) {
+        expect(route.request().postDataJSON()).toEqual({ digest });
+        requests++;
+        return route.fulfill({ json: { ...draft, status: "QUEUED" }, status: 202 });
+      }
+      if (path.endsWith("/research/run")) return route.fulfill({ json: complete });
+      if (path.endsWith("/pca_batch_corrected.png")) return route.fulfill({
+        contentType: "image/png",
+        body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAAGds1oAAAAASUVORK5CYII=", "base64"),
+      });
+      return route.fulfill({ json: { items: [] } });
+    });
+    async function openResearch() {
+      if (width < 900) await page.getByRole("button", { name: "项目与对话" }).click();
+      await page.getByRole("button", { name: "数据分析", exact: true }).click();
+      await page.getByRole("button", { name: "分析流程", exact: true }).click();
+    }
+    await page.goto("/agent/");
+    await openResearch();
+    const method = page.getByLabel("分析方法");
+    await expect(method.locator("option")).toHaveCount(5);
+    await method.selectOption("batch");
+    await expect(page.getByLabel("批次列", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("比较组")).toHaveCount(0);
+    await method.selectOption("scrna");
+    await expect(page.getByLabel("matrix.mtx")).toBeVisible();
+    await expect(page.getByLabel("聚类分辨率")).toBeVisible();
+    await method.selectOption("pathway");
+    await expect(page.getByLabel("差异统计表")).toBeVisible();
+    await method.selectOption("limma-voom");
+    const fixture = (name: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from("test") });
+    await page.getByLabel("基因计数矩阵").setInputFiles(fixture("counts.csv"));
+    await page.getByLabel("样本信息表").setInputFiles(fixture("samples.csv"));
+    await page.getByLabel("通路基因集 GMT").setInputFiles(fixture("sets.gmt"));
+    await page.getByLabel("批次列（可选）").fill("batch");
+    await page.getByLabel("比较组").fill("Treated");
+    await page.getByLabel("对照组").fill("Control");
+    await page.getByRole("button", { name: "生成待审计划" }).click();
+    const approve = page.getByRole("button", { name: "批准并运行" });
+    await expect(approve).toBeDisabled();
+    expect(submitted).toBe(true);
+    expect(requests).toBe(0);
+    await page.getByLabel("我已核对输入和参数").check();
+    await approve.click();
+    await expect(page.getByText("计算完成", { exact: true })).toBeVisible();
+    await expect(page.getByRole("img", { name: "pca_batch_corrected.png" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "打开分析报告" })).toHaveAttribute("href", /report\.html$/);
+    await page.reload();
+    await openResearch();
+    await expect(page.getByText("计算完成", { exact: true })).toBeVisible();
+    expect(requests).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: info.outputPath(`analysis-${width}.png`) });
+  });
+}

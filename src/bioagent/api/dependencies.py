@@ -56,6 +56,7 @@ from bioagent.reporting.workflow import ArtifactReporter
 from bioagent.retrieval.knowledge import KnowledgeRetriever, NullKnowledgeRetriever
 from bioagent.services.analysis import AnalysisService
 from bioagent.services.datasets import DatasetImportService
+from bioagent.services.research import ResearchService
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
@@ -153,6 +154,7 @@ class DependencyContainer:
     live_evaluations: LiveEvaluationService
     analysis_service: AnalysisService = field(init=False)
     workflows: WorkflowService = field(init=False)
+    research: ResearchService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
     run_locks: dict[str, RLock] = field(default_factory=dict)
@@ -518,6 +520,9 @@ def build_dependencies(
         DESeq2Adapter(container),
     )
     turn_service.bind_analysis(analysis_service)
+    container.research = ResearchService(
+        settings.data_dir / "research", project_root, settings.rscript, job_runner
+    )
     turn_service.bind_workflow_planner(WorkflowPlanner(container.workflows))
     turn_service.bind_knowledge(WorkbenchKnowledge(workbench, answer_service))
     turn_service.bind_geo(geo_service)

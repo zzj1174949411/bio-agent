@@ -26,6 +26,7 @@ from bioagent.api.knowledge_routes import router as knowledge_router
 from bioagent.api.local_access import LocalAccessMiddleware, is_workbench_path
 from bioagent.api.matrix_routes import router as matrix_router
 from bioagent.api.model_routes import router as model_router
+from bioagent.api.research_routes import router as research_router
 from bioagent.api.routes import router
 from bioagent.api.wiki_routes import router as wiki_router
 from bioagent.api.workbench_evidence_routes import router as evidence_router
@@ -38,6 +39,7 @@ from bioagent.knowledge.store import KnowledgeError
 from bioagent.models.profiles import ModelError
 from bioagent.services.datasets import DatasetImportError
 from bioagent.services.matrices import MatrixService
+from bioagent.services.research import ResearchError
 from bioagent.workflows.constraints import ToolConstraintError
 from bioagent.workflows.models import WorkflowConflict
 
@@ -322,6 +324,10 @@ def create_app(
         code = error.code if error.code in codes else "EXTENSION_UNAVAILABLE"
         return JSONResponse({"detail": {"code": code}}, status_code=codes.get(code, 503))
 
+    @app.exception_handler(ResearchError)
+    async def research_error(request: Request, error: ResearchError) -> JSONResponse:
+        return JSONResponse({"detail": {"code": error.code}}, status_code=error.status)
+
     @app.exception_handler(WorkflowConflict)
     async def workflow_error(request: Request, error: WorkflowConflict) -> JSONResponse:
         status = 404 if error.code == "WORKFLOW_NOT_FOUND" else 409
@@ -407,6 +413,7 @@ def create_app(
     app.include_router(model_router)
     app.include_router(workbench_router)
     app.include_router(workflow_router)
+    app.include_router(research_router)
     app.include_router(matrix_router)
     app.include_router(matrix_router)
     app.include_router(geo_router)

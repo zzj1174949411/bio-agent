@@ -70,6 +70,33 @@ export class ApiClient {
   }
 
   async bootstrap(): Promise<void> { this.csrf = (await this.request<{ csrf_token: string }>("/workbench/bootstrap")).csrf_token; }
+  private researchPath(chat: string): string {
+    return `/workbench/conversations/${encodeURIComponent(chat)}/research`;
+  }
+  researchHistory(chat: string, signal: AbortSignal): Promise<import("./research").ResearchRun[]> {
+    return this.request(`${this.researchPath(chat)}/history`, { signal, cache: "no-store" });
+  }
+  researchRun(chat: string, id: string, signal: AbortSignal): Promise<import("./research").ResearchRun> {
+    return this.request(`${this.researchPath(chat)}/${id}`, { signal, cache: "no-store" });
+  }
+  async createResearch(chat: string, form: FormData): Promise<import("./research").ResearchRun> {
+    const response = await fetch(`${this.base}${this.researchPath(chat)}`, {
+      method: "POST", body: form, headers: this.csrf ? { "X-CSRF-Token": this.csrf } : {},
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as ErrorBody;
+      throw new ApiError(body.detail?.code ?? "REQUEST_FAILED", response.status);
+    }
+    return response.json();
+  }
+  approveResearch(chat: string, id: string, digest: string): Promise<import("./research").ResearchRun> {
+    return this.request(`${this.researchPath(chat)}/${id}/approve`, {
+      method: "POST", body: JSON.stringify({ digest }),
+    });
+  }
+  researchArtifactUrl(chat: string, id: string, name: string): string {
+    return `${this.base}${this.researchPath(chat)}/${id}/artifacts/${encodeURIComponent(name)}`;
+  }
   matrixResults(chat: string, id: string): Promise<Record<string, unknown>> { return this.request(`/workbench/conversations/${chat}/matrices/${id}/results`); }
   matrixLatest(chat: string): Promise<MatrixDraft | null> { return this.request(`/workbench/conversations/${chat}/matrices`); }
   matrixPreview(chat: string, id: string, direction: string): Promise<MatrixDraft> { return this.request(`/workbench/conversations/${chat}/matrices/${id}?direction=${direction}`); }

@@ -47,7 +47,7 @@
 - [x] 界面展示步骤/数据/工具/方法出处/状态/真实产物、可恢复进度和必要确认；聊天关闭不取消任务，任务停止不删除历史证据。
 - [x] 验收对话→计划→审批→执行→QC→报告，以及工具缺失、恢复、用户换方法的宽窄屏流程。Python/TypeScript/浏览器分开验证，按Task69提交；随后整体复盘Task67–69。
 
-## Task70：论文方法与图表复现目标提取
+## Task70 原计划：论文方法与图表复现目标提取（后移）
 
 **文件：** 新建`workflows/reproduction.py`、`method_evidence.py`；修改`knowledge/evidence.py`的明确适配边界、`api/workflow_routes.py`；测试`tests/unit/workflows/test_reproduction.py`、`test_method_evidence.py`及小型合成论文夹具。
 
@@ -79,4 +79,4 @@
 
 每个任务按实际修改精确pre-commit、git diff --cached --check、更新计划/进度、独立提交；发布前备份且不打断现有分析。本文未创建上述未来模块，也未运行不存在的测试。Task65/66的压缩与长期事实继续保留为当前已批准实施顺序，Task67起按依赖接入本路线；用户后续明确调整优先级时更新进度后执行。
 
-2026-11-20 更新：Task65 已发布，Task67 按用户调整的优先级完成本地验收，详见[独立计划及实际证据](2026-11-20-task67-tool-constraints.md)。Task68 已通过 API 完成两步真实 DESeq2 验收，详见[独立计划](2026-11-20-task68-workflow-runs.md)。Task69 已完成对话及真实计算验收，见[独立计划](2026-11-20-task69-chat-workflows.md)。下一任务为 Task70，Task66 后移。
+2026-11-20 更新：Task65 已发布，Task67 按用户调整的优先级完成本地验收，详见[独立计划及实际证据](2026-11-20-task67-tool-constraints.md)。Task68 已通过 API 完成两步真实 DESeq2 验收，详见[独立计划](2026-11-20-task68-workflow-runs.md)。Task69 已完成对话及真实计算验收，见[独立计划](2026-11-20-task69-chat-workflows.md)。用户随后明确先在工作台直接运行 edgeR、limma、独立批次校正、通路富集与单细胞流程，按[调整后的 Task70](2026-11-20-task70-workbench-research.md)交付。原论文提取及 Task71–72 仍待实施，Task66 后移。
