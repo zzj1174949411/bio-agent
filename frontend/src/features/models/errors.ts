@@ -20,6 +20,11 @@ const messages: Record<string, string> = {
 };
 
 const toolFailures: Record<string, string> = {
+  WORKFLOW_ACTIVE_OR_UNKNOWN: "当前工作流仍在处理或等待核对，请先查看它的状态。",
+  WORKFLOW_REVISION_CONFLICT: "工作流方案已有新的修订，请按当前方案修改。",
+  WORKFLOW_AMENDMENT_NOT_REQUESTED: "请明确说明要修改当前工作流的哪一步。",
+  METHOD_EVIDENCE_NOT_SELECTED: "方案引用了本轮未选择的文献证据，请核对后重试。",
+  DATASET_NOT_SELECTED: "请在这条对话中选中要分析的数据。",
   TOOL_UNKNOWN: "指定的工具未注册，请选择已支持的方法。",
   TOOL_UNAVAILABLE: "指定的工具当前不可用。可以回复“改用 DESeq2”确认更换方法。",
   TOOL_VERSION_UNAVAILABLE: "当前环境没有匹配的工具版本，请核对版本要求。",

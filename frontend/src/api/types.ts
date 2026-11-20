@@ -7,6 +7,24 @@ export type ModelProfile = { connection_id?: string | null; connection_label?: s
 export type DatasetOption = { id: string; label: string };
 export type ProfileOption = { id: string; label: string; model?: string; connection_label?: string };
 export type RunSummary = { status: string; qc_status?: string | null; qcStatus?: string | null; report_url?: string | null; reportUrl?: string | null; plots?: Array<{ name: string; url: string }>; artifacts?: Artifact[] };
+export type ResearchWorkflow = {
+  id: string; conversation_id: string; title: string;
+  revision: number; state_version: number; status: string; cancel_requested: boolean;
+  plan: { sha256: string; steps: {
+    tool_id: string; tool_version: string | null;
+    step: {
+      id: string; title: string; depends_on: string[]; tool: { method_evidence: string[] };
+      input: { kind: string; dataset_id?: string };
+      comparison: { numerator: string; denominator: string; factor: string };
+      options: { alpha: number; lfc_shrink: boolean };
+      outputs: { id: string; name: string; kind: string }[];
+    };
+  }[] };
+  steps: {
+    step_id: string; state: string; error_code: string | null; qc_status?: string | null;
+    artifacts: { output_id: string; run_id: string; artifact_id: string; sha256: string }[];
+  }[];
+};
 export type Artifact = { artifact_id?: string; name: string; url: string; sha256?: string; media_type?: string };
 export type GeoDataKind = "RAW_COUNTS" | "NORMALIZED" | "UNKNOWN" | "UNSUPPORTED";
 export type GeoCandidate = { id: string; source_id?: string; accession?: string; file_name: string; size_bytes: number | null; data_kind: GeoDataKind; evidence: string[]; compression?: "NONE" | "GZIP" };

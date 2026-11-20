@@ -124,4 +124,4 @@ class DESeq2Adapter:
                 output_id=output.id, run_id=identity,
                 artifact_id=_artifact_id(record.relative_path, record.sha256), sha256=record.sha256,
             ))
-        return ChildObservation(status, tuple(artifacts))
+        return ChildObservation(status, tuple(artifacts), manifest.qc.status.value)

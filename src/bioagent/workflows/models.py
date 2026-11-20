@@ -140,12 +140,14 @@ class StepRun(_Record):
     state: StepState = "PENDING"
     child_run_id: UUID | None = None
     artifacts: tuple[ArtifactReference, ...] = ()
+    qc_status: Literal["PASS", "WARN", "FAIL"] | None = None
     error_code: str | None = None
     reused_from_revision: int | None = None
 
 
 class WorkflowRun(_Record):
     id: UUID
+    conversation_id: UUID | None = None
     title: str
     revision: int = Field(ge=1)
     state_version: int = Field(ge=1)
@@ -157,12 +159,13 @@ class WorkflowRun(_Record):
 
     @classmethod
     def new(
-        cls, identity: UUID, plan: PreparedPlan, stamp: datetime, *, revision: int = 1
+        cls, identity: UUID, plan: PreparedPlan, stamp: datetime, *,
+        revision: int = 1, conversation_id: UUID | None = None,
     ) -> Self:
         return cls(
             id=identity, title=plan.title, revision=revision, state_version=1, plan=plan,
             steps=tuple(StepRun(step_id=entry.step.id) for entry in plan.steps),
-            updated_at=stamp,
+            updated_at=stamp, conversation_id=conversation_id,
         )
 
     @computed_field  # type: ignore[prop-decorator]

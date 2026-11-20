@@ -67,6 +67,7 @@ from bioagent.workbench.turns import ChatFactory, ConfiguredChatFactory, TurnSer
 from bioagent.workflow.graph import build_graph
 from bioagent.workflows.adapters import DESeq2Adapter
 from bioagent.workflows.capabilities import CapabilityCatalog
+from bioagent.workflows.planner import WorkflowPlanner
 from bioagent.workflows.service import WorkflowService
 from bioagent.workflows.store import WorkflowStore
 
@@ -517,6 +518,7 @@ def build_dependencies(
         DESeq2Adapter(container),
     )
     turn_service.bind_analysis(analysis_service)
+    turn_service.bind_workflow_planner(WorkflowPlanner(container.workflows))
     turn_service.bind_knowledge(WorkbenchKnowledge(workbench, answer_service))
     turn_service.bind_geo(geo_service)
     turn_service.bind_geo_search(geo_search_service)

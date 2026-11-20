@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from bioagent.workbench.workflow_actions import PlanWorkflowAction
 from bioagent.workflows.constraints import ToolConstraint
 
 
@@ -87,6 +88,7 @@ AssistantAction = Annotated[
     | KnowledgeAskAction
     | ClarifyAction
     | PlanAnalysisAction
+    | PlanWorkflowAction
     | GeoLookupAction
     | DatasetSearchAction
     | GeoImportAction
@@ -105,6 +107,7 @@ def parse_action(
     | KnowledgeAskAction
     | ClarifyAction
     | PlanAnalysisAction
+    | PlanWorkflowAction
     | GeoLookupAction
     | DatasetSearchAction
     | GeoImportAction

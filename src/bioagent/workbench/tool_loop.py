@@ -37,6 +37,7 @@ from bioagent.workbench.actions import (
 from bioagent.workbench.compaction import safe_summary_text
 from bioagent.workbench.models import Message
 from bioagent.workbench.store import WorkbenchStore
+from bioagent.workbench.workflow_actions import PlanWorkflowAction
 
 MAX_ACTIONS = 8
 MAX_ACTIVE_SECONDS = 120.0
@@ -325,6 +326,7 @@ class ToolLoop:
                             action,
                             (
                                 PlanAnalysisAction,
+                                PlanWorkflowAction,
                                 KnowledgeAskAction,
                                 DatasetSearchAction,
                                 GeoLookupAction,

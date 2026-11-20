@@ -80,6 +80,44 @@ class WorkflowStore:
             raise WorkflowConflict("WORKFLOW_NOT_FOUND")
         return WorkflowRun.model_validate_json(row[0])
 
+    def latest(self, conversation: UUID) -> WorkflowRun | None:
+        with closing(self._connect()) as db:
+            row = db.execute("""
+                SELECT record FROM workflow_revisions
+                WHERE json_extract(record, '$.conversation_id')=?
+                ORDER BY rowid DESC LIMIT 1
+            """, (str(conversation),)).fetchone()
+        return None if row is None else WorkflowRun.model_validate_json(row[0])
+
+    def scheduled(self) -> tuple[WorkflowRun, ...]:
+        with closing(self._connect()) as db:
+            rows = db.execute("""
+                SELECT w.record FROM workflow_revisions w JOIN (
+                    SELECT id, MAX(revision) AS revision FROM workflow_revisions GROUP BY id
+                ) current ON current.id=w.id AND current.revision=w.revision
+                WHERE json_extract(w.record,'$.conversation_id') IS NOT NULL
+                  AND json_extract(w.record,'$.approved_at') IS NOT NULL
+                  AND (
+                    EXISTS (
+                      SELECT 1 FROM json_each(w.record,'$.steps')
+                      WHERE json_extract(value,'$.state') IN ('STARTING','RUNNING')
+                    )
+                    OR (
+                      NOT json_extract(w.record,'$.cancel_requested')
+                      AND EXISTS (
+                        SELECT 1 FROM json_each(w.record,'$.steps')
+                        WHERE json_extract(value,'$.state') = 'PENDING'
+                      )
+                      AND NOT EXISTS (
+                        SELECT 1 FROM json_each(w.record,'$.steps')
+                        WHERE json_extract(value,'$.state') IN ('FAILED','NEEDS_REVIEW','CANCELLED')
+                      )
+                    )
+                  )
+                ORDER BY w.rowid LIMIT 32
+            """).fetchall()
+        return tuple(WorkflowRun.model_validate_json(row[0]) for row in rows)
+
     def save(
         self,
         run: WorkflowRun,

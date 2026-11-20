@@ -146,6 +146,7 @@ def create_app(
             MatrixService(configured_settings.data_dir / "matrices.sqlite").recover(
                 app.state.dependencies.workbench
             )
+            stack.enter_context(app.state.dependencies.workflows.scheduler())
             await app.state.dependencies.turn_service.start()
             await app.state.dependencies.answer_service.start()
             await app.state.dependencies.wiki_service.start()

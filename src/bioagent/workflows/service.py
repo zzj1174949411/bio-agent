@@ -1,12 +1,13 @@
 """Drive signed workflow steps while preserving the delegated run's authority."""
 
+import logging
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
-from threading import RLock
-from typing import Protocol
+from threading import Event, RLock, Thread
+from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 from bioagent.workflows.capabilities import CapabilityCatalog
@@ -26,12 +27,14 @@ from bioagent.workflows.models import (
 from bioagent.workflows.store import WorkflowStore
 
 Publication = Callable[[UUID], AbstractContextManager[bool]]
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class ChildObservation:
     status: str
     artifacts: tuple[ArtifactReference, ...] = ()
+    qc_status: Literal["PASS", "WARN", "FAIL"] | None = None
 
 
 class StepAdapter(Protocol):
@@ -95,9 +98,11 @@ class WorkflowService:
         self._adapter = adapter
         self._lock = RLock()
 
-    def create(self, draft: WorkflowDraft) -> WorkflowRun:
+    def create(
+        self, draft: WorkflowDraft, *, conversation_id: UUID | None = None
+    ) -> WorkflowRun:
         plan = prepare_plan(draft, self._catalog, self._adapter.input_hashes)
-        run = WorkflowRun.new(uuid4(), plan, datetime.now(UTC))
+        run = WorkflowRun.new(uuid4(), plan, datetime.now(UTC), conversation_id=conversation_id)
         self.store.create(run)
         return run
 
@@ -189,7 +194,8 @@ class WorkflowService:
                 and all(ref.run_id == item.child_run_id for ref in result.artifacts)
             ):
                 return self._step(
-                    run, item, state="COMPLETED", artifacts=result.artifacts, error_code=None,
+                    run, item, state="COMPLETED", artifacts=result.artifacts,
+                    qc_status=result.qc_status, error_code=None,
                 )
             return self._step(run, item, state="NEEDS_REVIEW", error_code="CHILD_OUTPUT_MISMATCH")
         if result.status == "CANCELLED":
@@ -279,7 +285,10 @@ class WorkflowService:
             if prev.status == "RUNNING" or unresolved_child:
                 raise WorkflowConflict("WORKFLOW_ACTIVE_OR_UNKNOWN")
             plan = prepare_plan(draft, self._catalog, self._adapter.input_hashes)
-            new = WorkflowRun.new(identity, plan, datetime.now(UTC), revision=revision + 1)
+            new = WorkflowRun.new(
+                identity, plan, datetime.now(UTC), revision=revision + 1,
+                conversation_id=prev.conversation_id,
+            )
             original_steps = {item.step_id: item for item in prev.steps}
             old_plan = {entry.step.id: entry for entry in prev.plan.steps}
             reused: dict[str, StepRun] = {}
@@ -302,3 +311,43 @@ class WorkflowService:
             })
             self.store.create(new, previous=prev)
             return new
+
+    @contextmanager
+    def scheduler(self) -> Iterator[None]:
+        """Advance approved conversations even while their browsers are closed."""
+        stopped = Event()
+
+        def drive() -> None:
+            while not stopped.wait(0.5):
+                try:
+                    for record in self.store.scheduled():
+                        if stopped.is_set():
+                            return
+                        try:
+                            self.advance(record.id, record.revision)
+                        except WorkflowConflict as error:
+                            if error.code in {
+                                "WORKFLOW_REVISION_CONFLICT", "WORKFLOW_STATE_CONFLICT",
+                            }:
+                                continue
+                            with self._lock:
+                                current = self.store.read(record.id)
+                                if (
+                                    current.revision != record.revision
+                                    or current.status != "APPROVED"
+                                ):
+                                    continue
+                                pending = next(
+                                    item for item in current.steps if item.state == "PENDING"
+                                )
+                                self._step(current, pending, state="FAILED", error_code=error.code)
+                except (OSError, ValueError, RuntimeError):
+                    logger.warning("Could not advance scheduled workflows")
+
+        thread = Thread(target=drive, name="bioagent-workflows")
+        thread.start()
+        try:
+            yield
+        finally:
+            stopped.set()
+            thread.join()

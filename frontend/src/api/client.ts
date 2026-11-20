@@ -113,6 +113,17 @@ export class ApiClient {
   respondToTurn(turnId: string, requestId: string, revision: number, value: string, datasetIds: string[] = []): Promise<Turn> {
     return this.request(`/workbench/turns/${turnId}/responses`, { method: "POST", body: JSON.stringify({ request_id: requestId, revision, action: "clarify", value, ...(datasetIds.length ? { dataset_ids: datasetIds } : {}) }) });
   }
+  latestWorkflow(chat: string, signal?: AbortSignal): Promise<import("./types").ResearchWorkflow | null> {
+    return this.request(`/workflows/conversations/${encodeURIComponent(chat)}/latest`, { signal, cache: "no-store" });
+  }
+  decideWorkflow(run: import("./types").ResearchWorkflow, action: "approve" | "cancel"): Promise<import("./types").ResearchWorkflow> {
+    const body = action === "approve"
+      ? { revision: run.revision, sha256: run.plan.sha256 }
+      : { revision: run.revision };
+    return this.request(`/workflows/runs/${encodeURIComponent(run.id)}/${action}`, {
+      method: "POST", body: JSON.stringify(body),
+    });
+  }
   approveRun(runId: string, planRevision: number): Promise<Record<string, unknown>> {
     return this.request(`/runs/${runId}/approval`, { method: "POST", body: JSON.stringify({ action: "approve", plan_revision: planRevision }) });
   }
