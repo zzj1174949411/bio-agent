@@ -21,8 +21,10 @@
 - [x] 聚焦Python单元/API，原workbench/extension/上传/GEO回归；`uv --cache-dir data/geo-fix-20261117/uv-cache run --offline --no-sync pytest ... -q -p no:cacheprovider`。串行浏览器和重解析Python集合，保留真实失败记录。
 - [x] Ruff、mypy src；frontend的test/typecheck/build（outDir为ignored data/task65/dist），Playwright context-meter及对话审批流程；精确pre-commit与`git diff --cached --check`。
 - [x] 独立规格/质量审查，更新本计划/方案/current-state/review，明确文件暂存并`feat(任务65): 实现可恢复上下文压缩`独立提交。
-- [ ] 发布前重新核对8000/进程命令行/无活跃，新data/task65/live目录备份SQLite和旧dist；原脚本隐藏启动。逐表核对旧数据保持、预期新增表/版本，以及静态HTTP/hash、原chat只读计量。不得向原chat发消息、压缩、取消或调用收费模型。
+- [x] 发布前重新核对8000/进程命令行/无活跃，新data/task65/live目录备份SQLite和旧dist；原脚本隐藏启动。逐表核对旧数据保持、预期新增表/版本，以及静态HTTP/hash、原chat只读计量。不得向原chat发消息、压缩、取消或调用收费模型。
 
 全任务完成后下一Task66；Task64–66三任务整体复盘在66完成后进行。真实供应商摘要质量与统计计算不冒充Mock验收。
 
 实现4579659已提交；最终后端289通过/1skip、前端165通过、浏览器64通过/5skip及静态检查完成。最后发布复选框保持未勾：数据库/旧dist备份已完成，但停止8000/替换前端/重启在执行前被自动审批拒绝，等待用户明确部署授权。现场schema仍3、51表完整，Task65未上线。详细原因与后续防覆盖备份要求见review/current-state。
+
+2026-11-20补记：用户明确授权发布并打开页面；原服务已不监听，无需停止进程。全新data/task65/live-20261120备份后启动launcher7716/server27612，13静态HTTP/hash、原chat计量与compression_enabled核验通过。schema3→4预期两空表、原51表完整保持，发布复选框现已完成。浏览器可见原chat及27%额度/手动压缩入口；未触发真实摘要/消息/统计分析。上段“未上线”为11月19日的历史状态，现已解除。

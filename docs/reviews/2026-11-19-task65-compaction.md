@@ -36,3 +36,11 @@
 实现已独立提交4579659，23文件精确pre-commit适用钩子与cached检查通过。沿用之前任务的方法，仅本次commit临时指定空hooksPath，避免默认hook stash原renv；实际检查已完整运行。
 
 2026-11-19现场发布命令被automatic approval review在CreateProcess前拒绝：停止8000、替换served frontend和重启有服务中断风险，当前转交授权未被其视为可信用户的明确生产/共享环境部署授权。已单独解释并请求用户确认，未重试或绕过。所有停止/复制/启动语句均未执行；复核40896仍监听8000、10库51表与备份完全一致、schema仍3。故当前仅代码已提交、13静态产物已准备，**未发布、未迁移**。备份及held.json在ignored data/task65/live，后续用户批准后重新检查现场；若数据变化，建立新的备份子目录而不覆盖原备份。
+
+## 2026-11-20 用户明确授权后的发布
+
+用户请求查看页面，并明确选择“允许发布新版并打开页面”。先确认8000连接拒绝且无监听、旧PID不存在；没有停止其他进程。校验HEAD4d24beb及原Task65产物manifest，创建全新data/task65/live-20261120，不覆盖原live备份。无活跃任务，10库51表在线备份及旧dist保存后复制13个已测试静态文件，用原scripts/start-workbench.ps1隐藏启动launcher7716/server27612。
+
+实际health200；13静态文件HTTP内容SHA256与已测试manifest全部一致；原chat4509ba8d-75d1-4a46-8cb4-98e9581bd12e的只读上下文预览200/no-store，compression_enabled=true，29条原消息保留，35,851/131,072约27%，GEO17,577，窗口1,048,576。guard after逐表确认所有原行/内容摘要保持，schema3→4仅新增chat_summaries/context_compaction_attempts两空表，共53表。
+
+使用可见浏览器打开/agent/，进入原聊天并展开上下文详情，实际看到“压缩当前聊天”、104,857阈值和自动压缩说明。没有按下压缩按钮或发送消息，没有新增模型调用、分析运行或取消任务；原脚本仅R依赖预检。页面保留供用户查看。原renv及screenshots不处理。本节解除上一节历史发布阻塞，Task65已上线；Task66与67–72尚未实施。
