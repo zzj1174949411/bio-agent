@@ -2,6 +2,18 @@
 
 **最后更新：** 2026-11-20
 
+## Task79 多组学工作台与公开数据
+
+按[本轮实施计划](../superpowers/plans/2026-11-20-task79-multiomics-workbench.md)交付 10x Visium 单切片、定量蛋白质组双组 limma、已有 VCF 描述性质控和公开数据发现。新流程沿用人工审批，审批摘要绑定输入及固定 R 模块的哈希。自动导入另绑定公开来源、处理方式和下载哈希。已知来源的 10x 及蛋白数据也可整理后上传，手动准备过程和输入哈希记录在验收证据中。直接导入当前使用 Ensembl release/115 的人类示例。GEO 实际返回 GSE60450。PRIDE 现场代理 TLS 握手超时，工作台显示目录暂不可达并保留 PXD000561 已核对条目和上传入口，响应解析与降级另由 Mock 验证。
+
+在 R 4.5.2 和隔离本机浏览器实跑以下三个公开案例。审批前产物请求返回 404，审批后逐项核对了下载哈希。重新打开工作台后，从历史恢复三份报告。
+
+- 从目录选中并直接导入 Ensembl 人类 GRCh38 VCF。173 个保留位点，144 个转换、29 个颠换，Ti/Tv 4.9655。该文件只有位点，样本 GT 的相位和部分缺失由合成用例核对。[Ensembl 公开文件](https://github.com/Ensembl/ensembl-vep/blob/release/115/examples/homo_sapiens_GRCh38.vcf) · [本机报告](http://127.0.0.1:8341/api/v1/workbench/conversations/e67b4ede-ff22-4b3f-9c4c-57de93550e3e/research/14dc306e-2b90-4217-8c32-7b753f542bc1/artifacts/report.html)
+- 上传 10x V1_Mouse_Kidney 过滤 MEX 和旧版组织坐标。1,438 个输入 spot 经门槛保留 1,434，得到 5 个基于表达 PCA 的探索性域。Slc34a1 的 Moran’s I 为 0.7859，使用 6 个像素坐标最近邻的二值对称并集，无推断检验。[10x 数据页](https://www.10xgenomics.com/datasets/mouse-kidney-section-coronal-1-standard-1-0-0) · [本机报告](http://127.0.0.1:8341/api/v1/workbench/conversations/e67b4ede-ff22-4b3f-9c4c-57de93550e3e/research/e301abc0-c50a-4a5b-b0b3-7de98f181c40/artifacts/report.html)
+- 上传 DEP UbiLength 作者修订 `b425d8d0db67b15df4b8bcf87729ef0bf5800256` 的 Ubi4 与 Ctrl，每组 3 个样本。先排除反向、污染和仅靠位点鉴定的蛋白行与重复或空的蛋白组 ID，保留 MaxLFQ 线性强度。仅做 log2，输入 2,907 行，受检完整案例 1,197，BH FDR 0.05 下 163 行显著。[DEP 数据说明](https://bioconductor.org/packages/devel/bioc/vignettes/DEP/inst/doc/DEP.html) · [本机报告](http://127.0.0.1:8341/api/v1/workbench/conversations/e67b4ede-ff22-4b3f-9c4c-57de93550e3e/research/8e145335-bb9e-49c7-8d0f-c11895943392/artifacts/report.html)
+
+后端定向回归 **31 passed**，Vitest **166 passed**，1280px 和 390px 工作台浏览器回归 **2 passed**。Ruff、mypy（158 个源文件）、R 解析和隔离 TypeScript/Vite 生产构建通过。已核对锁文件的 Matrix 1.7-5、irlba 2.3.7、RANN 2.6.2 与 limma 3.66.0 均对应实际 R 环境。受限沙箱的 uv 缓存写入失败及 pytest 启动停滞改用同一工作树内的隔离目录重跑。首轮真实浏览器脚本在刷新后过早读取异步历史，待历史加载后重验 3 条通过。验收记录及截图在 ignored `data/task79/browser-acceptance.json` 和同目录，隔离预览位于 `http://127.0.0.1:8341/agent/` 的「Task 79 公开数据验收」项目。保留已有 `renv/activate.R`、`screenshots/` 和另一路 Task74 在途文件。下一步由原窗口独立验收本提交，后续路线继续各自按编号推进。
+
 ## Task73设计纠正与Task74前置核验
 
 用户指出Jev身份被误解，要求查清再开始。重新核对仓库2026-11-11个人文章设计及TypeSafe官方介绍、模型、RAG片段分类、记忆示例后确认，目标为TypeSafe Jev决策模型。已纠正[总体设计](../superpowers/specs/2026-11-20-personal-knowledge-network-design.md)中“将jev解释为意图识别层”和“首选继续用聊天模型路由”的错误设定。Task74目标调整为Jev适配器与受约束意图路由，现有路由作为比较基线和显式故障兜底。Task75优先评估Jev证据分类，个人图的持久化和学习状态由应用维护。

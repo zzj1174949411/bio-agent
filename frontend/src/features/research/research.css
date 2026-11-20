@@ -52,3 +52,8 @@
 .research-main .research-confirm input { width: auto; }
 .research-plots figure { margin: 0; min-width: 0; }
 .research-plots img { width: 100%; border-radius: 4px; background: white; }
+.research-search { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.research-search label { flex: 1 1 220px; }
+.research-search button { margin-bottom: 5px; }
+.research-sources { list-style: none; padding: 0; margin-bottom: 0; }
+.research-sources li { padding-block: 10px; border-top: 1px solid var(--border, #78839955); overflow-wrap: anywhere; }

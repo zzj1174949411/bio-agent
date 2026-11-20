@@ -29,6 +29,9 @@ FILES = {
     "matrix": "matrix.mtx",
     "features": "features.tsv",
     "barcodes": "barcodes.tsv",
+    "positions": "positions.csv",
+    "abundance": "abundances.txt",
+    "vcf": "variants.vcf",
 }
 _LABELS = {
     "edger": "edgeR quasi-likelihood",
@@ -36,11 +39,20 @@ _LABELS = {
     "batch": "Batch correction of TMM log-CPM",
     "pathway": "Pathway over-representation",
     "scrna": "Seurat single-cell RNA-seq",
+    "spatial": "Visium spatial transcriptomics",
+    "proteomics": "Protein abundance with limma",
+    "genome": "Genome variant call set QC",
 }
 _EXPECTED = {
     "edger": {"differential.csv", "significant.csv", "pca.csv", "pca.png", "volcano.png"},
     "limma-voom": {"differential.csv", "significant.csv", "pca.csv", "pca.png", "volcano.png"},
     "batch": {"pca.csv", "pca.png"},
+    "spatial": {"spots.csv", "pca.csv", "spatial_domains.png", "spatial_qc.png"},
+    "proteomics": {
+        "differential.csv", "significant.csv", "pca.csv", "pca.png", "volcano.png",
+        "missingness.csv", "missingness.png",
+    },
+    "genome": {"variant_types.csv", "contigs.csv", "filters.csv", "sample_qc.csv", "variants.png"},
     "pathway": {"pathways.csv", "pathways.png"},
     "scrna": {"qc.csv", "qc.png", "clusters.csv", "pca.csv", "features.csv", "umap.png",
               "markers.csv", "cells.rds"},
@@ -66,19 +78,33 @@ class _Plan(_Model):
     seed: int = Field(default=42, ge=1, le=2**31 - 1)
 
 
-class BulkPlan(_Plan):
-    kind: Literal["edger", "limma-voom"]
+class _ComparisonPlan(_Plan):
     factor: Label
     numerator: Label
     denominator: Label
-    batch: Label | None = None
     alpha: float = Field(default=0.05, gt=0, lt=1)
 
     @model_validator(mode="after")
     def compare(self) -> Self:
-        if self.numerator == self.denominator or self.batch == self.factor:
-            raise ValueError("comparison and batch columns must be distinct")
+        if self.numerator == self.denominator:
+            raise ValueError("comparison groups must be distinct")
         return self
+
+
+class BulkPlan(_ComparisonPlan):
+    kind: Literal["edger", "limma-voom"]
+    batch: Label | None = None
+
+    @model_validator(mode="after")
+    def check_batch(self) -> Self:
+        if self.batch == self.factor:
+            raise ValueError("group and batch columns must be distinct")
+        return self
+
+
+class ProteomicsPlan(_ComparisonPlan):
+    kind: Literal["proteomics"]
+    normalization: Literal["median", "none"] = "median"
 
 
 class BatchPlan(_Plan):
@@ -105,7 +131,23 @@ class CellPlan(_Plan):
     resolution: float = Field(default=0.6, gt=0, le=2)
 
 
-ResearchPlan = Annotated[BulkPlan | BatchPlan | PathwayPlan | CellPlan, Field(discriminator="kind")]
+class SpatialPlan(_Plan):
+    kind: Literal["spatial"]
+    min_genes: int = Field(default=100, ge=10, le=10000)
+    resolution: float = Field(default=0.6, gt=0, le=2)
+    gene: Label | None = None
+
+
+class GenomePlan(_Plan):
+    kind: Literal["genome"]
+    pass_only: bool = False
+
+
+ResearchPlan = Annotated[
+    BulkPlan | BatchPlan | PathwayPlan | CellPlan | SpatialPlan | ProteomicsPlan | GenomePlan,
+    Field(discriminator="kind"),
+]
+_MODULES = {"spatial": "spatial.R", "proteomics": "proteomics.R", "genome": "genome.R"}
 PLAN = TypeAdapter[ResearchPlan](ResearchPlan)
 State = Literal["AWAITING_APPROVAL", "QUEUED", "RUNNING", "COMPLETED", "FAILED", "INTERRUPTED"]
 
@@ -116,6 +158,15 @@ class ResearchArtifact(_Model):
     size: int = Field(ge=0)
 
 
+class ResearchSource(_Model):
+    source_id: str
+    accession: str
+    catalog_url: str
+    download_url: str
+    processing: str
+    download_sha256: Digest
+
+
 class ResearchRun(_Model):
     id: UUID
     chat: UUID
@@ -123,6 +174,7 @@ class ResearchRun(_Model):
     input_hashes: dict[str, Digest]
     script_sha256: Digest
     digest: Digest
+    source: ResearchSource | None = None
     status: State = "AWAITING_APPROVAL"
     created_at: datetime
     approved_at: datetime | None = None
@@ -153,13 +205,24 @@ def expected_uploads(plan: ResearchPlan) -> tuple[set[str], set[str]]:
         return {"counts", "metadata"}, set()
     if isinstance(plan, CellPlan):
         return {"matrix", "features", "barcodes"}, {"gene_sets"}
+    if isinstance(plan, SpatialPlan):
+        return {"matrix", "features", "barcodes", "positions"}, set()
+    if isinstance(plan, ProteomicsPlan):
+        return {"abundance", "metadata"}, set()
+    if isinstance(plan, GenomePlan):
+        return {"vcf"}, set()
     return {"statistics", "gene_sets"}, set()
 
 
-def _digest(plan: ResearchPlan, hashes: Mapping[str, str], script_sha256: str) -> str:
+def _digest(
+    plan: ResearchPlan, hashes: Mapping[str, str], script_sha256: str,
+    source: ResearchSource | None = None,
+) -> str:
+    payload = {"plan": plan.model_dump(mode="json"), "inputs": hashes, "script": script_sha256}
+    if source is not None:
+        payload["source"] = source.model_dump(mode="json")
     return sha256(json.dumps(
-        {"plan": plan.model_dump(mode="json"), "inputs": hashes, "script": script_sha256},
-        ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     ).encode()).hexdigest()
 
 
@@ -169,12 +232,23 @@ def _report(directory: Path, run: ResearchRun, summary: Mapping[str, JsonValue])
         "limma-voom": "TMM, filterByExpr, voom precision weights and moderated t tests.",
         "batch": "TMM log-CPM and limma batch correction with optional group preservation.",
         "pathway": "One-sided hypergeometric test and BH correction within each direction.",
+        "spatial": "10x tissue coordinates, spot QC, exploratory domains and optional gene map.",
+        "proteomics": (
+            "Log2 protein intensities, complete cases across samples, moderated limma t tests "
+            "and BH adjustment. Missing intensities are summarized without imputation."
+        ),
+        "genome": "Descriptive QC on existing variant calls and sample genotypes.",
         "scrna": (
             "Seurat: detected genes and mitochondrial QC, log normalization, variable genes, "
             "PCA, SNN/Louvain, UMAP and exploratory Wilcoxon cluster markers."
         ),
     }
     notes = [labels[run.plan.kind]]
+    if run.source is not None:
+        notes.append(
+            f"Public source: {run.source.accession}. {run.source.processing} "
+            f"Source and checksum are recorded in the manifest."
+        )
     if isinstance(run.plan, BulkPlan) and run.plan.batch is not None:
         notes.append(
             "The model includes a batch covariate. Use the corrected log-CPM for visualization."
@@ -196,7 +270,8 @@ def _report(directory: Path, run: ResearchRun, summary: Mapping[str, JsonValue])
     )
     images = []
     for plot in ("qc.png", "pca.png", "pca_batch_corrected.png", "volcano.png",
-                 "pathways.png", "umap.png"):
+                 "pathways.png", "umap.png", "spatial_qc.png", "spatial_domains.png",
+                 "spatial_gene.png", "missingness.png", "variants.png"):
         path = directory / plot
         if path.is_file():
             image = base64.b64encode(path.read_bytes()).decode()
@@ -222,6 +297,18 @@ class ResearchService:
         )
         self._lock = RLock()
         self._recover()
+
+    def _script_files(self, plan: ResearchPlan) -> dict[str, str]:
+        files = {self._script.name: _file_hash(self._script)}
+        if module := _MODULES.get(plan.kind):
+            files[module] = _file_hash(self._script.with_name(module))
+        return files
+
+    def _fingerprint(self, plan: ResearchPlan) -> str:
+        files = self._script_files(plan)
+        if len(files) == 1:
+            return files[self._script.name]
+        return sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
     def _directory(self, chat: UUID, identity: UUID) -> Path:
         destination = (self._root / str(chat) / str(identity)).resolve()
@@ -249,13 +336,16 @@ class ResearchService:
             except (OSError, ValueError):
                 continue
 
-    def create(self, chat: UUID, plan: ResearchPlan, uploads: Mapping[str, bytes]) -> ResearchRun:
+    def create(
+        self, chat: UUID, plan: ResearchPlan, uploads: Mapping[str, bytes],
+        *, source: ResearchSource | None = None,
+    ) -> ResearchRun:
         required, optional = expected_uploads(plan)
         if not required <= uploads.keys() or not uploads.keys() <= required | optional:
             raise ResearchError("RESEARCH_UPLOADS_INVALID")
         if not all(uploads.values()) or sum(map(len, uploads.values())) > UPLOAD_BYTES:
             raise ResearchError("RESEARCH_UPLOAD_SIZE", 413)
-        script_sha256 = _file_hash(self._script)
+        script_sha256 = self._fingerprint(plan)
         identity = uuid4()
         directory = self._directory(chat, identity)
         directory.mkdir(parents=True)
@@ -265,7 +355,8 @@ class ResearchService:
             hashes[name] = sha256(content).hexdigest()
         run = ResearchRun(
             id=identity, chat=chat, plan=plan, input_hashes=hashes,
-            script_sha256=script_sha256, digest=_digest(plan, hashes, script_sha256),
+            script_sha256=script_sha256, digest=_digest(plan, hashes, script_sha256, source),
+            source=source,
             created_at=datetime.now(UTC),
         )
         self._write(run)
@@ -300,8 +391,8 @@ class ResearchService:
 
     def _check_inputs(self, run: ResearchRun, directory: Path) -> None:
         if (
-            _file_hash(self._script) != run.script_sha256
-            or run.digest != _digest(run.plan, run.input_hashes, run.script_sha256)
+            self._fingerprint(run.plan) != run.script_sha256
+            or run.digest != _digest(run.plan, run.input_hashes, run.script_sha256, run.source)
         ):
             raise ResearchError("RESEARCH_INPUT_CHANGED", 409)
         for name, expected in run.input_hashes.items():
@@ -365,6 +456,8 @@ class ResearchService:
             }
         if isinstance(run.plan, BulkPlan) and "gene_sets" in run.input_hashes:
             expected |= _EXPECTED["pathway"]
+        if isinstance(run.plan, SpatialPlan) and run.plan.gene is not None:
+            expected |= {"spatial_gene.png", "gene_expression.csv"}
         if isinstance(run.plan, CellPlan) and "gene_sets" in run.input_hashes:
             expected |= {"signature_scores.csv"}
         for name in expected:
@@ -382,7 +475,8 @@ class ResearchService:
             "run_id": str(run.id), "approval_digest": run.digest,
             "approved_at": run.approved_at.isoformat() if run.approved_at else None,
             "plan": run.plan.model_dump(mode="json"), "inputs": run.input_hashes,
-            "script_sha256": run.script_sha256,
+            "script_sha256": run.script_sha256, "script_files": self._script_files(run.plan),
+            "source": run.source.model_dump(mode="json") if run.source else None,
             "summary": summary, "artifacts": [item.model_dump() for item in records],
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         records.append(ResearchArtifact(

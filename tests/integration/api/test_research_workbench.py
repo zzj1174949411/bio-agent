@@ -1,15 +1,19 @@
 """Approval and artifact contract for the directly runnable workbench analyses."""
 
+import csv
+import gzip
 import json
 import time
 from hashlib import sha256
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from bioagent.api.app import create_app
 from bioagent.config import Settings
+from bioagent.services import research_sources
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -35,6 +39,10 @@ def submit(client, root, plan, files):
     result = client.post(root, data={"plan": json.dumps(plan)}, files=files)
     assert result.status_code == 201, result.text
     draft = result.json()
+    return finish(client, root, draft)
+
+
+def finish(client, root, draft):
     assert draft["status"] == "AWAITING_APPROVAL"
     url = f"{root}/{draft['id']}"
     assert client.get(f"{url}/artifacts/report.html").status_code in {404, 409}
@@ -117,6 +125,82 @@ def test_pathway_only_runs_and_applies_tested_universe(workbench):
     assert "default-src" in outputs["report.html"].headers["Content-Security-Policy"]
 
 
+def test_proteomics_differential_abundance(workbench):
+    client, root, _ = workbench
+    rows = ["protein_id,C1,C2,C3,T1,T2,T3"]
+    for index in range(1, 41):
+        base = 12 + (index % 5) / 4
+        changes = [0, 0.12, -0.1, 0.11, -0.12, 0.02]
+        if index == 1:
+            changes[3:] = [3.2, 3.0, 2.9]
+        rows.append(f"p{index}," + ",".join(f"{2**(base + x + (index*i%7)/30):.4f}"
+                                          for i, x in enumerate(changes)))
+    rows.append("missing,128,128,128,NA,0,NA")
+    samples = "sample_id,condition\nC1,C\nC2,C\nC3,C\nT1,T\nT2,T\nT3,T\n"
+    state, outputs = submit(client, root, {
+        "kind": "proteomics", "factor": "condition", "numerator": "T", "denominator": "C",
+    }, {"abundance": ("protein.csv", "\n".join(rows)), "metadata": ("samples.csv", samples)})
+    assert state["summary"]["tested_proteins"] == 40
+    assert state["summary"]["excluded_proteins"] == 1
+    assert {"missingness.png", "differential.csv", "volcano.png", "pca.png"} <= outputs.keys()
+    parsed = list(csv.DictReader(outputs["differential.csv"].text.splitlines()))
+    assert float(next(row for row in parsed if row["feature_id"] == "p1")["log2FoldChange"]) > 2.5
+
+
+def test_genomics_vcf_qc(workbench):
+    client, root, _ = workbench
+    vcf = (
+        "##fileformat=VCFv4.3\n"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tA\tB\n"
+        "1\t10\t.\tA\tG\t90\tPASS\t.\tGT\t0/1\t0|0\n"
+        "1\t11\t.\tC\tA\t80\tPASS\t.\tGT\t1|1\t0|.\n"
+        "2\t12\t.\tG\tGA\t60\tPASS\t.\tGT\t0/1\t1/1\n"
+        "2\t13\t.\tA\tC,T\t35\tPASS\t.\tGT\t1/2\t0/2\n"
+        "2\t14\t.\tA\tT\t8\tLowQual\t.\tGT\t1/1\t0/0\n"
+    )
+    state, outputs = submit(client, root, {"kind": "genome", "pass_only": True}, {
+        "vcf": ("variants.vcf.gz", gzip.compress(vcf.encode())),
+    })
+    assert state["summary"]["input_records"] == 5
+    assert state["summary"]["retained_records"] == 4
+    assert state["summary"]["ti_tv"] == 1
+    assert {"variant_types.csv", "contigs.csv", "filters.csv", "sample_qc.csv",
+            "variants.png"} <= outputs.keys()
+    assert '"LowQual",1' in outputs["filters.csv"].text
+    assert '"multiallelic",1' in outputs["variant_types.csv"].text
+    rows = list(csv.DictReader(outputs["sample_qc.csv"].text.splitlines()))
+    assert int(rows[1]["missing"]) == 1
+    assert float(rows[1]["call_rate"]) == 0.75
+
+
+def test_spatial_visium_qc_domains_and_gene_map(workbench):
+    client, root, _ = workbench
+    spots, genes = 64, 80
+    values = ["%%MatrixMarket matrix coordinate integer general", f"{genes} {spots} {genes*spots}"]
+    values.extend(
+        f"{gene} {spot} {1 + ((gene * spot) % 7) + 22 * ((gene <= 25) == (spot <= 32))}"
+        for spot in range(1, spots + 1) for gene in range(1, genes + 1)
+    )
+    positions = ["barcode,in_tissue,array_row,array_col,pxl_row_in_fullres,pxl_col_in_fullres"]
+    positions.extend(
+        f"spot{i},{int(i <= 60)},{i//8},{i%8},{100*(i//8)},{100*(i%8)}"
+        for i in reversed(range(1, spots + 1))
+    )
+    state, outputs = submit(client, root, {"kind": "spatial", "min_genes": 20, "gene": "GENE1"}, {
+        "matrix": ("matrix.mtx", "\n".join(values) + "\n"),
+        "features": ("features.tsv", "".join(f"ID{i}\tGENE{i}\n" for i in range(1, genes + 1))),
+        "barcodes": ("barcodes.tsv", "".join(f"spot{i}\n" for i in range(1, spots + 1))),
+        "positions": ("tissue_positions.csv", "\n".join(positions)),
+    })
+    assert state["summary"]["retained_spots"] == 60
+    assert state["summary"]["gene"] == "GENE1"
+    assert state["summary"]["morans_i"] > 0.3
+    assert {
+        "spots.csv", "pca.csv", "spatial_domains.png", "spatial_gene.png", "spatial_qc.png",
+    } <= outputs.keys()
+    assert set(outputs["manifest.json"].json()["script_files"]) == {"run.R", "spatial.R"}
+
+
 def test_scrna_sparse_qc_umap_and_markers_workbench(workbench):
     client, root, _ = workbench
     cells, genes = 64, 80
@@ -138,3 +222,68 @@ def test_scrna_sparse_qc_umap_and_markers_workbench(workbench):
         "qc.csv", "umap.png", "clusters.csv", "markers.csv", "cells.rds", "report.html",
         "signature_scores.csv",
     } <= outputs.keys()
+
+
+def test_public_catalog_import_creates_an_approval_bound_to_source(workbench, monkeypatch):
+    client, root, _ = workbench
+    discovery = client.get(f"{root}/public", params={"kind": "genome", "q": "GRCh38"})
+    assert discovery.status_code == 200, discovery.text
+    example = discovery.json()["items"][0]
+    assert example["source_id"] == "ensembl-vep-115-grch38"
+    assert example["importable"]
+    rejected = client.post(f"{root}/public/import", json={
+        "source_id": "https://example.com/data.vcf", "plan": {"kind": "genome"},
+    })
+    assert rejected.status_code == 422
+    fixture = (
+        b"##fileformat=VCFv4.3\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        b"1\t25\t.\tA\tG\t.\t.\t.\n"
+    )
+    monkeypatch.setattr(research_sources, "_fetch", lambda *args, **kwargs: fixture)
+    payload = {
+        "source_id": example["source_id"], "plan": {"kind": "genome"},
+    }
+    mismatched = client.post(f"{root}/public/import", json=payload)
+    assert mismatched.status_code == 502
+    assert mismatched.json()["detail"]["code"] == "RESEARCH_PUBLIC_CHECKSUM"
+    assert client.get(f"{root}/history").json() == []
+    monkeypatch.setattr(research_sources, "_VEP_SHA256", sha256(fixture).hexdigest())
+    imported = client.post(f"{root}/public/import", json=payload)
+    assert imported.status_code == 201, imported.text
+    draft = imported.json()
+    assert draft["status"] == "AWAITING_APPROVAL"
+    assert draft["source"]["source_id"] == example["source_id"]
+    assert draft["source"]["download_sha256"] == draft["input_hashes"]["vcf"]
+    assert client.get(f"{root}/{draft['id']}/artifacts/variants.png").status_code == 404
+    state, outputs = finish(client, root, draft)
+    assert state["summary"]["retained_records"] == 1
+    assert state["summary"]["samples"] == 0
+    assert outputs["manifest.json"].json()["source"] == draft["source"]
+
+
+def test_pride_search_returns_accessions_and_keeps_verified_fallback(workbench, monkeypatch):
+    client, root, _ = workbench
+
+    def pride_response(url, max_bytes, *, params):
+        assert url == "https://www.ebi.ac.uk/pride/ws/archive/v3/search/projects"
+        assert params == {"keyword": "PXD000561", "pageSize": 8, "page": 0}
+        return (
+            b'[{"accession":"PXD000561","title":"A draft map of the human proteome"},'
+            b'{"accession":"PXD081410","title":"Neuronal Culture Media Shape Protein Abundance"}]'
+        )
+
+    monkeypatch.setattr(research_sources, "_fetch", pride_response)
+    search = client.get(f"{root}/public", params={"kind": "proteomics", "q": "PXD000561"})
+    assert search.status_code == 200
+    result = search.json()
+    assert result["unavailable"] == []
+    assert [item["accession"] for item in result["items"]] == ["PXD000561", "PXD081410"]
+    assert all(not item["importable"] for item in result["items"])
+
+    def unreachable(*args, **kwargs):
+        raise httpx.ConnectTimeout("fixture")
+
+    monkeypatch.setattr(research_sources, "_fetch", unreachable)
+    search = client.get(f"{root}/public", params={"kind": "proteomics", "q": "PXD000561"})
+    assert search.json()["items"] == result["items"][:1]
+    assert search.json()["unavailable"] == ["PRIDE"]

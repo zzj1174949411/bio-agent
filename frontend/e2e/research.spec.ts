@@ -26,6 +26,17 @@ for (const width of [1280, 390]) {
       } });
       if (path.endsWith("/conversations")) return route.fulfill({ json: { items: [chat] } });
       if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+      if (path.endsWith("/research/public")) {
+        expect(new URL(route.request().url()).searchParams.get("q")).toBe("GRCh38");
+        return route.fulfill({ json: {
+          unavailable: [],
+          items: [{
+            source_id: "ensembl-vep-115-grch38", accession: "VEP release/115", provider: "Ensembl",
+            title: "人类 GRCh38 示例位点", url: "https://www.ensembl.org/",
+            files: "VCF", preparation: "直接使用", importable: true,
+          }],
+        } });
+      }
       if (path.endsWith("/research/history")) return route.fulfill({ json: requests ? [complete] : [] });
       if (path.endsWith("/research") && route.request().method() === "POST") {
         expect(route.request().postData()).toContain('"batch":"batch"');
@@ -53,7 +64,7 @@ for (const width of [1280, 390]) {
     await page.goto("/agent/");
     await openResearch();
     const method = page.getByLabel("分析方法");
-    await expect(method.locator("option")).toHaveCount(5);
+    await expect(method.locator("option")).toHaveCount(8);
     await method.selectOption("batch");
     await expect(page.getByLabel("批次列", { exact: true })).toBeVisible();
     await expect(page.getByLabel("比较组")).toHaveCount(0);
@@ -62,6 +73,21 @@ for (const width of [1280, 390]) {
     await expect(page.getByLabel("聚类分辨率")).toBeVisible();
     await method.selectOption("pathway");
     await expect(page.getByLabel("差异统计表")).toBeVisible();
+    await method.selectOption("spatial");
+    await expect(page.getByLabel("组织坐标 CSV")).toBeVisible();
+    await expect(page.getByLabel("表达图基因")).toBeVisible();
+    await method.selectOption("proteomics");
+    await expect(page.getByLabel("蛋白丰度表")).toBeVisible();
+    await expect(page.getByLabel("标准化")).toHaveValue("median");
+    await expect(page.getByLabel("批次列（可选）")).toHaveCount(0);
+    await method.selectOption("genome");
+    await expect(page.getByLabel("变异文件 VCF")).toBeVisible();
+    await page.getByLabel("关键词或 accession").fill("GRCh38");
+    await page.getByRole("button", { name: "查找公开数据" }).click();
+    await expect(page.getByRole("link", { name: "人类 GRCh38 示例位点" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "导入并生成待审计划" })).toBeEnabled();
+    await page.getByLabel("仅保留 PASS 位点").check();
+    await expect(page.getByRole("button", { name: "导入并生成待审计划" })).toHaveCount(0);
     await method.selectOption("limma-voom");
     const fixture = (name: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from("test") });
     await page.getByLabel("基因计数矩阵").setInputFiles(fixture("counts.csv"));

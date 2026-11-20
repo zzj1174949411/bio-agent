@@ -1,16 +1,31 @@
 """Conversation-owned entry points for approved workbench research runs."""
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict, ValidationError
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.responses import FileResponse
 
 from bioagent.api.workbench_owner import require_local_conversation
 from bioagent.api.workbench_routes import Deps
-from bioagent.services.research import FILES, PLAN, UPLOAD_BYTES, Digest, ResearchError, ResearchRun
+from bioagent.services.research import (
+    FILES,
+    PLAN,
+    UPLOAD_BYTES,
+    Digest,
+    ResearchError,
+    ResearchPlan,
+    ResearchRun,
+)
+from bioagent.services.research_sources import (
+    PublicSearch,
+    ResearchKind,
+    find_public,
+    import_public,
+)
 
 router = APIRouter(
     prefix="/api/v1/workbench/conversations/{chat}/research", tags=["Workbench research"]
@@ -20,6 +35,28 @@ router = APIRouter(
 class ResearchApproval(BaseModel):
     model_config = ConfigDict(extra="forbid")
     digest: Digest
+
+
+class PublicImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,79}$")
+    plan: ResearchPlan
+
+
+@router.get("/public")
+def public_search(
+    chat: UUID, deps: Deps, kind: ResearchKind,
+    q: Annotated[str, Query(max_length=200)] = "",
+) -> PublicSearch:
+    require_local_conversation(deps.workbench, chat)
+    return find_public(kind, q)
+
+
+@router.post("/public/import", status_code=201)
+def public_import(chat: UUID, payload: PublicImport, deps: Deps) -> ResearchRun:
+    require_local_conversation(deps.workbench, chat)
+    uploads, source = import_public(payload.source_id, payload.plan)
+    return deps.research.create(chat, payload.plan, uploads, source=source)
 
 
 @router.post("", status_code=201)

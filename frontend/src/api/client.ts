@@ -79,6 +79,17 @@ export class ApiClient {
   researchRun(chat: string, id: string, signal: AbortSignal): Promise<import("./research").ResearchRun> {
     return this.request(`${this.researchPath(chat)}/${id}`, { signal, cache: "no-store" });
   }
+  searchPublicResearch(chat: string, kind: import("./research").ResearchKind, q: string,
+    signal: AbortSignal): Promise<import("./research").PublicSearch> {
+    const query = new URLSearchParams({ kind, q });
+    return this.request(`${this.researchPath(chat)}/public?${query}`, { signal, cache: "no-store" });
+  }
+  importPublicResearch(chat: string, sourceId: string,
+    plan: import("./research").ResearchPlan): Promise<import("./research").ResearchRun> {
+    return this.request(`${this.researchPath(chat)}/public/import`, {
+      method: "POST", body: JSON.stringify({ source_id: sourceId, plan }),
+    });
+  }
   async createResearch(chat: string, form: FormData): Promise<import("./research").ResearchRun> {
     const response = await fetch(`${this.base}${this.researchPath(chat)}`, {
       method: "POST", body: form, headers: this.csrf ? { "X-CSRF-Token": this.csrf } : {},

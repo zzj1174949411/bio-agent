@@ -1,12 +1,36 @@
-export type ResearchKind = "edger" | "limma-voom" | "batch" | "pathway" | "scrna";
+export type ResearchKind = "edger" | "limma-voom" | "batch" | "pathway" | "scrna"
+  | "spatial" | "proteomics" | "genome";
 export type ResearchStatus = "AWAITING_APPROVAL" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "INTERRUPTED";
 type ResearchValue = string | number | boolean | null;
+export type ResearchPlan = { kind: ResearchKind } & Record<string, ResearchValue>;
+export type ResearchSource = {
+  source_id: string;
+  accession: string;
+  catalog_url: string;
+  download_url: string;
+  processing: string;
+  download_sha256: string;
+};
+export type PublicSearch = {
+  items: Array<{
+    source_id: string;
+    accession: string;
+    provider: string;
+    title: string;
+    url: string;
+    files: string;
+    preparation: string;
+    importable: boolean;
+  }>;
+  unavailable: string[];
+};
 export type ResearchRun = {
   id: string;
   digest: string;
   created_at: string;
   status: ResearchStatus;
-  plan: { kind: ResearchKind } & Record<string, ResearchValue>;
+  plan: ResearchPlan;
+  source?: ResearchSource | null;
   input_hashes: Record<string, string>;
   summary: Record<string, ResearchValue | object> | null;
   error: string | null;

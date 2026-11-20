@@ -230,9 +230,9 @@ run_bulk <- function(plan) {
   }
   summary
 }
-open_maybe_gzip <- function(name) {
+open_maybe_gzip <- function(name, mode = "rt") {
   signature <- readBin(name, "raw", n = 2L)
-  if (identical(signature, as.raw(c(31, 139)))) gzfile(name, "rt") else file(name, "rt")
+  if (identical(signature, as.raw(c(31, 139)))) gzfile(name, mode) else file(name, mode)
 }
 read_mex <- function() {
   connection <- open_maybe_gzip("matrix.mtx")
@@ -377,6 +377,12 @@ tryCatch({
   }
   package("jsonlite")
   plan <- jsonlite::fromJSON(args[[1L]])
+  modules <- c(spatial = "spatial.R", proteomics = "proteomics.R", genome = "genome.R")
+  if (plan$kind %in% names(modules)) {
+    entry <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
+    stopifnot(length(entry) == 1L)
+    source(file.path(dirname(entry), modules[[plan$kind]]), local = TRUE)
+  }
   set.seed(plan$seed)
   summary <- switch(plan$kind,
                     edger = run_bulk(plan),
@@ -385,6 +391,9 @@ tryCatch({
                     pathway = c(list(method = "hypergeometric ORA", alpha = plan$alpha),
                                 run_pathways(table_file("statistics.txt"), plan$alpha)),
                     scrna = run_scrna(plan),
+                    spatial = run_spatial(plan),
+                    proteomics = run_proteomics(plan),
+                    genome = run_genome(plan),
                     fail("RESEARCH_INPUT_INVALID"))
   summary$R <- paste(R.version$major, R.version$minor, sep = ".")
   jsonlite::write_json(summary, "analysis_summary.json", auto_unbox = TRUE, pretty = TRUE,
