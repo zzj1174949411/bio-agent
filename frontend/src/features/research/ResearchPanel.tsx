@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { ApiClient, ApiError } from "../../api/client";
 import { accessFailure } from "../../api/ownerSession";
 import type { PublicSearch, ResearchKind, ResearchPlan, ResearchRun, ResearchStatus } from "../../api/research";
+import { PaperReproduction } from "./PaperReproduction";
 import "./research.css";
 
 const METHODS: Record<ResearchKind, string> = {
@@ -14,12 +15,14 @@ const METHODS: Record<ResearchKind, string> = {
   spatial: "空间转录组 · 10x Visium",
   proteomics: "定量蛋白质组 · limma",
   genome: "基因组变异 · VCF 质控",
+  paper: "论文逐图复现",
 };
 const METHOD_GROUPS: Record<string, ResearchKind[]> = {
   "批量转录组": ["edger", "limma-voom", "batch", "pathway"],
   "单细胞与空间": ["scrna", "spatial"],
   "蛋白质组": ["proteomics"],
   "基因组": ["genome"],
+  "论文复现": ["paper"],
 };
 const STATUS: Record<ResearchStatus, string> = {
   AWAITING_APPROVAL: "待审批",
@@ -42,6 +45,9 @@ const LABELS: Record<string, string> = {
   input_proteins: "输入蛋白", tested_proteins: "受检蛋白", excluded_proteins: "排除蛋白",
   significant: "显著结果", input_records: "输入位点", retained_records: "保留位点",
   gt_records: "含 GT 的保留位点", ti_tv: "Ti/Tv",
+  paper_id: "论文版本标识", paper_targets: "登记目标", matched_targets: "核对吻合",
+  paper_annotations: "历史基因注释", paper_reference: "原始对照数据",
+  paper_gene_sets: "小鼠 MSigDB C2 v5.1",
   input_cells: "输入细胞", retained_cells: "保留细胞", clusters: "聚类数",
   tested_genes: "受检基因", input_genes: "输入基因", samples: "样本数",
   retained_genes: "保留基因", batches: "批次数",
@@ -78,6 +84,11 @@ const ERRORS: Record<string, string> = {
   RESEARCH_PUBLIC_CHECKSUM: "公开文件与登记的校验值不一致。请检查来源或上传其他文件。",
   RESEARCH_PUBLIC_NOT_IMPORTABLE: "此数据未接入直接导入。请按说明准备后上传。",
   RESEARCH_PUBLIC_FILTER_INCOMPATIBLE: "示例未应用过滤，请取消仅保留 PASS 后导入。",
+  RESEARCH_PAPER_UNKNOWN: "未登记该版论文。",
+  RESEARCH_PAPER_SOURCE_UNAVAILABLE: "论文原始资料暂不可达，请重试准备。",
+  RESEARCH_PAPER_SOURCE_CHECKSUM: "论文来源文件与登记哈希不一致。",
+  RESEARCH_PAPER_SOURCE_LIMIT: "论文来源文件超出登记的下载边界。",
+  RESEARCH_PAPER_INPUT_INVALID: "论文输入与已登记的样本或数据格式不符。",
   RESEARCH_PACKAGE_MISSING: "本机 R 缺少这个流程所需的软件包。",
   RESEARCH_APPROVAL_CONFLICT: "这份审批已处理或已变化。请重新打开分析面板查看。",
   RESEARCH_INPUT_CHANGED: "输入文件或计算脚本发生变化。请重新上传并生成待审计划。",
@@ -211,10 +222,12 @@ export function ResearchPanel({ api, chat }: { api: ApiClient; chat: string }) {
           </optgroup>)}
         </select>
       </label>
-      {kind !== "pathway" && <PublicDatasets key={`${chat}:${kind}`} api={api} chat={chat} kind={kind}
+      {kind === "paper" && <PaperReproduction key={chat} api={api} chat={chat} busy={busy || !loaded}
+        onPrepare={paper => create(() => api.prepareResearchPaper(chat, paper))} />}
+      {kind !== "pathway" && kind !== "paper" && <PublicDatasets key={`${chat}:${kind}`} api={api} chat={chat} kind={kind}
         busy={busy || !loaded} passOnly={passOnly} onImport={source => create(() =>
           api.importPublicResearch(chat, source, { kind, pass_only: passOnly }))} />}
-      <form className="research-card" onSubmit={submit}>
+      {kind !== "paper" && <form className="research-card" onSubmit={submit}>
         <h3>上传输入文件</h3>
         <div key={kind}>
           {(bulk || batchOnly) && <>
@@ -286,7 +299,7 @@ export function ResearchPanel({ api, chat }: { api: ApiClient; chat: string }) {
             usesGmt && "GMT 的基因 ID 需与输入表一致。"} 输入总大小上限 32 MiB。</p>
         </div>
         <button type="submit" disabled={busy || !loaded}>生成待审计划</button>
-      </form>
+      </form>}
       {runs.length > 0 && <label>运行历史
         <select value={selected} disabled={busy} onChange={event => {
           setSelected(event.currentTarget.value); setConfirmed(false); setError("");
@@ -316,15 +329,25 @@ export function ResearchPanel({ api, chat }: { api: ApiClient; chat: string }) {
         </>}
         {run.error && <p role="alert" className="error">{ERRORS[run.error] ?? "分析执行失败。"} <code>{run.error}</code></p>}
         {run.status === "COMPLETED" && <>
+          {run.plan.kind === "paper" && <p>
+            {run.summary?.paper_judgment === "matched" ? "登记目标均在对照标准内。" :
+              "部分登记目标有差异，请查阅逐图报告。"}
+          </p>}
           {run.summary && <dl className="research-values">
             {Object.entries({ ...run.summary, ...enrichmentSummary(run.summary.enrichment) }).filter(([key, value]) => LABELS[key] && typeof value === "number")
               .map(([key, value]) => <div key={key}><dt>{LABELS[key]}</dt><dd>{String(value)}</dd></div>)}
           </dl>}
           <ul className="research-links">{run.artifacts.map(({ name }) => {
             const url = api.researchArtifactUrl(chat, run.id, name);
-            return <li key={name}>{name === "report.html"
-              ? <a href={url} target="_blank" rel="noopener">打开分析报告</a>
-              : <a href={url} download={name}>{name}</a>}</li>;
+            if (name === "report.html") {
+              return <li key={name}><a href={url} target="_blank" rel="noopener">打开分析报告</a></li>;
+            }
+            const interactive = name === "interactive-md.html" || name === "interactive-mds.html";
+            return <li key={name}>{interactive && <>
+              <a href={url} target="_blank" rel="noopener">
+                {name === "interactive-md.html" ? "打开交互 MD 图" : "打开交互 MDS 图"}
+              </a>{" · "}</>}
+            <a href={url} download={name}>{name}</a></li>;
           })}</ul>
           <div className="research-plots">{run.artifacts.filter(({ name }) => name.endsWith(".png"))
             .map(({ name }) => <figure key={name}>

@@ -19,6 +19,13 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model
 
 from bioagent.execution.job_runner import LocalJobRunner
 from bioagent.execution.r_runner import RExecutionCancelledError, RRunner, RRunnerError
+from bioagent.services.research_paper_report import (
+    DATA_ARTIFACTS,
+    VIEW_SCRIPT,
+    paper_report,
+    publish_paper,
+)
+from bioagent.services.research_papers import PaperInputError, prepare_paper_inputs, read_paper
 
 UPLOAD_BYTES = 32 * 1024 * 1024
 FILES = {
@@ -32,6 +39,9 @@ FILES = {
     "positions": "positions.csv",
     "abundance": "abundances.txt",
     "vcf": "variants.vcf",
+    "paper_annotations": "paper_annotations.tsv",
+    "paper_reference": "paper_reference.json",
+    "paper_gene_sets": "paper_gene_sets.rdata",
 }
 _LABELS = {
     "edger": "edgeR quasi-likelihood",
@@ -143,8 +153,14 @@ class GenomePlan(_Plan):
     pass_only: bool = False
 
 
+class PaperPlan(_Plan):
+    kind: Literal["paper"]
+    paper_id: Label
+
+
 ResearchPlan = Annotated[
-    BulkPlan | BatchPlan | PathwayPlan | CellPlan | SpatialPlan | ProteomicsPlan | GenomePlan,
+    BulkPlan | BatchPlan | PathwayPlan | CellPlan | SpatialPlan | ProteomicsPlan | GenomePlan
+    | PaperPlan,
     Field(discriminator="kind"),
 ]
 _MODULES = {"spatial": "spatial.R", "proteomics": "proteomics.R", "genome": "genome.R"}
@@ -211,6 +227,10 @@ def expected_uploads(plan: ResearchPlan) -> tuple[set[str], set[str]]:
         return {"abundance", "metadata"}, set()
     if isinstance(plan, GenomePlan):
         return {"vcf"}, set()
+    if isinstance(plan, PaperPlan):
+        return {
+            "counts", "metadata", "paper_annotations", "paper_reference", "paper_gene_sets",
+        }, set()
     return {"statistics", "gene_sets"}, set()
 
 
@@ -300,7 +320,13 @@ class ResearchService:
 
     def _script_files(self, plan: ResearchPlan) -> dict[str, str]:
         files = {self._script.name: _file_hash(self._script)}
-        if module := _MODULES.get(plan.kind):
+        if isinstance(plan, PaperPlan):
+            paper = read_paper(plan.paper_id)
+            for name in (paper.implementation, paper.configuration, VIEW_SCRIPT):
+                files[name] = _file_hash(self._script.with_name(name))
+            for name in ("research_papers.py", "research_paper_report.py"):
+                files[name] = _file_hash(Path(__file__).with_name(name))
+        elif module := _MODULES.get(plan.kind):
             files[module] = _file_hash(self._script.with_name(module))
         return files
 
@@ -361,6 +387,15 @@ class ResearchService:
         )
         self._write(run)
         return run
+
+    def prepare_paper(self, chat: UUID, identity: str) -> ResearchRun:
+        try:
+            paper = read_paper(identity)
+            uploads = prepare_paper_inputs(paper, self._root / ".paper-cache")
+        except PaperInputError as error:
+            raise ResearchError(error.code, error.status) from error
+        plan = PaperPlan(kind="paper", paper_id=paper.id)
+        return self.create(chat, plan, uploads)
 
     def read(self, chat: UUID, identity: UUID) -> ResearchRun:
         with self._lock:
@@ -449,7 +484,14 @@ class ResearchService:
     def _publish(
         self, run: ResearchRun, directory: Path, summary: dict[str, JsonValue],
     ) -> tuple[ResearchArtifact, ...]:
-        expected = _EXPECTED[run.plan.kind] | {"analysis_summary.json", "session_info.txt"}
+        paper = read_paper(run.plan.paper_id) if isinstance(run.plan, PaperPlan) else None
+        expected = {"analysis_summary.json", "session_info.txt"}
+        if paper is None:
+            expected |= _EXPECTED[run.plan.kind]
+        else:
+            publish_paper(directory, paper, summary, self._script.with_name(VIEW_SCRIPT))
+            expected |= DATA_ARTIFACTS
+            expected.update(name for target in paper.targets for name in target.artifacts)
         if isinstance(run.plan, BulkPlan | BatchPlan) and run.plan.batch is not None:
             expected |= {
                 "pca_batch_corrected.png", "pca_batch_corrected.csv", "batch_corrected_logcpm.csv",
@@ -464,7 +506,10 @@ class ResearchService:
             path = directory / name
             if not path.is_file() or path.is_symlink() or path.stat().st_size == 0:
                 raise ResearchError("RESEARCH_OUTPUT_INVALID")
-        (directory / "report.html").write_text(_report(directory, run, summary), encoding="utf-8")
+        report = (
+            paper_report(directory, paper, summary) if paper else _report(directory, run, summary)
+        )
+        (directory / "report.html").write_text(report, encoding="utf-8")
         records = [
             ResearchArtifact(name=name, sha256=_file_hash(directory / name),
                              size=(directory / name).stat().st_size)
@@ -477,6 +522,7 @@ class ResearchService:
             "plan": run.plan.model_dump(mode="json"), "inputs": run.input_hashes,
             "script_sha256": run.script_sha256, "script_files": self._script_files(run.plan),
             "source": run.source.model_dump(mode="json") if run.source else None,
+            **({"paper": paper.model_dump(mode="json")} if paper else {}),
             "summary": summary, "artifacts": [item.model_dump() for item in records],
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         records.append(ResearchArtifact(

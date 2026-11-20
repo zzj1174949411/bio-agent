@@ -26,6 +26,15 @@ for (const width of [1280, 390]) {
       } });
       if (path.endsWith("/conversations")) return route.fulfill({ json: { items: [chat] } });
       if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+      if (path.endsWith("/research/papers")) return route.fulfill({ json: {
+        items: [{ id: "law-rnaseq123-v2", doi: "10.12688/f1000research.9005.2", version: "2",
+          citation: "Law et al. RNAseq123", article: "https://f1000research.com/articles/5-1408/v2",
+          pdf: "https://f1000research.com/articles/5-1408/v2", accession: "GSE63310",
+          preparation: "9 个样本", sources: [],
+          targets: [{ id: "1a", label: "Figure 1A", page: 7, method: "edgeR",
+            comparison: "比对文中密度", reference: "https://f1000research.com/articles/5-1408/v2" }],
+        }],
+      } });
       if (path.endsWith("/research/public")) {
         expect(new URL(route.request().url()).searchParams.get("q")).toBe("GRCh38");
         return route.fulfill({ json: {
@@ -64,7 +73,7 @@ for (const width of [1280, 390]) {
     await page.goto("/agent/");
     await openResearch();
     const method = page.getByLabel("分析方法");
-    await expect(method.locator("option")).toHaveCount(8);
+    await expect(method.locator("option")).toHaveCount(9);
     await method.selectOption("batch");
     await expect(page.getByLabel("批次列", { exact: true })).toBeVisible();
     await expect(page.getByLabel("比较组")).toHaveCount(0);
@@ -88,6 +97,11 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole("button", { name: "导入并生成待审计划" })).toBeEnabled();
     await page.getByLabel("仅保留 PASS 位点").check();
     await expect(page.getByRole("button", { name: "导入并生成待审计划" })).toHaveCount(0);
+    await method.selectOption("paper");
+    await expect(page.getByText(/正式 v2.*GSE63310/)).toBeVisible();
+    await page.getByText("查看 1 项逐图判定标准").click();
+    await expect(page.getByText("Figure 1A", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "准备原数据并生成待审计划" })).toBeEnabled();
     await method.selectOption("limma-voom");
     const fixture = (name: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from("test") });
     await page.getByLabel("基因计数矩阵").setInputFiles(fixture("counts.csv"));

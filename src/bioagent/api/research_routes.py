@@ -16,10 +16,13 @@ from bioagent.services.research import (
     PLAN,
     UPLOAD_BYTES,
     Digest,
+    PaperPlan,
     ResearchError,
     ResearchPlan,
     ResearchRun,
 )
+from bioagent.services.research_paper_report import INTERACTIVE_FILES, paper_artifact_policy
+from bioagent.services.research_papers import PaperCatalog, find_papers
 from bioagent.services.research_sources import (
     PublicSearch,
     ResearchKind,
@@ -41,6 +44,23 @@ class PublicImport(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,79}$")
     plan: ResearchPlan
+
+
+class PaperPreparation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    paper_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,79}$")
+
+
+@router.get("/papers")
+def papers(chat: UUID, deps: Deps, doi: Annotated[str, Query(max_length=200)] = "") -> PaperCatalog:
+    require_local_conversation(deps.workbench, chat)
+    return find_papers(doi)
+
+
+@router.post("/papers/prepare", status_code=201)
+def prepare_paper(chat: UUID, payload: PaperPreparation, deps: Deps) -> ResearchRun:
+    require_local_conversation(deps.workbench, chat)
+    return deps.research.prepare_paper(chat, payload.paper_id)
 
 
 @router.get("/public")
@@ -72,6 +92,8 @@ async def create(chat: UUID, request: Request, deps: Deps) -> ResearchRun:
             plan = PLAN.validate_json(encoded)
         except ValidationError:
             raise ResearchError("RESEARCH_PLAN_INVALID") from None
+        if isinstance(plan, PaperPlan):
+            raise ResearchError("RESEARCH_PAPER_PREPARATION_REQUIRED")
         for key, part in form.multi_items():
             if key == "plan":
                 continue
@@ -113,6 +135,10 @@ def artifact(chat: UUID, identity: UUID, name: str, deps: Deps) -> FileResponse:
     require_local_conversation(deps.workbench, chat)
     path = deps.research.artifact(chat, identity, name)
     inline = path.suffix in {".html", ".png"}
+    policy = (
+        paper_artifact_policy(path) if name in INTERACTIVE_FILES | {"report.html"}
+        else "default-src 'none'; img-src data:; base-uri 'none'"
+    )
     return FileResponse(
         path,
         filename=path.name,
@@ -120,6 +146,6 @@ def artifact(chat: UUID, identity: UUID, name: str, deps: Deps) -> FileResponse:
         headers={
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; img-src data:; base-uri 'none'",
+            "Content-Security-Policy": policy,
         },
     )

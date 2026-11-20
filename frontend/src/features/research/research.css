@@ -57,3 +57,6 @@
 .research-search button { margin-bottom: 5px; }
 .research-sources { list-style: none; padding: 0; margin-bottom: 0; }
 .research-sources li { padding-block: 10px; border-top: 1px solid var(--border, #78839955); overflow-wrap: anywhere; }
+.research-paper h4 { margin-bottom: 4px; }
+.research-paper details { margin-block: 14px; }
+.research-paper summary { cursor: pointer; }

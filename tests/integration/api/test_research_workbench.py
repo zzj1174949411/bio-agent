@@ -287,3 +287,61 @@ def test_pride_search_returns_accessions_and_keeps_verified_fallback(workbench, 
     search = client.get(f"{root}/public", params={"kind": "proteomics", "q": "PXD000561"})
     assert search.json()["items"] == result["items"][:1]
     assert search.json()["unavailable"] == ["PRIDE"]
+
+
+def test_paper_reproduction_exposes_the_versioned_target_plan(workbench):
+    client, root, _ = workbench
+    doi = "10.12688/f1000research.9005.2"
+    response = client.get(f"{root}/papers", params={"doi": doi})
+    assert response.status_code == 200, response.text
+    paper, = response.json()["items"]
+    assert paper["doi"] == doi
+    assert paper["version"] == "2"
+    assert paper["accession"] == "GSE63310"
+    assert {target["id"] for target in paper["targets"]} == {
+        "1a", "1b", "2a", "2b", "3a", "3b", "4a", "4b", "5", "6a", "6b", "6c",
+        "7", "8", "interactive-mds", "interactive-md",
+    }
+    assert all(target["method"] and target["comparison"] for target in paper["targets"])
+    unknown = client.get(f"{root}/papers", params={"doi": doi[:-1] + "3"})
+    assert unknown.json() == {"items": []}
+    arbitrary_input = client.post(f"{root}/papers/prepare", json={
+        "paper_id": paper["id"], "url": "https://example.org/not-a-paper-input",
+    })
+    assert arbitrary_input.status_code == 422
+    plan = json.dumps({"kind": "paper", "paper_id": paper["id"]})
+    denied = client.post(root, data={"plan": plan},
+                         files={"paper_gene_sets": ("untrusted.RData", b"fixture")})
+    assert denied.status_code == 422
+    assert denied.json()["detail"]["code"] == "RESEARCH_PAPER_PREPARATION_REQUIRED"
+    assert client.get(f"{root}/history").json() == []
+
+
+def test_paper_preparation_binds_the_original_files_to_approval(workbench, monkeypatch):
+    from bioagent.services import research
+
+    client, root, workspace = workbench
+    inputs = {
+        key: b"registered fixture" for key in
+        ("counts", "metadata", "paper_annotations", "paper_reference", "paper_gene_sets")
+    }
+
+    def fake_prepare(paper, _cache):
+        assert paper.doi == "10.12688/f1000research.9005.2"
+        return inputs
+
+    monkeypatch.setattr(research, "prepare_paper_inputs", fake_prepare)
+    response = client.post(f"{root}/papers/prepare", json={"paper_id": "law-rnaseq123-v2"})
+    assert response.status_code == 201, response.text
+    draft = response.json()
+    assert draft["plan"]["paper_id"] == "law-rnaseq123-v2"
+    assert draft["status"] == "AWAITING_APPROVAL"
+    assert set(draft["input_hashes"]) == inputs.keys()
+    run = f"{root}/{draft['id']}"
+    assert client.get(f"{run}/artifacts/figure-8.png").status_code == 404
+    folder = workspace / "data" / "research" / draft["chat"] / draft["id"]
+    (folder / "paper_gene_sets.rdata").write_bytes(b"modified")
+    rejected = client.post(f"{run}/approve", json={"digest": draft["digest"]})
+    assert rejected.status_code == 409
+    assert rejected.json()["detail"]["code"] == "RESEARCH_INPUT_CHANGED"
+    assert not (folder / "logs").exists()

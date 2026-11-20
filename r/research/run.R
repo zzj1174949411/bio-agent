@@ -377,7 +377,8 @@ tryCatch({
   }
   package("jsonlite")
   plan <- jsonlite::fromJSON(args[[1L]])
-  modules <- c(spatial = "spatial.R", proteomics = "proteomics.R", genome = "genome.R")
+  modules <- c(spatial = "spatial.R", proteomics = "proteomics.R", genome = "genome.R",
+               paper = "paper-law-v2.R")
   if (plan$kind %in% names(modules)) {
     entry <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
     stopifnot(length(entry) == 1L)
@@ -394,6 +395,8 @@ tryCatch({
                     spatial = run_spatial(plan),
                     proteomics = run_proteomics(plan),
                     genome = run_genome(plan),
+                    paper = if (identical(plan$paper_id, "law-rnaseq123-v2")) run_paper_law() else
+                      fail("RESEARCH_PAPER_UNKNOWN"),
                     fail("RESEARCH_INPUT_INVALID"))
   summary$R <- paste(R.version$major, R.version$minor, sep = ".")
   jsonlite::write_json(summary, "analysis_summary.json", auto_unbox = TRUE, pretty = TRUE,

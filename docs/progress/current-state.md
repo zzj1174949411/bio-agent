@@ -2,6 +2,18 @@
 
 **最后更新：** 2026-11-20
 
+## Task80 Law 等 RNAseq123 正式 v2 逐图复现
+
+工作台可按 DOI `10.12688/f1000research.9005.2` 查看正式 v2 的逐图计划。准备原数据后需要人工审批。固定 R 流程从 GSE63310 的 9 个作者样本及三个测序 lane 开始，产出全部 8 幅图的 14 张静态面板、两份可离线打开的交互图及样本、设计阵、voom、差异和 CAMERA 表。审批摘要绑定准备输入、R 与 Python 实现、逐图判定配置和交互脚本。[实施计划](../superpowers/plans/2026-11-20-task80-law-rnaseq123-reproduction.md) · [正式 v2](https://f1000research.com/articles/5-1408/v2)
+
+最终 Chrome 从空缓存实际取得 GEO counts、WEHI 基因集、两个历史 Bioconductor 注释库和两份作者对照数据，验证 6 个来源哈希。待审期间报告 404，旧审批摘要 409。人工批准后 **16/16 项对照通过**，导出 **44 个产物**并逐一核对下载 SHA-256。刷新可从历史打开报告，断网浏览器能操作两份下载后的 HTML。27,179 个原始基因中保留 14,165，Figure 5 四区为 726、861、2,409、10,169。Figure 6 Clu 的 log2FC 为 −5.442877，BH FDR 为 2.7039e-6。MD 的 56,660 个统计值、127,485 个样本值及 MDS 的 72 个坐标按作者精度逐项吻合。三组 CAMERA 各前五名与原文吻合。
+
+R 4.5.2、edgeR 4.8.2 和 limma 3.66.0 使用旧版 voom 的固定 0.5 span。Figure 3 按 PDF 锚点使用 prior 0.25，作者在线 MDS 数据以 prior 2 核对。Figure 6 依据历史 Bioconductor 注释和 PDF log-CPM 重新绘制，交互页面可切换到作者线上数据的原始 count 标度。线上注释按 Entrez 对齐后有 395 个符号、54 个染色体标签与原版不同，报告保留此差异。新版 Figure 8 的轴从负到正，方向标签与统计量一致。配置包含每个面板的比较精度，报告区分该处渲染差异与数值证据。
+
+后端回归 **37 passed**，Vitest **169 passed**，1280px 和 390px 浏览器回归 **2 passed**。Ruff、mypy（163 文件）、R 解析、锁文件版本核验及 TypeScript/Vite 隔离构建通过。初始 DOI 红例返回 422。旧式 WEHI `x-gzip` 传输的两项红例在有界解码与校验后转绿。首轮浏览器离线演练遇到 Y 维度选择器歧义，改用精确控件名并在最终空缓存运行中重验。报告和证据保存在 ignored `data/task80`，隔离预览项目「Task 80 论文逐图验收」位于 [8342](http://127.0.0.1:8342/agent/)。本任务到固定版本的整篇图版验收，后续论文可按编号逐一登记。
+
+[逐图报告](http://127.0.0.1:8342/api/v1/workbench/conversations/8154a16f-4a12-4b10-a0ec-d588c93256bf/research/0dbb421c-7fcc-4313-8961-ba1556575f32/artifacts/report.html) · [比较 JSON](http://127.0.0.1:8342/api/v1/workbench/conversations/8154a16f-4a12-4b10-a0ec-d588c93256bf/research/0dbb421c-7fcc-4313-8961-ba1556575f32/artifacts/figure-comparisons.json)
+
 ## Task74 TypeSafe Jev 意图路由
 
 按[本轮实施计划](../superpowers/plans/2026-11-20-task74-jev-routing.md)接入正常 Agent 发送入口。设置「模型与 API」可管理独立 TypeSafe 凭据、开关和固定版本。配置默认关闭。对启用的合格新 turn，判定论文、当前聊天学习回顾和执行三个轴，记录实际采用的路线、原因、概率、模型版本和固定知识范围。关闭、未配置及供应商故障沿原路由。每轮外呼最多一次，取消传播到 HTTP。轮换用版本化引用，配置 owner 的事务从同一版本读取型号与凭据。SQLite 提交失败保留原密钥，旧引用清理可重试。

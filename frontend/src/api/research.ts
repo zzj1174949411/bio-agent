@@ -1,5 +1,5 @@
 export type ResearchKind = "edger" | "limma-voom" | "batch" | "pathway" | "scrna"
-  | "spatial" | "proteomics" | "genome";
+  | "spatial" | "proteomics" | "genome" | "paper";
 export type ResearchStatus = "AWAITING_APPROVAL" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "INTERRUPTED";
 type ResearchValue = string | number | boolean | null;
 export type ResearchPlan = { kind: ResearchKind } & Record<string, ResearchValue>;
@@ -23,6 +23,27 @@ export type PublicSearch = {
     importable: boolean;
   }>;
   unavailable: string[];
+};
+export type PaperCatalog = {
+  items: Array<{
+    id: string;
+    doi: string;
+    version: string;
+    citation: string;
+    article: string;
+    pdf: string;
+    accession: string;
+    preparation: string;
+    sources: Array<{ id: string; title: string; url: string }>;
+    targets: Array<{
+      id: string;
+      label: string;
+      page: number;
+      method: string;
+      comparison: string;
+      reference: string;
+    }>;
+  }>;
 };
 export type ResearchRun = {
   id: string;

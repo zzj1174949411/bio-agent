@@ -1,0 +1,775 @@
+{
+  "id": "law-rnaseq123-v2",
+  "doi": "10.12688/f1000research.9005.2",
+  "version": "2",
+  "citation": "Law et al. RNA-seq analysis is easy as 1-2-3 with limma, Glimma and edgeR",
+  "article": "https://f1000research.com/articles/5-1408/v2",
+  "pdf": "https://f1000researchdata.s3.amazonaws.com/manuscripts/10940/217f5349-993f-4346-b882-acf788695b07_9005_-_matt_ritchie_v2.pdf?doi=10.12688%2Ff1000research.9005.2",
+  "pdf_sha256": "d646c1501e2c545e4859f8852c7636bdf0e0c8fad94f0f288e4e6fcfae7ce1ad",
+  "accession": "GSE63310",
+  "implementation": "paper-law-v2.R",
+  "configuration": "paper-law-v2.json",
+  "preparation": "复现从作者公开的基因原始计数开始。使用 9 个 Basal、LP、ML 样本，3 个测序 lane，历史 Bioconductor 注释和 WEHI 小鼠 MSigDB C2 v5.1。作者交互数据只用于数值对照。",
+  "sources": [
+    {
+      "id": "counts",
+      "title": "GEO GSE63310 count archive",
+      "url": "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE63nnn/GSE63310/suppl/GSE63310_RAW.tar",
+      "sha256": "d2567b6753711e86820acbed4a4786ea1c57c59212503a8622b56982bcd53e44",
+      "max_bytes": 2500000,
+      "use": "Read Entrez ID and integer Count for the nine registered samples; align on Entrez ID."
+    },
+    {
+      "id": "gene_sets",
+      "title": "WEHI mouse MSigDB C2 v5.1",
+      "url": "https://bioinf.wehi.edu.au/software/MSigDB/mouse_c2_v5p1.rdata",
+      "sha256": "186566705ccf5288f0bfe4d7ced7e6bc405562b3967c47e569171d55dadb7f1d",
+      "max_bytes": 12000000,
+      "use": "Read the checksum-pinned Mm.c2 data object; use the original mouse Entrez gene sets."
+    },
+    {
+      "id": "org_annotation",
+      "title": "Bioconductor org.Mm.eg.db 3.3.0",
+      "url": "https://bioconductor.org/packages/3.3/data/annotation/src/contrib/org.Mm.eg.db_3.3.0.tar.gz",
+      "sha256": "5dc93707b7ca319b295b5b19963c573d5a3817d836f458a3e30d635ddd4e2365",
+      "max_bytes": 65000000,
+      "use": "Read only the historical SQLite member and recover Entrez-to-symbol mappings."
+    },
+    {
+      "id": "tx_annotation",
+      "title": "Bioconductor TxDb mouse mm10 knownGene 3.2.2",
+      "url": "https://bioconductor.org/packages/3.3/data/annotation/src/contrib/TxDb.Mmusculus.UCSC.mm10.knownGene_3.2.2.tar.gz",
+      "sha256": "2c21d0df87db89c537f3779089b98ca4c26356f5e211d456c94b0cb36fb87833",
+      "max_bytes": 16000000,
+      "use": "Read only the historical SQLite member and retain the first chromosome per Entrez ID in transcript order."
+    },
+    {
+      "id": "md_reference",
+      "title": "Author MD Plot data",
+      "url": "https://bioinf.wehi.edu.au/folders/limmaWorkflow/glimma-plots/js/MD-Plot.js",
+      "sha256": "6f6f1311e7889c342530944446849debfab1963dfddbb534e7283960647ec4f8",
+      "max_bytes": 2000000,
+      "use": "Parse literal JSON only to independently compare published MD statistics and linked sample counts. Version 2 annotation labels come from historical Bioconductor."
+    },
+    {
+      "id": "mds_reference",
+      "title": "Author MDS Plot data",
+      "url": "https://bioinf.wehi.edu.au/folders/limmaWorkflow/glimma-plots/js/MDS-Plot.js",
+      "sha256": "6dfa16a4cc771a2a99a708eacb7f315e2b17aa1b63666f0b3298c092820b15b2",
+      "max_bytes": 10000,
+      "use": "Parse literal JSON only for coordinate and variance comparison; figures are recomputed from counts."
+    }
+  ],
+  "samples": [
+    {
+      "accession": "GSM1545535",
+      "id": "10_6_5_11",
+      "group": "LP",
+      "lane": "L004"
+    },
+    {
+      "accession": "GSM1545536",
+      "id": "9_6_5_11",
+      "group": "ML",
+      "lane": "L004"
+    },
+    {
+      "accession": "GSM1545538",
+      "id": "purep53",
+      "group": "Basal",
+      "lane": "L004"
+    },
+    {
+      "accession": "GSM1545539",
+      "id": "JMS8-2",
+      "group": "Basal",
+      "lane": "L006"
+    },
+    {
+      "accession": "GSM1545540",
+      "id": "JMS8-3",
+      "group": "ML",
+      "lane": "L006"
+    },
+    {
+      "accession": "GSM1545541",
+      "id": "JMS8-4",
+      "group": "LP",
+      "lane": "L006"
+    },
+    {
+      "accession": "GSM1545542",
+      "id": "JMS8-5",
+      "group": "Basal",
+      "lane": "L006"
+    },
+    {
+      "accession": "GSM1545544",
+      "id": "JMS9-P7c",
+      "group": "ML",
+      "lane": "L008"
+    },
+    {
+      "accession": "GSM1545545",
+      "id": "JMS9-P8c",
+      "group": "LP",
+      "lane": "L008"
+    }
+  ],
+  "targets": [
+    {
+      "id": "1a",
+      "label": "Figure 1A · Raw log-CPM density",
+      "page": 7,
+      "method": "edgeR log-CPM with prior count 0.25; density for nine raw libraries.",
+      "comparison": "Compare gene count, zero rows, library totals and plotted mode near −7.5.",
+      "artifacts": [
+        "figure-1a.png",
+        "raw-density.csv",
+        "historical-annotations.csv"
+      ],
+      "checks": [
+        {
+          "metric": "input_genes",
+          "expected": 27179
+        },
+        {
+          "metric": "samples",
+          "expected": 9
+        },
+        {
+          "metric": "all_zero_genes",
+          "expected": 5153
+        },
+        {
+          "metric": "library_sizes",
+          "expected": [
+            32863052,
+            35335491,
+            57160817,
+            51368625,
+            75795034,
+            60517657,
+            55086324,
+            21311068,
+            19958838
+          ]
+        },
+        {
+          "metric": "raw_peak_x",
+          "range": [
+            -8,
+            -7
+          ]
+        },
+        {
+          "metric": "annotation_rows_before_dedup",
+          "expected": 27220
+        },
+        {
+          "metric": "multi_chromosome_genes",
+          "expected": 28
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "1b",
+      "label": "Figure 1B · Filtered log-CPM density",
+      "page": 7,
+      "method": "Keep CPM > 1 in at least three libraries and recalculate library sizes.",
+      "comparison": "Compare 14,165 retained genes and approximate published density peak.",
+      "artifacts": [
+        "figure-1b.png",
+        "filtered-density.csv"
+      ],
+      "checks": [
+        {
+          "metric": "retained_genes",
+          "expected": 14165
+        },
+        {
+          "metric": "filtered_peak_x",
+          "range": [
+            3.5,
+            6.5
+          ]
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "2a",
+      "label": "Figure 2A · Before TMM",
+      "page": 8,
+      "method": "Scale sample 1 to 5% with ceiling, sample 2 to 500%, retain filtered denominators.",
+      "comparison": "Check the large pre-normalization spread of sample medians shown in the demonstration.",
+      "artifacts": [
+        "figure-2a.png",
+        "normalization-boxplots.csv"
+      ],
+      "checks": [
+        {
+          "metric": "example_before_range",
+          "range": [
+            5.5,
+            8.5
+          ]
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "2b",
+      "label": "Figure 2B · After TMM",
+      "page": 8,
+      "method": "TMM on the perturbed counts with the v2 denominators.",
+      "comparison": "Check all nine printed normalization factors and median alignment.",
+      "artifacts": [
+        "figure-2b.png",
+        "normalization-boxplots.csv",
+        "samples.csv"
+      ],
+      "checks": [
+        {
+          "metric": "example_tmm",
+          "expected": [
+            0.0547,
+            6.1306,
+            1.2293,
+            1.1705,
+            1.2149,
+            1.0562,
+            1.1459,
+            1.2613,
+            1.117
+          ],
+          "tolerance": 6e-05
+        },
+        {
+          "metric": "example_after_range",
+          "range": [
+            0,
+            1
+          ]
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "3a",
+      "label": "Figure 3A · Cell-type MDS",
+      "page": 9,
+      "method": "Leading logFC MDS on TMM log-CPM with prior count 0.25, 500 pairwise genes, dimensions 1–2.",
+      "comparison": "PDF anchors for the highest LP, lowest ML and a Basal sample, at ±0.12 reading precision. Allow reflection of each axis and confirm group separation.",
+      "artifacts": [
+        "figure-3a.png",
+        "mds-static-coordinates.csv"
+      ],
+      "checks": [
+        {
+          "metric": "tmm",
+          "expected": [
+            0.896,
+            1.035,
+            1.044,
+            1.041,
+            1.032,
+            0.922,
+            0.984,
+            1.083,
+            0.979
+          ],
+          "tolerance": 0.0006
+        },
+        {
+          "metric": "pdf_mds_group_anchors",
+          "expected": [
+            -2.3,
+            2.0,
+            -2.3,
+            -2.0,
+            4.3
+          ],
+          "tolerance": 0.12
+        },
+        {
+          "metric": "mds_group_margin",
+          "range": [
+            2,
+            20
+          ]
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "3b",
+      "label": "Figure 3B · Lane MDS",
+      "page": 9,
+      "method": "PDF MDS on prior count 0.25, dimensions 3–4, labelled by lane.",
+      "comparison": "PDF anchors for the two L008 points, at ±0.12 reading precision, and lane separation along dimension 3. Allow reflection of each axis.",
+      "artifacts": [
+        "figure-3b.png",
+        "mds-static-coordinates.csv"
+      ],
+      "checks": [
+        {
+          "metric": "pdf_mds_lane_anchors",
+          "expected": [
+            -0.7,
+            0.94,
+            -1.09,
+            -0.09
+          ],
+          "tolerance": 0.12
+        },
+        {
+          "metric": "mds_lane_margin",
+          "range": [
+            1.25,
+            20
+          ]
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "4a",
+      "label": "Figure 4A · Voom mean–variance",
+      "page": 12,
+      "method": "voom fixed span 0.5; model includes group and lane.",
+      "comparison": "Compare first-gene precision weights printed in v2 with 0.03 tolerance.",
+      "artifacts": [
+        "figure-4a.png",
+        "design.csv",
+        "voom-trend-observations.csv",
+        "voom-trend-fit.csv",
+        "voom-weights.csv"
+      ],
+      "checks": [
+        {
+          "metric": "voom_weights_xkr4",
+          "expected": [
+            1.18,
+            1.18,
+            20.53,
+            20.98,
+            1.77,
+            1.22,
+            21.13,
+            1.18,
+            1.18
+          ],
+          "tolerance": 0.03
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "4b",
+      "label": "Figure 4B · Weighted residual trend",
+      "page": 12,
+      "method": "plotSA on group/lane-adjusted model after voom and eBayes.",
+      "comparison": "Check the near-flat residual trend and exact printed eBayes calls across all contrasts.",
+      "artifacts": [
+        "figure-4b.png",
+        "residual-variance.csv",
+        "de-summary.csv"
+      ],
+      "checks": [
+        {
+          "metric": "residual_trend_sd",
+          "range": [
+            0,
+            0.3
+          ]
+        },
+        {
+          "metric": "ebayes_counts",
+          "expected": [
+            4127,
+            5740,
+            4298,
+            4338,
+            5655,
+            4172,
+            2895,
+            8825,
+            2445
+          ]
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "5",
+      "label": "Figure 5 · TREAT overlap",
+      "page": 14,
+      "method": "TREAT with log2 fold-change threshold 1 and BH FDR 0.05; Venn for the two basal contrasts.",
+      "comparison": "Exact published counts for all three contrasts and four Venn regions.",
+      "artifacts": [
+        "figure-5.png",
+        "venn.csv",
+        "de-summary.csv",
+        "differential.csv"
+      ],
+      "checks": [
+        {
+          "metric": "treat_counts",
+          "expected": [
+            1417,
+            11030,
+            1718,
+            1512,
+            10895,
+            1758,
+            203,
+            13780,
+            182
+          ]
+        },
+        {
+          "metric": "venn",
+          "expected": [
+            726,
+            861,
+            2409,
+            10169
+          ]
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "6a",
+      "label": "Figure 6 left · Mean–difference plot",
+      "page": 16,
+      "method": "Basal vs LP TREAT logFC vs average log-CPM, highlight Clu.",
+      "comparison": "Check the Clu tooltip and compare summary coordinates for all genes against author data.",
+      "artifacts": [
+        "figure-6a.png",
+        "interactive-md.html",
+        "differential.csv"
+      ],
+      "checks": [
+        {
+          "metric": "clu",
+          "expected": [
+            8.86,
+            -5.442877,
+            2.7e-06
+          ],
+          "tolerance": 0.005
+        },
+        {
+          "metric": "md_coordinate_mismatches",
+          "expected": 0
+        },
+        {
+          "metric": "md_pvalue_mismatches",
+          "expected": 0
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "6b",
+      "label": "Figure 6 right · Sample expression",
+      "page": 16,
+      "method": "Show Clu by LP, ML and Basal using filtered library log-CPM in the print version.",
+      "comparison": "Check three group ranges visible in the PDF and all nine values against the underlying author counts.",
+      "artifacts": [
+        "figure-6b.png",
+        "interactive-md.html",
+        "md-expression.csv"
+      ],
+      "checks": [
+        {
+          "metric": "clu_groups_match",
+          "expected": true
+        },
+        {
+          "metric": "md_count_mismatches",
+          "expected": 0
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "6c",
+      "label": "Figure 6 bottom · Gene search table",
+      "page": 16,
+      "method": "Published Entrez, SYMBOL and TXCHROM annotations; searchable computed TREAT table.",
+      "comparison": "Compare the Clu search examples and all author-reported adjusted p values at their published precision.",
+      "artifacts": [
+        "figure-6c.png",
+        "interactive-md.html",
+        "figure-6-table.csv"
+      ],
+      "checks": [
+        {
+          "metric": "figure_6_symbols",
+          "expected": [
+            "Clu",
+            "Cluh",
+            "Cluap1"
+          ]
+        },
+        {
+          "metric": "md_fdr_mismatches",
+          "expected": 0
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "7",
+      "label": "Figure 7 · Top 100 heatmap",
+      "page": 17,
+      "method": "Top 100 Basal vs LP TREAT genes; heatmap.2 hierarchical clustering and row Z-scores.",
+      "comparison": "Check the published group order and that the full set of 100 clustered genes is exported.",
+      "artifacts": [
+        "figure-7.png",
+        "heatmap-zscores.csv"
+      ],
+      "checks": [
+        {
+          "metric": "heatmap_groups",
+          "expected": [
+            "Basal",
+            "Basal",
+            "Basal",
+            "ML",
+            "ML",
+            "ML",
+            "LP",
+            "LP",
+            "LP"
+          ]
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "8",
+      "label": "Figure 8 · LP vs ML barcode",
+      "page": 19,
+      "method": "LIM mature luminal UP/DN sets, eBayes t ordering, CAMERA for all three contrasts (correlation 0.01).",
+      "comparison": "Exact gene-set membership counts and directions; compare ranked CAMERA reference rows.",
+      "artifacts": [
+        "figure-8.png",
+        "barcode-statistics.csv",
+        "camera.csv"
+      ],
+      "checks": [
+        {
+          "metric": "barcode_set_sizes",
+          "expected": [
+            180,
+            166
+          ]
+        },
+        {
+          "metric": "barcode_directions",
+          "expected": [
+            "Down",
+            "Up"
+          ]
+        },
+        {
+          "metric": "camera_top_mismatches",
+          "expected": 0
+        },
+        {
+          "metric": "barcode_range",
+          "expected": [
+            -14.5,
+            25.3
+          ],
+          "tolerance": 0.055
+        }
+      ],
+      "reference": "https://f1000research.com/articles/5-1408/v2"
+    },
+    {
+      "id": "interactive-mds",
+      "label": "Linked interactive MDS",
+      "page": 10,
+      "method": "Explore eight MDS dimensions. Prior count 2 independently matches the hosted data. Colour by cell group or lane.",
+      "comparison": "All sample coordinates and explained variance, allowing eigenvector sign changes.",
+      "artifacts": [
+        "interactive-mds.html",
+        "mds-coordinates.csv",
+        "mds-dimensions.csv"
+      ],
+      "checks": [
+        {
+          "metric": "mds_coordinate_mismatches",
+          "expected": 0
+        },
+        {
+          "metric": "mds_variance_error",
+          "range": [
+            0,
+            0.006
+          ]
+        }
+      ],
+      "reference": "https://bioinf.wehi.edu.au/folders/limmaWorkflow/glimma-plots/MDS-Plot.html"
+    },
+    {
+      "id": "interactive-md",
+      "label": "Linked interactive MD",
+      "page": 16,
+      "method": "Local point selection and linked gene table; sample log-CPM and raw counts toggle.",
+      "comparison": "Compare the linked author file’s summary coordinates, FDR and sample counts. Viewer styling may differ.",
+      "artifacts": [
+        "interactive-md.html",
+        "differential.csv",
+        "md-expression.csv"
+      ],
+      "checks": [
+        {
+          "metric": "md_coordinate_mismatches",
+          "expected": 0
+        },
+        {
+          "metric": "md_count_mismatches",
+          "expected": 0
+        },
+        {
+          "metric": "md_fdr_mismatches",
+          "expected": 0
+        },
+        {
+          "metric": "md_pvalue_mismatches",
+          "expected": 0
+        }
+      ],
+      "reference": "https://bioinf.wehi.edu.au/folders/limmaWorkflow/glimma-plots/MD-Plot.html"
+    }
+  ],
+  "camera_reference": [
+    {
+      "contrast": "BasalvsLP",
+      "set": "LIM_MAMMARY_STEM_CELL_UP",
+      "genes": 739,
+      "direction": "Up",
+      "pvalue": 1.13e-18,
+      "fdr": 5.36e-15
+    },
+    {
+      "contrast": "BasalvsLP",
+      "set": "LIM_MAMMARY_STEM_CELL_DN",
+      "genes": 630,
+      "direction": "Down",
+      "pvalue": 1.57e-15,
+      "fdr": 3.71e-12
+    },
+    {
+      "contrast": "BasalvsLP",
+      "set": "ROSTY_CERVICAL_CANCER_PROLIFERATION_CLUSTER",
+      "genes": 163,
+      "direction": "Up",
+      "pvalue": 1.44e-13,
+      "fdr": 2.26e-10
+    },
+    {
+      "contrast": "BasalvsLP",
+      "set": "SOTIRIOU_BREAST_CANCER_GRADE_1_VS_3_UP",
+      "genes": 183,
+      "direction": "Up",
+      "pvalue": 2.18e-13,
+      "fdr": 2.58e-10
+    },
+    {
+      "contrast": "BasalvsLP",
+      "set": "LIM_MAMMARY_LUMINAL_PROGENITOR_UP",
+      "genes": 87,
+      "direction": "Down",
+      "pvalue": 6.73e-13,
+      "fdr": 6.36e-10
+    },
+    {
+      "contrast": "BasalvsML",
+      "set": "LIM_MAMMARY_STEM_CELL_UP",
+      "genes": 739,
+      "direction": "Up",
+      "pvalue": 5.09e-23,
+      "fdr": 2.4e-19
+    },
+    {
+      "contrast": "BasalvsML",
+      "set": "LIM_MAMMARY_STEM_CELL_DN",
+      "genes": 630,
+      "direction": "Down",
+      "pvalue": 5.13e-19,
+      "fdr": 1.21e-15
+    },
+    {
+      "contrast": "BasalvsML",
+      "set": "LIM_MAMMARY_LUMINAL_MATURE_DN",
+      "genes": 166,
+      "direction": "Up",
+      "pvalue": 8.88e-16,
+      "fdr": 1.4e-12
+    },
+    {
+      "contrast": "BasalvsML",
+      "set": "LIM_MAMMARY_LUMINAL_MATURE_UP",
+      "genes": 180,
+      "direction": "Down",
+      "pvalue": 6.29e-13,
+      "fdr": 7.43e-10
+    },
+    {
+      "contrast": "BasalvsML",
+      "set": "ROSTY_CERVICAL_CANCER_PROLIFERATION_CLUSTER",
+      "genes": 163,
+      "direction": "Up",
+      "pvalue": 1.68e-12,
+      "fdr": 1.59e-09
+    },
+    {
+      "contrast": "LPvsML",
+      "set": "LIM_MAMMARY_LUMINAL_MATURE_UP",
+      "genes": 180,
+      "direction": "Down",
+      "pvalue": 8.5e-14,
+      "fdr": 3.4e-10
+    },
+    {
+      "contrast": "LPvsML",
+      "set": "LIM_MAMMARY_LUMINAL_MATURE_DN",
+      "genes": 166,
+      "direction": "Up",
+      "pvalue": 1.44e-13,
+      "fdr": 3.4e-10
+    },
+    {
+      "contrast": "LPvsML",
+      "set": "LIM_MAMMARY_LUMINAL_PROGENITOR_UP",
+      "genes": 87,
+      "direction": "Up",
+      "pvalue": 3.84e-11,
+      "fdr": 6.05e-08
+    },
+    {
+      "contrast": "LPvsML",
+      "set": "REACTOME_RESPIRATORY_ELECTRON_TRANSPORT",
+      "genes": 91,
+      "direction": "Down",
+      "pvalue": 2.66e-08,
+      "fdr": 3.14e-05
+    },
+    {
+      "contrast": "LPvsML",
+      "set": "NABA_CORE_MATRISOME",
+      "genes": 222,
+      "direction": "Up",
+      "pvalue": 4.43e-08,
+      "fdr": 4.19e-05
+    }
+  ]
+}

@@ -79,6 +79,16 @@ export class ApiClient {
   researchRun(chat: string, id: string, signal: AbortSignal): Promise<import("./research").ResearchRun> {
     return this.request(`${this.researchPath(chat)}/${id}`, { signal, cache: "no-store" });
   }
+  researchPapers(chat: string, doi: string, signal: AbortSignal): Promise<import("./research").PaperCatalog> {
+    return this.request(`${this.researchPath(chat)}/papers?${new URLSearchParams({ doi })}`, {
+      signal, cache: "no-store",
+    });
+  }
+  prepareResearchPaper(chat: string, paperId: string): Promise<import("./research").ResearchRun> {
+    return this.request(`${this.researchPath(chat)}/papers/prepare`, {
+      method: "POST", body: JSON.stringify({ paper_id: paperId }),
+    });
+  }
   searchPublicResearch(chat: string, kind: import("./research").ResearchKind, q: string,
     signal: AbortSignal): Promise<import("./research").PublicSearch> {
     const query = new URLSearchParams({ kind, q });
