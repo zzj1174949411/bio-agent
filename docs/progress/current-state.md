@@ -2,6 +2,16 @@
 
 **最后更新：** 2026-11-20
 
+## Task73 论文知识与个人知识网络首阶段
+
+用户在本聊天明确要求预处理论文知识库接入 Agent、按意图选择 LLM/RAG，以及结合用户学习与对话形成个人知识网络。按[总体设计](../superpowers/specs/2026-11-20-personal-knowledge-network-design.md)调整本路线优先级，本轮实施 **Task73 有界批量嵌入与离线基线**，沿用[独立计划](../superpowers/plans/2026-11-20-task73-batched-embedding.md)。Task70–72 论文复现路线保留，工作区另一路 Task70 在途文件独立保留。本路线下一任务为 **Task74 Agent 意图路由**，随后75证据选择、76来源图、77学习回写、78空间界面，每次一个编号，73–75 后整体复盘。起点 `c1ac582`。
+
+E5 现在真正按最多8个窗口前向推理，使用padding mask，按所属文本合并原有480-token窗口，保持query/passage前缀、池化公式和embedding identity。先红 **4 failed / 2 passed** 复现17条输入触发17次前向，修复后新增 **6 passed**。原文切分/检索、混合检索及工作台知识接入合并回归 **50 passed in 18.91s**，Ruff通过，mypy **155 source files** 通过。
+
+真实本机 E5/Qdrant 离线验收使用12个合成方法段落，输出12个片段。首次初始化 **9.272s**，切分 **0.075s**，热路径3轮中位串行 **0.920s** / 批量 **0.918s**，比值 **1.003**，无明显提速。片段向量最大绝对误差 **5.22e-8**，中英/空文/长窗口 query与passage探针最大误差 **1.27e-7**，建库/核验/关闭 **0.635s**。证据在 ignored `data/task73/acceptance/report.json`，脚本 `scripts/verify_embedding_batching.py` 可复跑。数据只代表本机合成语料，生产PDF瓶颈和回答质量仍需后续测量。
+
+个人图采用带来源和项目范围的节点/关系，自动记录讨论和候选，用户表示理解时单独记录self_reported_understanding。该图、重排和新路由尚待各编号实现，Task73只有嵌入变更及性能基线。现有8000服务仍运行原版本。保留原 `renv/activate.R`，SHA256为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，以及未跟踪screenshots与其他聊天在途文件。精确暂存、适用pre-commit、cached检查与提交结果以收尾Git证据为准。
+
 ## Task69 聊天工作流
 
 通过[实施计划](../superpowers/plans/2026-11-20-task69-chat-workflows.md)接入对话规划、审批和运行进度。模型只能生成带类型的待审工作流。后端核对对话数据、所选证据及明确工具要求，普通提问不会改变现有方案。用户可以通过对话提出修订，修改 FDR 保留原来指定的工具版本，修订仍要批准。
