@@ -124,3 +124,14 @@ npm run e2e -- e2e/jev-routing.spec.ts e2e/turn-status.spec.ts e2e/workflow.spec
 - [x] **提交。** 按本页实际清单和本计划文件精确暂存。提交前用相同清单运行 `uv run --offline --no-sync --no-env-file --cache-dir data/task74/uv-cache pre-commit run --files <精确路径数组>` 与 `git diff --cached --check`。提交后核对分支状态，保留其它路线的在途文件。
 
 **检查点环境记录**　`npm run typecheck` 通过。默认沙盒内 uv 缓存写入失败。切换为工作树缓存后，后端基线启动后进展缓慢并已停止，未取得完整结果。实现阶段按上述隔离设置运行离线 Mock 测试，遇到同一环境限制时走本地执行权限流程。
+
+## 父聊天独立验收
+
+实现提交 `a4a873f`。父聊天审阅数据连接、HTTP合同、凭据快照、派生证据和审批入口后，独立执行下列本地Mock验收，结果为 **67 passed in 34.63s**。首次中间复跑的Jev合同和正常入口为23通过，补齐最终凭据/路由/取消用例后使用以下完整命令核对。
+
+```powershell
+uv run --offline --no-env-file pytest tests/unit/models/test_jev.py tests/unit/models/test_jev_config.py tests/unit/workbench/test_jev_routing.py tests/integration/api/test_jev_routing.py tests/integration/api/test_workbench_knowledge.py -q -p no:cacheprovider --basetemp data/task74/parent-final-review
+git show --format= --check a4a873f
+```
+
+提交差异检查退出0，接受该编号工程交付。TypeSafe真实分类效果、初始0.30/0.70阈值的领域表现、真实网络耗时及账单仍待实测。设置默认关闭，现有服务尚未发布。个人图与重排继续按75–78路线执行，75后整体复盘。
