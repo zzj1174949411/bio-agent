@@ -65,7 +65,10 @@ from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.tool_loop import ToolLoop
 from bioagent.workbench.turns import ChatFactory, ConfiguredChatFactory, TurnService
 from bioagent.workflow.graph import build_graph
+from bioagent.workflows.adapters import DESeq2Adapter
 from bioagent.workflows.capabilities import CapabilityCatalog
+from bioagent.workflows.service import WorkflowService
+from bioagent.workflows.store import WorkflowStore
 
 ReadinessCheck = Callable[[], bool]
 CancellationCheck = Callable[[], bool]
@@ -148,6 +151,7 @@ class DependencyContainer:
     evaluations: EvaluationStore
     live_evaluations: LiveEvaluationService
     analysis_service: AnalysisService = field(init=False)
+    workflows: WorkflowService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
     run_locks: dict[str, RLock] = field(default_factory=dict)
@@ -507,6 +511,11 @@ def build_dependencies(
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service
+    container.workflows = WorkflowService(
+        WorkflowStore(settings.data_dir / "workflows.sqlite"),
+        capabilities,
+        DESeq2Adapter(container),
+    )
     turn_service.bind_analysis(analysis_service)
     turn_service.bind_knowledge(WorkbenchKnowledge(workbench, answer_service))
     turn_service.bind_geo(geo_service)

@@ -39,6 +39,7 @@ from bioagent.models.profiles import ModelError
 from bioagent.services.datasets import DatasetImportError
 from bioagent.services.matrices import MatrixService
 from bioagent.workflows.constraints import ToolConstraintError
+from bioagent.workflows.models import WorkflowConflict
 
 
 class RequestSizeLimitMiddleware:
@@ -319,6 +320,11 @@ def create_app(
         }
         code = error.code if error.code in codes else "EXTENSION_UNAVAILABLE"
         return JSONResponse({"detail": {"code": code}}, status_code=codes.get(code, 503))
+
+    @app.exception_handler(WorkflowConflict)
+    async def workflow_error(request: Request, error: WorkflowConflict) -> JSONResponse:
+        status = 404 if error.code == "WORKFLOW_NOT_FOUND" else 409
+        return JSONResponse({"detail": {"code": error.code}}, status_code=status)
 
     @app.exception_handler(ToolConstraintError)
     async def tool_constraint_error(request: Request, error: ToolConstraintError) -> JSONResponse:

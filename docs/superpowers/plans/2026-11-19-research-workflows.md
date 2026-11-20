@@ -28,15 +28,15 @@
 - [x] 验证同名不同MCP服务、禁用/断开、schema变化、跨项目资源和伪造能力ID；能力目录不暴露凭据或原始私有配置。
 - [x] 运行上述测试、Ruff/mypy及接口回归，更新进度、独立提交`feat(任务67): ...`。本任务产出是可查询且能强制工具约束的基础能力，不宣称整篇论文已能执行。
 
-## Task68：可恢复的多步骤工作流与内置DESeq2适配
+## Task68：可恢复的多步骤工作流与内置DESeq2适配（已完成）
 
 **文件：** 新建`workflows/models.py`、`store.py`、`service.py`、`adapters.py`；修改`api/workflow_routes.py`、`api/dependencies.py`；测试`tests/unit/workflows/test_plans.py`、`test_store.py`、`test_service.py`及`tests/integration/api/test_workflows.py`。
 
-- [ ] 失败测试覆盖依赖成环、重复步骤ID、悬空产物、错误输入类型、required工具不符、未审批运行、重复恢复、过期计划版本。
-- [ ] WorkflowPlan保存目标/步骤/DAG/输入引用/工具快照/方法证据/QC/预期产物；WorkflowRun与StepRun独立于聊天turn，SQLite事务维护revision和事件，恢复不丢进度。
-- [ ] 内置DESeq2步骤经现有AnalysisService/执行审批运行，登记run_id和产物引用；不另写统计实现。MCP长作业只通过声明的submit/status/cancel适配器处理，未知结果进入需核对状态，不自动重复提交。
-- [ ] 参数或数据变更创建新版本，失效受影响步骤及下游，保留旧产物；验证断电恢复、取消、并发更新、失败重试及已完成步骤的安全复用。
-- [ ] 先Mock验证状态机，再真实固定小型counts完成DESeq2适配验收；两种证据分开记录。按Task68独立提交。
+- [x] 失败测试覆盖依赖成环、重复步骤ID、悬空产物、错误输入类型、required工具不符、未审批运行、重复恢复、过期计划版本。
+- [x] WorkflowPlan保存目标/步骤/DAG/输入引用/工具快照/方法证据/QC/预期产物；WorkflowRun与StepRun独立于聊天turn，SQLite事务维护revision和事件，恢复不丢进度。
+- [x] 内置DESeq2步骤经现有AnalysisService/执行审批运行，登记run_id和产物引用；不另写统计实现。MCP长作业只通过声明的submit/status/cancel适配器处理，未知结果进入需核对状态，不自动重复提交。
+- [x] 参数或数据变更创建新版本，失效受影响步骤及下游，保留旧产物；验证断电恢复、取消、并发更新、失败重试及已完成步骤的安全复用。
+- [x] 先Mock验证状态机，再真实固定小型counts完成DESeq2适配验收；两种证据分开记录。按Task68独立提交。
 
 ## Task69：对话规划与工作流进度界面
 
@@ -79,4 +79,4 @@
 
 每个任务按实际修改精确pre-commit、git diff --cached --check、更新计划/进度、独立提交；发布前备份且不打断现有分析。本文未创建上述未来模块，也未运行不存在的测试。Task65/66的压缩与长期事实继续保留为当前已批准实施顺序，Task67起按依赖接入本路线；用户后续明确调整优先级时更新进度后执行。
 
-2026-11-20 更新：Task65 已发布，Task67 按用户调整的优先级完成本地验收，详见[独立计划及实际证据](2026-11-20-task67-tool-constraints.md)。下一任务为 Task68，Task66 后移。
+2026-11-20 更新：Task65 已发布，Task67 按用户调整的优先级完成本地验收，详见[独立计划及实际证据](2026-11-20-task67-tool-constraints.md)。Task68 已通过 API 完成两步真实 DESeq2 验收，详见[独立计划](2026-11-20-task68-workflow-runs.md)。下一任务为 Task69，Task66 后移。
