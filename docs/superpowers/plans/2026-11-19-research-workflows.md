@@ -18,6 +18,8 @@
 
 ## Task67：通用能力合同与用户工具约束
 
+2026-11-20优先级调整：用户要求学习其他Agent、简洁明了且实际能分析。本任务提前Task66，不能只交付抽象能力目录。需同时核验一条当前方法支持的完整计算链路与用户可理解的任务界面，形成真实工具/QC/图表/报告证据。外部数据连通、实际统计执行、外部模型与Mock结果分别记录；尚未接入的方法不列为已支持。借鉴与现场事实见[产品复核](../../research/2026-11-20-agent-product-review.md)。Task67开始时据此细化独立计划，限定一个可验收的纵向任务，不混入整个Task68–72。
+
 **文件：** 新建`src/bioagent/workflows/__init__.py`、`capabilities.py`、`constraints.py`；新建`src/bioagent/api/workflow_routes.py`；修改`api/dependencies.py`和`api/app.py`绑定只读能力目录；测试`tests/unit/workflows/test_capabilities.py`、`test_constraints.py`及`tests/integration/api/test_workflows.py`。
 
 - [ ] 先写并运行失败测试：DESeq2为已验收内置能力；MCP仅被发现不能冒充已验证；能力revision变化失效；用户指定edgeR时不可替换为DESeq2；未知版本/能力输出明确缺口。
@@ -76,3 +78,5 @@
 新增单元/集成路径须在所属任务创建后再运行：`uv run pytest tests/unit/workflows tests/integration/api/test_workflows.py`；涉及执行适配时补原`tests/integration/api/test_workbench_analysis.py`，涉及聊天补`tests/unit/workbench`，涉及MCP补`tests/unit/extensions`。Python检查`uv run ruff check <本任务精确文件>`、`uv run mypy src/bioagent`；前端`npm test -- --run`、`npm run typecheck`及所属Playwright场景。外部模型单元测试使用Mock，真实统计/论文验收另记，不伪造成功。
 
 每个任务按实际修改精确pre-commit、git diff --cached --check、更新计划/进度、独立提交；发布前备份且不打断现有分析。本文未创建上述未来模块，也未运行不存在的测试。Task65/66的压缩与长期事实继续保留为当前已批准实施顺序，Task67起按依赖接入本路线；用户后续明确调整优先级时更新进度后执行。
+
+2026-11-20更新覆盖上段历史顺序：Task65已发布，用户明确要求分析执行优先，现先Task67纵向交付，再逐任务推进后续工作流；Task66后移。界面简洁和实际能执行属于验收目标，不把框架数量或Mock通过数量当产品完成度。
