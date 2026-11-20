@@ -16,6 +16,7 @@ def is_workbench_path(path: str) -> bool:
             "/api/v1/model-profiles",
             "/api/v1/model-connections",
             "/api/v1/workbench",
+            "/api/v1/workflows",
             "/api/v1/geo",
             "/api/v1/extensions",
             "/api/v1/knowledge",

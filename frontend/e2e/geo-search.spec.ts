@@ -116,7 +116,7 @@ test("keyword GEO search requires selection and raw-count confirmation before ap
   await expect(page.getByText("状态：READY")).toBeVisible();
   await page.getByLabel("我已核对本次方案").check();
   await page.getByRole("button", { name: "批准分析" }).click();
-  await expect(page.getByText("运行状态：COMPLETED")).toBeVisible();
+  await expect(page.getByText("分析完成")).toBeVisible();
 });
 
 test("GEO selection continues through the main composer without copying an accession", async ({ page }) => {

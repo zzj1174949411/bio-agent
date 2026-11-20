@@ -30,6 +30,7 @@ from bioagent.api.routes import router
 from bioagent.api.wiki_routes import router as wiki_router
 from bioagent.api.workbench_evidence_routes import router as evidence_router
 from bioagent.api.workbench_routes import router as workbench_router
+from bioagent.api.workflow_routes import router as workflow_router
 from bioagent.config import Settings
 from bioagent.control_center.evaluations import EvaluationError
 from bioagent.extensions.policy import ExtensionError
@@ -37,6 +38,7 @@ from bioagent.knowledge.store import KnowledgeError
 from bioagent.models.profiles import ModelError
 from bioagent.services.datasets import DatasetImportError
 from bioagent.services.matrices import MatrixService
+from bioagent.workflows.constraints import ToolConstraintError
 
 
 class RequestSizeLimitMiddleware:
@@ -318,16 +320,22 @@ def create_app(
         code = error.code if error.code in codes else "EXTENSION_UNAVAILABLE"
         return JSONResponse({"detail": {"code": code}}, status_code=codes.get(code, 503))
 
+    @app.exception_handler(ToolConstraintError)
+    async def tool_constraint_error(request: Request, error: ToolConstraintError) -> JSONResponse:
+        return JSONResponse({"detail": {"code": error.code}}, status_code=422)
+
     @app.exception_handler(DatasetImportError)
     async def matrix_error(request: Request, error: DatasetImportError) -> JSONResponse:
         return JSONResponse({"detail": {"code": error.code}}, status_code=error.status_code)
 
     @app.exception_handler(ValueError)
     async def workbench_error(request: Request, error: ValueError) -> JSONResponse:
-        protected_error_path = request.url.path == "/api/v1/extensions" or (
-            request.url.path.startswith(("/api/v1/workbench/", "/api/v1/extensions/"))
+        protected_prefixes = ("/api/v1/workbench/", "/api/v1/extensions/", "/api/v1/workflows/")
+        protected_error_path = (
+            request.url.path == "/api/v1/extensions"
+            or request.url.path.startswith(protected_prefixes)
         )
-        if not (request.url.path.startswith("/api/v1/workbench/") or protected_error_path):
+        if not protected_error_path:
             raise error
         codes = {
             "TURN_BUSY": 409,
@@ -391,6 +399,7 @@ def create_app(
     app.include_router(control_center_router)
     app.include_router(model_router)
     app.include_router(workbench_router)
+    app.include_router(workflow_router)
     app.include_router(matrix_router)
     app.include_router(matrix_router)
     app.include_router(geo_router)

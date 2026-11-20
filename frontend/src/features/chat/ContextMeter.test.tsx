@@ -21,9 +21,9 @@ test("ring shows estimated request percentage and explains actual model versus a
   const button = await screen.findByRole("button", { name: "上下文额度：25%，估算" });
   fireEvent.click(button);
   expect(screen.getByText(/1,048,576/)).toBeInTheDocument();
-  expect(screen.getAllByText(/131,072/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/预计输入 32,768 \/ 131,072/)).toBeInTheDocument();
   expect(screen.getByText(/自动压缩尚未启用/)).toBeInTheDocument();
-  expect(screen.getByText(/UTF-8/)).toBeInTheDocument();
+  expect(screen.queryByText(/UTF-8|tokenizer|协议余量/)).not.toBeInTheDocument();
   expect(api.contextPreview).toHaveBeenCalledWith("c", "草稿", [], "m");
 });
 

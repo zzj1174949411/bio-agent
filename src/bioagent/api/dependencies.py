@@ -65,6 +65,7 @@ from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.tool_loop import ToolLoop
 from bioagent.workbench.turns import ChatFactory, ConfiguredChatFactory, TurnService
 from bioagent.workflow.graph import build_graph
+from bioagent.workflows.capabilities import CapabilityCatalog
 
 ReadinessCheck = Callable[[], bool]
 CancellationCheck = Callable[[], bool]
@@ -130,6 +131,7 @@ class DependencyContainer:
     mcp_client: McpClientAdapter
     secret_store: SecretStore
     gateway: ToolGateway
+    capabilities: CapabilityCatalog
     model_adapter: ModelAdapter
     workbench: WorkbenchStore
     turn_service: TurnService
@@ -289,18 +291,33 @@ def build_dependencies(
             planner = _UnavailableDependency("planner dependency is unavailable")
 
     executor = supplied.get("executor")
-    if executor is None:
-        try:
+    builtin_spec, builtin_version = None, None
+    try:
+        tool_registry = ToolRegistry(project_root)
+        software_versions = _software_versions(project_root)
+        builtin_spec = tool_registry.get("deseq2")
+        builtin_version = software_versions["deseq2"]
+        if executor is None:
             executor = _build_controller(
                 settings=settings,
                 project_root=project_root,
                 dataset_repository=dataset_repository,
                 artifact_manager=artifact_manager,
                 search_repository=search_repository,
+                tool_registry=tool_registry,
+                software_versions=software_versions,
             )
-        except Exception as error:
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+        if executor is None:
             errors.append(f"executor: {type(error).__name__}")
             executor = _UnavailableDependency("execution dependency is unavailable")
+    capabilities = CapabilityCatalog(
+        builtin_spec, builtin_version, gateway,
+        runtime_available=(
+            not isinstance(executor, _UnavailableDependency)
+            and shutil.which(settings.rscript) is not None
+        ),
+    )
 
     graph = supplied.get("graph")
     planning_graph: Callable[[object], Any]
@@ -466,6 +483,7 @@ def build_dependencies(
         mcp_client=mcp_client,
         secret_store=secrets,
         gateway=gateway,
+        capabilities=capabilities,
         model_adapter=model_adapter,
         workbench=workbench,
         turn_service=turn_service,
@@ -686,15 +704,17 @@ def _build_controller(
     dataset_repository: DatasetRepository,
     artifact_manager: ArtifactManager,
     search_repository: GeoSearchRepository,
+    tool_registry: ToolRegistry,
+    software_versions: dict[str, str],
 ) -> ExecutionController:
     return ExecutionController(
         project_root=project_root,
         r_runner=RRunner(project_root=project_root, rscript=settings.rscript),
         dataset_repository=dataset_repository,
         artifact_manager=artifact_manager,
-        tool_registry=ToolRegistry(project_root),
+        tool_registry=tool_registry,
         git_commit=_git_commit(project_root),
-        software_versions=_software_versions(project_root),
+        software_versions=software_versions,
         search_repository=search_repository,
     )
 

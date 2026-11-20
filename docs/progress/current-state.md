@@ -2,11 +2,17 @@
 
 **最后更新：** 2026-11-20
 
-## 用户反馈后的执行优先级调整（调研完成，尚未实施新能力）
+## Task67 指定工具与真实分析验收
 
-用户明确指出：界面混入过多开发细节、分析能力没有跟上，要求学习其他Agent；不是只给额度面板再加一个折叠区。已核对Biomni、DeepSeek Harness、Pi及Anthropic一手说明，形成[产品/执行复核](../research/2026-11-20-agent-product-review.md)。本次只读现场确认当前GSE287471来源为GEO_DISCOVERY_FAILED，没有可用来源文件/样本；不能将旧助手描述当已核验元数据。
+Task67 沿用[实施计划](../superpowers/plans/2026-11-20-task67-tool-constraints.md)。能力目录从原 DESeq2 合同和 MCP 发现状态读取。明确指定的工具在创建计划前校验，版本或修订不匹配时报告缺口。已验证 MCP 同名工具分属不同服务，断开、禁用、发现移除和 schema 变化可见。只向浏览器返回公开合同，方法证据限当前对话所选引用；统计执行继续走原审批。当前可执行分析为双组原始计数 DESeq2。
 
-**下一实施任务调整为Task67**：可用能力与指定工具约束，并对既有可支持方法完成一条真实计算、QC、图表和报告链路的验收；界面围绕任务/进度/结果简化。Task66长期事实后移，避免继续把辅助功能排在分析能力之前。Task67–72仍未实现，不把调研/设计当交付。原Task64–66复盘在66完成后保留，不能阻碍本次用户明确的新优先级。
+聊天审批显示工具、比较方向和参数，结果区显示运行状态、QC、报告、差异表和图，额外产物按需打开。额度详情保留估算、窗口和压缩按钮。真实运行发现页面原来读取了列表接口的 QC 字段，已改为读取单次运行的 `qc.status`，并用浏览器用例校验。
+
+隔离环境使用 6 个样本、200 个 feature 的固定合成矩阵。R 4.5.2 / DESeq2 1.50.2 在关闭及开启效应量收缩的两次运行中均为 QC PASS。批准前没有统计 attempt，批准后均为 COMPLETED。两次均输出 200 行结果，`GENE_001` 在 AD 相对 Control 的 log2 fold change 分别为 +4.155 和 +4.139；核对输出的 DESeq2 版本、PCA、HTML、QC 和每个下载项的 SHA‑256。原文件位于 ignored `data/task67/acceptance`，只做 Mock 模型和本地固定数据验证。
+
+最终后端 **221 passed / 1 skipped**（Windows 无目录符号链接权限），Vitest **165 passed / 46 files**，Playwright 定向宽窄屏 **12 passed**，全仓 Ruff、mypy **149 个文件**、typecheck 和隔离生产构建通过。精确暂存的 pre-commit 及 `git diff --cached --check` 为提交门禁。原 `renv/activate.R` 和未跟踪 `screenshots/` 保留。已有产品复核仍在[调研记录](../research/2026-11-20-agent-product-review.md)。
+
+本轮完成本地开发与验收，尚未发布到 8000。GSE287471 和真实供应商联调未在本轮验收。下一编号任务为 **Task68 可恢复多步骤工作流**，Task66 长期事实继续后移。
 
 ## Task65 可恢复的上下文压缩（已发布）
 

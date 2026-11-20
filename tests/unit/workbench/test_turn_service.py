@@ -14,6 +14,7 @@ from bioagent.workbench.events import encode_sse, event_cursor, stream_events
 from bioagent.workbench.models import Message, Turn, TurnModelSnapshot, TurnStatus
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.turns import Clarification, ConfiguredChatFactory, PreparedChat, TurnService
+from bioagent.workflows.constraints import ToolConstraintError
 
 
 def snapshot(model="mock-a"):
@@ -606,7 +607,8 @@ def test_configured_driver_rejects_untrusted_geo_tool_fields(monkeypatch):
         asyncio.run(collect())
 
 
-def test_geo_ready_resume_uses_the_current_turn_goal():
+@pytest.mark.parametrize("goal", ["Analyse the confirmed GEO dataset", "Use edgeR for GEO"])
+def test_geo_ready_resume_uses_the_current_turn_goal(goal):
     now = datetime.now(UTC)
     conversation_id = uuid4()
     prior_turn_id, current_turn_id = uuid4(), uuid4()
@@ -632,7 +634,7 @@ def test_geo_ready_resume_uses_the_current_turn_goal():
             conversation_id=conversation_id,
             turn_id=current_turn_id,
             role="user",
-            content="Analyse the confirmed GEO dataset",
+            content=goal,
             created_at=now,
             updated_at=now,
         ),
@@ -640,7 +642,7 @@ def test_geo_ready_resume_uses_the_current_turn_goal():
 
     class Store:
         def __init__(self):
-            self.goal = None
+            self.events = []
 
         def get_turn(self, _identity):
             return current_turn
@@ -651,12 +653,14 @@ def test_geo_ready_resume_uses_the_current_turn_goal():
         def set_run_id(self, _turn_id, _run_id):
             return None
 
-        def append_event(self, *_args):
-            return None
+        def append_event(self, *args):
+            self.events.append(args)
 
     class Analysis:
         def create_run(self, **kwargs):
             self.goal = kwargs["goal"]
+            if kwargs.get("tool_constraint") is not None:
+                raise ToolConstraintError("TOOL_UNAVAILABLE")
             return str(uuid4())
 
     store, analysis = Store(), Analysis()
@@ -668,7 +672,9 @@ def test_geo_ready_resume_uses_the_current_turn_goal():
             "context": {"conversation_id": str(conversation_id), "turn_id": str(current_turn_id)},
         }
     )
-    assert analysis.goal == "Analyse the confirmed GEO dataset"
+    assert analysis.goal == goal
+    if "edgeR" in goal:
+        assert store.events[-1][-1]["error_code"] == "TOOL_UNAVAILABLE"
 
 
 def test_retry_after_service_restart_does_not_prepare_or_reinvoke(tmp_path):

@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from bioagent.workflows.constraints import ToolConstraint
+
 
 class _Action(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -31,6 +33,7 @@ class PlanAnalysisAction(_Action):
     kind: Literal["plan_analysis"]
     dataset_id: UUID
     goal: str = Field(min_length=1, max_length=4000)
+    tool_constraint: ToolConstraint | None = None
 
 
 class GeoLookupAction(_Action):

@@ -362,6 +362,7 @@ class _ConnectionState:
     config: McpServerConfig
     context: AbstractAsyncContextManager[object]
     session: _Session
+    discovered_tools: frozenset[str] = frozenset()
 
 
 SessionFactory = Callable[[McpServerConfig], AbstractAsyncContextManager[object]]
@@ -440,13 +441,23 @@ class McpClientAdapter:
             raw_tools = _value(response, "tools", default=[])
             if not isinstance(raw_tools, Sequence) or isinstance(raw_tools, (str, bytes)):
                 raise ValueError
-            return tuple(self._tool(item) for item in raw_tools)
+            tools = tuple(self._tool(item) for item in raw_tools)
+            connection.discovered_tools = frozenset(tool.name for tool in tools)
+            return tools
         except TimeoutError as exc:
             raise McpClientError("MCP_DISCOVERY_TIMEOUT") from exc
         except McpClientError:
             raise
         except Exception as exc:
             raise McpClientError("MCP_DISCOVERY_FAILED") from exc
+
+    def has_discovered_tool(self, server_id: str, revision: int, tool_name: str) -> bool:
+        connection = self._connections.get(server_id)
+        return (
+            connection is not None
+            and connection.config.revision == revision
+            and tool_name in connection.discovered_tools
+        )
 
     async def call_tool(
         self,

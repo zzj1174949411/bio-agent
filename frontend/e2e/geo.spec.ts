@@ -63,7 +63,7 @@ async function mockGeoBackend(page: Page) {
     if (path.endsWith("/geo/imports/import-1/selection") && request.method() === "POST") { selectionSubmitted = true; return route.fulfill({ status: 202, json: { id: "import-1", source_id: "source-1", candidate_id: "candidate-1", revision: 1, status: "READY", dataset_id: "dataset-1", error_code: null, preview, raw_sha256: "a".repeat(64), bytes_downloaded: 512 } }); }
     if (path.endsWith("/runs/run-1/plan")) return route.fulfill({ json: plan });
     if (path.endsWith("/runs/run-1") && request.method() === "GET") { if (approved) runReadsAfterApproval += 1; const completed = approved && runReadsAfterApproval > 1; return route.fulfill({ json: { status: completed ? "COMPLETED" : approved ? "RUNNING" : "AWAITING_APPROVAL", qc_status: completed ? "PASS" : null, report_url: completed ? "/api/v1/runs/run-1/artifacts/report" : null } }); }
-    if (path.endsWith("/runs/run-1/artifacts") && request.method() === "GET") { if (approved) artifactReadsAfterApproval += 1; return route.fulfill({ json: { run_id: "run-1", artifacts: approved && artifactReadsAfterApproval > 1 ? [{ artifact_id: "artifact-report", sha256: "b".repeat(64) }] : [] } }); }
+    if (path.endsWith("/runs/run-1/artifacts") && request.method() === "GET") { if (approved) artifactReadsAfterApproval += 1; return route.fulfill({ json: { run_id: "run-1", artifacts: approved && artifactReadsAfterApproval > 1 ? [{ artifact_id: "artifact-report", media_type: "text/html", sha256: "b".repeat(64) }] : [] } }); }
     if (path.endsWith("/runs/run-1/approval") && request.method() === "POST") { approved = selectionSubmitted; return route.fulfill({ status: 202, json: { run_id: "run-1", status: "QUEUED" } }); }
     if (path.includes("/model-profiles/") && path.endsWith("/test")) return route.fulfill({ json: { ok: true } });
     return route.fulfill({ json: { items: [] } });
@@ -86,6 +86,6 @@ test("GEO source selection, mapping, approval, and results use local fixtures", 
   await expect(page.getByText("状态：READY")).toBeVisible();
   await page.getByLabel("我已核对本次方案").check();
   await page.getByRole("button", { name: "批准分析" }).click();
-  await expect(page.getByText("运行状态：COMPLETED")).toBeVisible();
+  await expect(page.getByText("分析完成")).toBeVisible();
   await expect(page.getByRole("link", { name: "下载 artifact-report" })).toBeVisible();
 });

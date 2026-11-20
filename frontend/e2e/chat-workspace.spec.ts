@@ -17,8 +17,8 @@ async function fixture(page: Page, waiting = false) {
     if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
     if (path.endsWith("/turns/t")) return route.fulfill({ json: { id: "t", status: waiting ? "WAITING_USER" : "COMPLETED", run_id: "r", input_revision: 0, pending_input: null } });
     if (path.endsWith("/turns") && request.method() === "POST") { calls.messages.push(request.postDataJSON()); return route.fulfill({ status: 202, json: { id: "new", status: "COMPLETED", run_id: null, input_revision: 0, pending_input: null } }); }
-    if (path.endsWith("/runs/r")) return route.fulfill({ json: { status, qc_status: status === "COMPLETED" ? "PASS" : null } });
-    if (path.endsWith("/r/plan")) return route.fulfill({ json: { run_id: "r", plan_revision: 3, plan: { comparison: { factor: "condition", numerator: "treated", denominator: "control" }, options: { alpha: 0.05, lfc_shrink: true } } } });
+    if (path.endsWith("/runs/r")) return route.fulfill({ json: { status, qc: status === "COMPLETED" ? { status: "PASS", issues: [] } : null } });
+    if (path.endsWith("/r/plan")) return route.fulfill({ json: { run_id: "r", plan_revision: 3, plan: { tool: "deseq2", comparison: { factor: "condition", numerator: "treated", denominator: "control" }, options: { alpha: 0.05, lfc_shrink: true } } } });
     if (path.endsWith("/r/approval")) { expect(request.postDataJSON().plan_revision).toBe(3); calls.approvals++; status = "RUNNING"; return route.fulfill({ status: 202, json: { status } }); }
     if (path.endsWith("/r/cancel")) { calls.cancellations++; status = "CANCELLED"; return route.fulfill({ status: 202, json: { status } }); }
     if (path.endsWith("/r/artifacts")) return route.fulfill({ json: { run_id: "r", artifacts: [{ artifact_id: "csv", name: "results.csv", media_type: "text/csv", sha256: "fixture" }, { artifact_id: "png", name: "plot.png", media_type: "image/png", sha256: "fixture" }, { artifact_id: "html", name: "report.html", media_type: "text/html", sha256: "fixture" }] } });
@@ -40,6 +40,7 @@ async function fixture(page: Page, waiting = false) {
 test("chat first, controlled files on demand, drafts/data isolation, and real paired import", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 }); const calls = await fixture(page);
   await expect(page.getByRole("button", { name: "打开 results.csv" })).toBeVisible();
+  await expect(page.getByText("质量检查通过")).toBeVisible();
   await expect(page.getByRole("complementary", { name: "文件预览" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("chat-desktop.png") });
   const width = (await page.locator(".chat-workspace").boundingBox())!.width;
@@ -63,11 +64,14 @@ test("chat first, controlled files on demand, drafts/data isolation, and real pa
 
 test("restored plan requires confirmation; closing files preserves running work and real cancel", async ({ page }) => {
   const calls = await fixture(page, true); const approve = page.getByRole("button", { name: "批准分析" });
-  await expect(approve).toBeDisabled(); expect(calls.approvals).toBe(0); await expect(page.getByText("treated 相对 control · 分组列 condition")).toBeVisible();
-  await page.getByLabel("我已核对本次方案").check(); await approve.click(); await expect(page.getByText("运行状态：RUNNING")).toBeVisible(); expect(calls.approvals).toBe(1);
+  await expect(approve).toBeDisabled(); expect(calls.approvals).toBe(0);
+  await expect(page.getByText("treated 相对 control · 分组列 condition")).toBeVisible();
+  await expect(page.getByText("DESeq2", { exact: true })).toBeVisible();
+  await expect(page.getByText(/revision|查看本次完整方案/)).toHaveCount(0);
+  await page.getByLabel("我已核对本次方案").check(); await approve.click(); await expect(page.getByText("正在计算")).toBeVisible(); expect(calls.approvals).toBe(1);
   await page.getByRole("button", { name: "文件", exact: true }).click(); await page.getByRole("button", { name: "关闭文件预览" }).click(); expect(calls.cancellations).toBe(0);
-  await page.reload(); await expect(page.getByText("运行状态：RUNNING")).toBeVisible(); expect(calls.approvals).toBe(1);
-  await page.getByRole("button", { name: "停止运行" }).click(); await expect(page.getByText("运行状态：CANCELLED")).toBeVisible(); expect(calls.cancellations).toBe(1);
+  await page.reload(); await expect(page.getByText("正在计算")).toBeVisible(); expect(calls.approvals).toBe(1);
+  await page.getByRole("button", { name: "停止运行" }).click(); await expect(page.getByText("分析已取消")).toBeVisible(); expect(calls.cancellations).toBe(1);
 });
 
 test("wide chat uses a centered reading column aligned with the composer", async ({ page }, info) => {

@@ -19,5 +19,15 @@ const messages: Record<string, string> = {
   EVIDENCE_STALE: "原文证据已删除或版本已变，请重新检索。",
 };
 
+const toolFailures: Record<string, string> = {
+  TOOL_UNKNOWN: "指定的工具未注册，请选择已支持的方法。",
+  TOOL_UNAVAILABLE: "指定的工具当前不可用。可以回复“改用 DESeq2”确认更换方法。",
+  TOOL_VERSION_UNAVAILABLE: "当前环境没有匹配的工具版本，请核对版本要求。",
+  TOOL_REVISION_CHANGED: "工具配置已变更，请重新确认。",
+  TOOL_NOT_VERIFIED: "指定的工具尚未验证可用于此分析。",
+  TOOL_INPUT_UNSUPPORTED: "所选方法不支持这种输入。DESeq2 需要原始整数计数。",
+};
+
 export const modelFailure = (code?: string | null): string =>
+  toolFailures[code ?? ""] ??
   `运行失败：${code || "UNKNOWN_ERROR"}（${messages[code ?? ""] ?? "请核对配置和证据后重试。"}）`;

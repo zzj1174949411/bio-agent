@@ -16,17 +16,17 @@
 - `knowledge/evidence_models.py`已有带来源定位和摘要的EvidenceBundle；它不等同于执行方法或结果校验。
 - 现有执行registry在`tools/registry.py`，不是execution/tool_registry.py；规划前曾读错后者，已根据rg文件列表纠正。
 
-## Task67：通用能力合同与用户工具约束
+## Task67：通用能力合同与用户工具约束（已完成）
 
 2026-11-20优先级调整：用户要求学习其他Agent、简洁明了且实际能分析。本任务提前Task66，不能只交付抽象能力目录。需同时核验一条当前方法支持的完整计算链路与用户可理解的任务界面，形成真实工具/QC/图表/报告证据。外部数据连通、实际统计执行、外部模型与Mock结果分别记录；尚未接入的方法不列为已支持。借鉴与现场事实见[产品复核](../../research/2026-11-20-agent-product-review.md)。Task67开始时据此细化独立计划，限定一个可验收的纵向任务，不混入整个Task68–72。
 
 **文件：** 新建`src/bioagent/workflows/__init__.py`、`capabilities.py`、`constraints.py`；新建`src/bioagent/api/workflow_routes.py`；修改`api/dependencies.py`和`api/app.py`绑定只读能力目录；测试`tests/unit/workflows/test_capabilities.py`、`test_constraints.py`及`tests/integration/api/test_workflows.py`。
 
-- [ ] 先写并运行失败测试：DESeq2为已验收内置能力；MCP仅被发现不能冒充已验证；能力revision变化失效；用户指定edgeR时不可替换为DESeq2；未知版本/能力输出明确缺口。
-- [ ] 实现Capability含任务/输入输出/环境/QC合同和planned/connected/verified/unavailable状态；ToolConstraint含required/preferred/auto、工具ID、版本与方法证据。
-- [ ] 适配既有DESeq2和MCP目录，不修改原统计执行权限。用户自然语言约束经模型提出、确定性检查；明确指定工具默认required，不适用时报告原因而非绕过。
-- [ ] 验证同名不同MCP服务、禁用/断开、schema变化、跨项目资源和伪造能力ID；能力目录不暴露凭据或原始私有配置。
-- [ ] 运行上述测试、Ruff/mypy及接口回归，更新进度、独立提交`feat(任务67): ...`。本任务产出是可查询且能强制工具约束的基础能力，不宣称整篇论文已能执行。
+- [x] 先写并运行失败测试：DESeq2为已验收内置能力；MCP仅被发现不能冒充已验证；能力revision变化失效；用户指定edgeR时不可替换为DESeq2；未知版本/能力输出明确缺口。
+- [x] 实现Capability含任务/输入输出/环境/QC合同和planned/connected/verified/unavailable状态；ToolConstraint含required/preferred/auto、工具ID、版本与方法证据。
+- [x] 适配既有DESeq2和MCP目录，不修改原统计执行权限。用户自然语言约束经模型提出、确定性检查；明确指定工具默认required，不适用时报告原因而非绕过。
+- [x] 验证同名不同MCP服务、禁用/断开、schema变化、跨项目资源和伪造能力ID；能力目录不暴露凭据或原始私有配置。
+- [x] 运行上述测试、Ruff/mypy及接口回归，更新进度、独立提交`feat(任务67): ...`。本任务产出是可查询且能强制工具约束的基础能力，不宣称整篇论文已能执行。
 
 ## Task68：可恢复的多步骤工作流与内置DESeq2适配
 
@@ -79,4 +79,4 @@
 
 每个任务按实际修改精确pre-commit、git diff --cached --check、更新计划/进度、独立提交；发布前备份且不打断现有分析。本文未创建上述未来模块，也未运行不存在的测试。Task65/66的压缩与长期事实继续保留为当前已批准实施顺序，Task67起按依赖接入本路线；用户后续明确调整优先级时更新进度后执行。
 
-2026-11-20更新覆盖上段历史顺序：Task65已发布，用户明确要求分析执行优先，现先Task67纵向交付，再逐任务推进后续工作流；Task66后移。界面简洁和实际能执行属于验收目标，不把框架数量或Mock通过数量当产品完成度。
+2026-11-20 更新：Task65 已发布，Task67 按用户调整的优先级完成本地验收，详见[独立计划及实际证据](2026-11-20-task67-tool-constraints.md)。下一任务为 Task68，Task66 后移。
