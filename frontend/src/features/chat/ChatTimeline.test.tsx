@@ -26,3 +26,24 @@ test("direct GEO source cards also stay with their own turn", () => {
   expect(card.compareDocumentPosition(screen.getByText("later reply")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByText("looked up source").compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+test("same-turn continuation keeps the search before the follow-up and collapses old results", () => {
+  const geo = { search: { id: "s", status: "AWAITING_SELECTION", revision: 1, query: { text: "lung" }, result_count: 1, total: 1, items: [] }, turnId: "shared", source: null, imported: null, onSearchSelect: vi.fn(), onSearchNext: vi.fn(), onSearchCancel: vi.fn(), onSearchRetry: vi.fn(), onConfirm: vi.fn(), onCancel: vi.fn(), onSelection: vi.fn(), onBack: vi.fn(), confirmedUnknown: false };
+  const messages: Message[] = [
+    { id: "u1", role: "user", content: "search lung", turn_id: "shared", partial: false, dataset_ids: [] },
+    { id: "a1", role: "assistant", content: "search returned", turn_id: "shared", partial: false, dataset_ids: [] },
+    { id: "u2", role: "user", content: "use GSE123", turn_id: "shared", partial: false, dataset_ids: [] },
+    { id: "a2", role: "assistant", content: "latest answer", turn_id: "shared", partial: false, dataset_ids: [] },
+  ];
+  const { rerender, unmount } = render(<ChatTimeline messages={messages.slice(0, 2)} geo={geo as never} />);
+  rerender(<ChatTimeline messages={messages} geo={geo as never} />);
+  const card = screen.getByRole("region", { name: "GEO 搜索结果" });
+  expect(card.compareDocumentPosition(screen.getByText("use GSE123")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(card.querySelector("details")).not.toHaveAttribute("open");
+  expect(card.compareDocumentPosition(screen.getByText("latest answer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  unmount();
+  render(<ChatTimeline messages={messages} geo={geo as never} />);
+  const restored = screen.getByRole("region", { name: "GEO 搜索结果" });
+  expect(restored.querySelector("details")).not.toHaveAttribute("open");
+  expect(restored.compareDocumentPosition(screen.getByText("latest answer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

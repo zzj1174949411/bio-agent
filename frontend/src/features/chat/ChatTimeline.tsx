@@ -11,6 +11,16 @@ import { KnowledgeAnswer } from "../knowledge/KnowledgeAnswer";
 
 type GeoWorkbench = { turnId?: string | null; sourceTurnId?: string | null; search: GeoSearchState | null; source: GeoSourceState | null; imported: GeoImportState | null; onSearchSelect: (accession: string, revision: number) => void; onSearchNext: (pageToken: string, revision: number) => void; onSearchCancel: () => void; onSearchRetry: () => void; onConfirm: (candidateId: string, confirmedUnknown: boolean) => void; onCancel: () => void; onSelection: (selection: GeoSelection) => void; onBack: () => void; confirmedUnknown: boolean };
 
+function resourceAnchor(messages: Message[], turnId?: string | null) {
+  if (!turnId) return -1;
+  const start = messages.findIndex(message => message.turn_id === turnId);
+  if (start < 0) return -1;
+  // A resumed turn can contain later user questions. Keep its resource in the initial exchange.
+  const continuation = messages.findIndex((message, index) => index > start && message.role === "user");
+  const end = continuation < 0 ? messages.length : continuation;
+  return messages.map((message, index) => index < end ? message.turn_id : undefined).lastIndexOf(turnId);
+}
+
 export function ChatTimeline({ messages, geo, toolApproval, onToolDecision, api, conversationId, children, followRequest = 0 }: { followRequest?: number; children?: ReactNode; messages: Message[]; geo?: GeoWorkbench; toolApproval?: ToolApprovalRequest | null; onToolDecision?: (id: string, decision: "approve" | "deny", capabilityRevision: string, argumentsHash: string) => void; api?: ApiClient; conversationId?: string }) {
   const source = geo?.source?.source;
   const imported = geo?.imported;
@@ -34,9 +44,10 @@ export function ChatTimeline({ messages, geo, toolApproval, onToolDecision, api,
     observer.observe(content.current);
     return () => observer.disconnect();
   }, []);
-  const anchor = geo?.turnId ? messages.map(message => message.turn_id).lastIndexOf(geo.turnId) : -1;
-  const searchCard = <>{geo?.search && <GeoSearchResults search={geo.search} onSelect={geo.onSearchSelect} onNext={geo.onSearchNext} onCancel={geo.onSearchCancel} onRetry={geo.onSearchRetry} />}</>;
-  const sourceAnchor = messages.map(message => message.turn_id).lastIndexOf(geo?.sourceTurnId ?? geo?.turnId ?? "");
+  const anchor = resourceAnchor(messages, geo?.turnId);
+  const latestQuestion = messages.map(message => message.role).lastIndexOf("user");
+  const searchCard = <>{geo?.search && <GeoSearchResults search={geo.search} collapsed={anchor < 0 ? messages.length > 0 : latestQuestion > anchor} onSelect={geo.onSearchSelect} onNext={geo.onSearchNext} onCancel={geo.onSearchCancel} onRetry={geo.onSearchRetry} />}</>;
+  const sourceAnchor = resourceAnchor(messages, geo?.sourceTurnId ?? geo?.turnId);
   const sourceCards = <>{geo?.source && geo.source.status === "AWAITING_SELECTION" && (!imported || ["CANCELLED", "FAILED"].includes(imported.status)) && <GeoSourceCard accession={source?.accession ?? geo.source.accession} title={source?.title} organisms={source?.organisms} platforms={source?.platforms} candidates={source?.candidates ?? []} onConfirm={geo.onConfirm} />}{imported && imported.status !== "AWAITING_MAPPING" && <GeoImportProgress status={imported.status} bytesDownloaded={imported.bytes_downloaded ?? 0} totalBytes={selectedCandidate?.size_bytes ?? null} errorCode={imported.error_code} onCancel={geo.onCancel} />}{source && imported?.status === "AWAITING_MAPPING" && <SampleMapping source={source} imported={imported} errorCode={imported.error_code} confirmedRawType={geo.confirmedUnknown} requiresRawConfirmation={selectedCandidate?.data_kind === "UNKNOWN"} onSubmit={geo.onSelection} onBack={geo.onBack} />}</>;
   return <div className="timeline-shell"><div className="timeline" aria-live="polite" ref={viewport} onScroll={() => {
     const element = viewport.current;

@@ -6,6 +6,7 @@ type Props = {
   onNext: (pageToken: string, revision: number) => void;
   onCancel: () => void;
   onRetry: () => void;
+  collapsed?: boolean;
 };
 
 const filterText = (label: string, value: string | null) => value ? `${label}：${value}` : null;
@@ -18,9 +19,10 @@ const failureText: Record<string, string> = {
   GEO_SEARCH_RATE_LIMITED: "NCBI 请求过于频繁，请稍后重试。",
 };
 
-export function GeoSearchResults({ search, onSelect, onNext, onCancel, onRetry }: Props) {
+export function GeoSearchResults({ search, onSelect, onNext, onCancel, onRetry, collapsed = false }: Props) {
   const active = ["QUEUED", "SEARCHING", "AWAITING_SELECTION"].includes(search.status);
-  return <section className="card geo-search" aria-label="GEO 搜索结果">
+  return <section className="geo-search" aria-label="GEO 搜索结果"><details open={!collapsed}>
+    <summary>GEO 搜索结果 · {search.result_count ?? search.items.length} 个候选</summary>
     <h3>GEO 关键词搜索</h3>
     <p><strong>{search.query.text}</strong></p>
     {[filterText("物种", search.query.organism), filterText("组织", search.query.tissue), filterText("技术", search.query.technology)].filter((value): value is string => value !== null).map((value) => <p className="hint" key={value}>{value}</p>)}
@@ -29,7 +31,7 @@ export function GeoSearchResults({ search, onSelect, onNext, onCancel, onRetry }
     {["QUEUED", "SEARCHING"].includes(search.status) && <p role="status">正在搜索 GEO…</p>}
     {search.status === "SELECTED" && <p role="status">已选择数据集，正在检查可分析文件。</p>}
     {search.status === "CANCELLED" && <p role="status">GEO 搜索已取消。</p>}
-    {search.status === "AWAITING_SELECTION" && <><p className="hint">检索到 {search.result_count} / {search.total} 个候选；结果还需检查 raw counts，尚不能立即分析。也可以在聊天中说“选第 1 个”或“帮我选一个”。</p><ol className="geo-search-hits">{search.items.map((hit) => <li key={hit.source_id}><strong>{hit.source_id}</strong><span aria-hidden="true"> · </span><span>{hit.title}</span>{hit.summary && <p>{hit.summary}</p>}<small>{hit.organisms.join("；") || "物种未提供"} · {hit.platforms.join("；") || "平台未提供"} · {hit.sample_count === null ? "样本数未提供" : `${hit.sample_count} 个样本`}</small><p className="hint">{hit.analysis_readiness === "NEEDS_INSPECTION" ? "还需检查 raw counts 与样本信息。" : hit.analysis_readiness}</p><a href={hit.source_uri} target="_blank" rel="noreferrer">查看官方记录</a><button type="button" onClick={() => onSelect(hit.source_id, search.revision)}>检查 {hit.source_id} 的可分析文件</button></li>)}</ol>{search.next_page_token && <button type="button" onClick={() => onNext(search.next_page_token as string, search.revision)}>下一页</button>}</>}
+    {search.status === "AWAITING_SELECTION" && <><p className="hint">检索到 {search.result_count} / {search.total} 个候选。也可以在聊天中说“选第 1 个”或“帮我选一个”，查看样本与文件后确定适用分析。</p><ol className="geo-search-hits">{search.items.map((hit) => <li key={hit.source_id}><div className="geo-hit-heading"><a href={hit.source_uri} target="_blank" rel="noreferrer"><strong>{hit.source_id}</strong></a><span className="geo-hit-title">{hit.title}</span></div><small>{hit.organisms.join("；") || "物种未提供"} · {hit.sample_count === null ? "样本数未提供" : `${hit.sample_count} 个样本`}</small><div className="geo-hit-actions"><button type="button" aria-label={`检查 ${hit.source_id} 的可分析文件`} onClick={() => onSelect(hit.source_id, search.revision)}>查看样本与文件</button>{(hit.summary || hit.platforms.length > 0) && <details><summary>研究详情</summary>{hit.platforms.length > 0 && <p>平台 {hit.platforms.join("；")}</p>}{hit.summary && <p>{hit.summary}</p>}</details>}</div></li>)}</ol>{search.next_page_token && <button type="button" onClick={() => onNext(search.next_page_token as string, search.revision)}>下一页</button>}</>}
     {active && <button type="button" onClick={onCancel}>取消搜索</button>}
-  </section>;
+  </details></section>;
 }
