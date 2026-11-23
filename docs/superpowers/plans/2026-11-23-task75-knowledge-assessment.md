@@ -124,11 +124,18 @@ npm --prefix frontend run build -- --outDir ../data/task75/dist
 ```
 
 - [x] **精确提交与审查交接。** 先提交实现供审查，以实现测试记录更新本计划、总计划和进度，Task75.1 保持未完成。按文件职责表逐条核对 `git status --short --branch` 和 diff，只追加本任务的路径；使用 `uv run --offline --no-sync --no-env-file pre-commit run --files @taskFiles` 和 `git diff --cached --check`，提交 `feat(任务75): 接通知识库导入与自动评测`。审查通过之前不替换生产静态目录、停止或重启 8000 服务。
-- [ ] **审查通过后现场验收。** 沿用 Task80.2 的部署路径。先核对已提交源与隔离构建的资产哈希、实际 8000 监听器及 launcher 路径；只读检查分析、研究、知识解析/索引、问答、Wiki、评测、工作流和 Agent 有无执行或等待提交的工作；有活跃工作则待自然结束或按用户已有授权处理。备份全部生产 SQLite（包括 WAL 中已提交数据）、逐表稳定行数与哈希、原静态目录及旧源版本，禁止输出表内容。停止已核实的服务后再次检查库快照，安装隔离构建产物，从最终提交导出独立 release，使用其源目录和隔离构建静态文件，并延续原生产数据根和现有运行配置启动。Task80.3 已从独立快照运行，须先核实实际 launcher 和 PYTHONPATH。使用 `Get-NetTCPConnection -State Listen -LocalPort 8000`、进程参数和已签出的提交核对服务身份。访问实际 `/knowledge/` 并核对 HTML 和静态资源哈希，桌面/窄屏只读验证新主页及历史回源路径，确认既有数据表摘要一致，新增表和空态正确。现场全程拦截写请求和外网，完整运行链在 Mock 浏览器与 FastAPI 集成测试验证。若版本或数据验证失败，从备份和旧提交恢复原服务；记录根因及复核证据。进度中标明独立审查、实际发布或待发布状态，再核对 Git，完成 Task73–75 复盘。
+- [x] **审查通过后现场验收。** 沿用 Task80.2 的部署路径。先核对已提交源与隔离构建的资产哈希、实际 8000 监听器及 launcher 路径；只读检查分析、研究、知识解析/索引、问答、Wiki、评测、工作流和 Agent 有无执行或等待提交的工作；有活跃工作则待自然结束或按用户已有授权处理。备份全部生产 SQLite（包括 WAL 中已提交数据）、逐表稳定行数与哈希、原静态目录及旧源版本，禁止输出表内容。停止已核实的服务后再次检查库快照，安装隔离构建产物，从最终提交导出独立 release，使用其源目录和隔离构建静态文件，并延续原生产数据根和现有运行配置启动。Task80.3 已从独立快照运行，须先核实实际 launcher 和 PYTHONPATH。使用 `Get-NetTCPConnection -State Listen -LocalPort 8000`、进程参数和已签出的提交核对服务身份。访问实际 `/knowledge/` 并核对 HTML 和静态资源哈希，桌面/窄屏只读验证新主页及历史回源路径，确认既有数据表摘要一致，新增表和空态正确。现场全程拦截写请求和外网，完整运行链在 Mock 浏览器与 FastAPI 集成测试验证。若版本或数据验证失败，从备份和旧提交恢复原服务；记录根因及复核证据。进度中标明独立审查、实际发布或待发布状态，再核对 Git，完成 Task73–75 复盘。
 
 ## 实现验收
 
 - 初始 API 404 及原 Agent 预算接口两处错误，共 3 个红灯。主页新入口红灯 1 failed / 1 passed。集成过程中实测捕获模型 SQLite 事务嵌套冲突与已解析工作在取消时返回 409，修复后复验。
 - 因知识库单元测试直接导入相邻测试工具，最终以默认导入方式单独执行 `tests/unit/knowledge`，160 passed in 63.08s。其余主题按计划使用 `--import-mode=importlib`，加入新文件 `tests/integration/api/test_knowledge_assessment.py`，160 passed in 34.12s。OpenAPI 输出 5 条来自既有矩阵路由的重复 Operation ID 警告。Pydantic Settings 和 uv 均禁用 dotenv，测试使用临时数据库、合成文献、模型 Mock HTTP 和本机向量库。
 - Vitest 174 passed / 48 files。Playwright 8 passed / 1 skipped，跳过原先要求显式本机文献模型服务的 `knowledge.spec.ts`。新场次 1280/390 px 通过导入、刷新、评审摘要、逐题回源和失效引用。截图在 ignored `data/task75/ui`。Ruff、mypy 171 文件、TypeScript 与隔离 Vite 构建成功，最终产物位于 ignored `data/task75/acceptance-dist`。
-- 精确文件的 Ruff、冲突、大小和私钥检查通过，YAML/TOML/JSON 无适用文件。工程实现已进入父聊天独立审查。8000 发布与真实现场核验由父聊天继续，使用更新后的 Task80.3 运行快照作为事实基线。
+- 精确文件的 Ruff、冲突、大小和私钥检查通过，YAML/TOML/JSON 无适用文件。父聊天独立验收 `fba58a6` 定向后端 105 passed in 20.66s，真实本地向量索引与 Mock 双模型独立探针通过。
+
+## 8000 现场验收
+
+- 实际源与静态均使用包含 Task75 和 Task80.4 的 `53c3fe7`，隔离快照为 ignored `data/task75/site_release/release-combined`。Task80.4 收尾 `fb6e9a5` 只有文档。源目录通过启动时 PYTHONPATH 指向快照的 `src`，任务数据路径与原服务一致。组合快照 Vitest 176 passed / 48 files、TypeScript 和独立构建通过。父聊天逐字节核对 312 个源文件等于提交。
+- Task80.4 发布完成后重做只读空闲门禁及在线 SQLite 备份。基线为 11 库 / 58 表，待运行或等待提交任务为 0。首次重启保护发现旧 launcher 使用正斜杠，原进程继续服务。规范路径后再次确认摘要并停止原 7104。新 launcher/server 13240/59536。停止后摘要与备份相同，启动后原 58 表逐表行数及内容哈希一致，仅新增 `assessment_datasets`、`assessments` 两张空表。保留实际旧静态文件快照。
+- 13 个实际 HTTP 静态文件与组合构建哈希一致，知识库页面及 4 项新评测 GET 可访问。父聊天独立核对同一 13 个文件、评测空态、模板及终态数据库摘要，证据为 ignored `data/task75/parent-live-http.json`。真实 Chrome 1280/390px 各显示新入口和 5 条历史原文链接，无横向溢出、页面错误、站外请求或写请求。现有 PDF 回源 200 并校验文件头。生产库无带引用的历史问答，未执行合成填充，引用修订校验由既有回归覆盖。
+- 日志、稳定逐表摘要、数据库与旧静态备份、两张现场截图均在 ignored `data/task75/site_release`。无生产模型或统计请求。Task73–75 整体复盘已记录于进度。下一步由项目构建正式参考题集，接入同一入口。保留 Task75.1，用冻结语料比较召回、重排及证据选择。
