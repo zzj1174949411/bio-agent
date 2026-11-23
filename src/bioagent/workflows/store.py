@@ -118,6 +118,17 @@ class WorkflowStore:
             """).fetchall()
         return tuple(WorkflowRun.model_validate_json(row[0]) for row in rows)
 
+    def monitor_runs(self, *, limit: int = 501) -> tuple[WorkflowRun, ...]:
+        """Return only each workflow's latest persisted revision for monitoring."""
+        with closing(self._connect()) as db:
+            rows = db.execute("""
+                SELECT w.record FROM workflow_revisions w JOIN (
+                    SELECT id, MAX(revision) AS revision FROM workflow_revisions GROUP BY id
+                ) current ON current.id=w.id AND current.revision=w.revision
+                ORDER BY json_extract(w.record, '$.updated_at') DESC, w.id LIMIT ?
+            """, (limit,)).fetchall()
+        return tuple(WorkflowRun.model_validate_json(row[0]) for row in rows)
+
     def save(
         self,
         run: WorkflowRun,

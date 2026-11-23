@@ -58,6 +58,37 @@ def read_rag(deps: DependencyContainer) -> SourceBatch:
     return SourceBatch(tasks=tuple(tasks), issue_count=sum(t.status == "UNKNOWN" for t in tasks))
 
 
+def read_research(deps: DependencyContainer) -> SourceBatch:
+    tasks = tuple(
+        TaskSummary(
+            id=f"research:{run.id}", source_id="research", native_id=str(run.id),
+            kind="research", raw_status=run.status,
+            status=normalize_status("research", run.status, "SOURCE_RECORD"),
+            stage=f"{run.plan.kind} / {run.status}",
+            updated_at=run.finished_at or run.approved_at or run.created_at,
+            evidence_status="SOURCE_RECORD",
+        )
+        for run in deps.research.monitor_runs()
+    )
+    return SourceBatch(tasks=tasks, issue_count=sum(t.status == "UNKNOWN" for t in tasks))
+
+
+def read_workflows(deps: DependencyContainer) -> SourceBatch:
+    tasks = tuple(
+        TaskSummary(
+            id=f"workflow:{run.id}", source_id="workflow", native_id=str(run.id),
+            kind="workflow", raw_status=run.status,
+            status=normalize_status("workflow", run.status, "SOURCE_RECORD"),
+            stage=run.status, updated_at=run.updated_at, evidence_status="SOURCE_RECORD",
+        )
+        for run in deps.workflows.store.monitor_runs()
+    )
+    return SourceBatch(tasks=tasks, issue_count=sum(t.status == "UNKNOWN" for t in tasks))
+
+
 @router.get("/snapshot", response_model=ControlSnapshot)
 def snapshot(deps: Deps) -> ControlSnapshot:
-    return build_snapshot({"bioagent": lambda: read_runs(deps), "rag": lambda: read_rag(deps)})
+    return build_snapshot({
+        "bioagent": lambda: read_runs(deps), "rag": lambda: read_rag(deps),
+        "research": lambda: read_research(deps), "workflow": lambda: read_workflows(deps),
+    })

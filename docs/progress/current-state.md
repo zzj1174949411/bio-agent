@@ -1,6 +1,20 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-11-20
+**最后更新：** 2026-11-23
+
+## Task80.1 中台与 Agent 任务接通及统一现场
+
+用户反馈新页面为空且 Agent 任务未在中台显示。现场确认原 8000 无监听，8342 使用独立验收数据库。中台 snapshot 原只读取 RunRepository 和 RAG，遗漏 ResearchService 与 WorkflowStore。按[Task80.1 单任务计划](../superpowers/plans/2026-11-23-task80-1-control-center-integration.md)增加 `research` 和 `workflow` 两个只读来源，工作流只展示最新修订，首页指标覆盖三类 Agent 任务。详情保留来源记录证据语义，各来源故障独立显示。重新打开分析面板时收起新建表单，首屏展示既有历史和运行结果。
+
+实现前后端 **6 failed / 4 passed**，前端 **2 failed / 8 passed**，均复现任务遗漏、标签或指标错误。另两项桌面/手机浏览器红灯复现历史首屏可见比例为 0。修复后直接受影响的中台 API、状态映射及工作流回归 **60 passed**，Vitest **171 passed / 48 files**，桌面与手机端中台/科研流程 Playwright **4 passed**。Ruff、mypy（163 文件）、TypeScript 和独立 Vite 构建通过。沙箱测试在启动阶段停滞后中止，完整本地权限重跑取得上述结果。默认 pytest 的同名模块收集冲突通过 `--import-mode=importlib` 处理。
+
+扩大运行中台全目录时得到 **91 passed / 2 failed**。两项失败均为已有在线 Agent 评测的 InputBoundModel 不接受聊天层传入的 `max_tokens` 或 `options`。使用 `git archive HEAD` 提取修复前源码，在独立目录重跑原两例，同样 **2 failed**。记录于 ignored `data/task80-1/baseline-evaluation.log`。该兼容性问题仍待后续编号处理，任务可见性与本次只读现场验收已通过。
+
+现场发布前备份原 **10 个数据库 / 54 张表**及旧静态文件，确认活跃任务为 0。将 Task70、79、80 的 **3 个验收项目 / 10 条完成记录**按原 ID 导入原工作区，保留审批及逐文件哈希。导入项目分别为 Public RNA-seq verification、Task 79 公开数据验收、Task 80 论文逐图验收，其中 Task70 同时含合成输入的批次校正验收。恢复统一 [8000 中台](http://127.0.0.1:8000/control-center/) 与 Agent、知识库，launcher PID 26348，server PID 60312。启动后 **11 库 / 58 表**，原有各表的所有行逐行哈希一致，项目和聊天各增加 3 条。所有已存科研产物下载 SHA-256 核验通过。
+
+真实 Chrome 验收读取到 **8 个项目、1 个知识库、5 份资料、3 个模型配置**。中台可按来源筛选 10 条完成的科研流程，包含 Law v2；从中台进入 Agent、重载历史、打开 14 面板报告以及原知识库选择均通过，13 个最终静态文件逐项 HTTP 哈希一致。验收页面写请求与浏览器错误均为 0。首两轮现场脚本分别遇到异步指标占位值及将原生 option 当成可见文本的问题，修正脚本后完成最终验收。截图、数据库备份、导入清单及 `browser-acceptance.json` 位于 ignored `data/task80-1/live`。R 启动预检保留本机 locale 及包构建版本警告，统计执行结果沿用原任务已验收记录。
+
+原 `renv/activate.R` 收尾 SHA-256 为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。精确暂存、适用 pre-commit 与 cached 检查的提交证据见 Git。后续论文知识路线继续 Task75，新增工具路线按原编号安排；本次止于 Task80.1 现场修复。
 
 ## Task80 Law 等 RNAseq123 正式 v2 逐图复现
 

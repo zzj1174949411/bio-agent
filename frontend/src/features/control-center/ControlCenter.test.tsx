@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { ControlCenter } from './ControlCenter';
 import type { ApiClient } from '../../api/client';
@@ -57,4 +57,29 @@ test('does not overlap refreshes and ignores completion after unmount', async ()
   view.unmount();
   await act(async () => { finish(snapshot); });
   expect(load).toHaveBeenCalledTimes(1);
+});
+
+test('research and workflow tasks keep their source labels and source record evidence', async () => {
+  const api = { controlSnapshot: vi.fn().mockResolvedValue({
+    ...snapshot,
+    sources: [
+      { ...snapshot.sources[0], id: 'research', label: 'Bio-Agent 分析流程' },
+      { ...snapshot.sources[0], id: 'workflow', label: 'Bio-Agent 多步骤工作流' },
+    ],
+    tasks: [
+      { ...snapshot.tasks[0], id: 'research:paper', native_id: 'paper', source_id: 'research', kind: 'research', evidence_status: 'SOURCE_RECORD' },
+      { ...snapshot.tasks[0], id: 'workflow:flow', native_id: 'flow', source_id: 'workflow', kind: 'workflow', evidence_status: 'SOURCE_RECORD' },
+    ],
+  }) } as unknown as ApiClient;
+  render(<ControlCenter api={api} onClose={() => {}} />);
+  await screen.findByRole('button', { name: '查看任务 paper' });
+  const list = within(screen.getByLabelText('任务列表'));
+  expect(list.getByText('Bio-Agent 分析流程')).toBeTruthy();
+  expect(list.getByText('Bio-Agent 多步骤工作流')).toBeTruthy();
+  expect(list.queryByText('RAG 文献处理')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '查看任务 paper' }));
+  expect(within(screen.getByLabelText('任务详情')).getByText('来源持久化状态记录')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('任务来源'), { target: { value: 'workflow' } });
+  expect(screen.queryByRole('button', { name: '查看任务 paper' })).toBeNull();
+  expect(screen.getByRole('button', { name: '查看任务 flow' })).toBeTruthy();
 });

@@ -122,8 +122,12 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole("link", { name: "打开分析报告" })).toHaveAttribute("href", /report\.html$/);
     await page.reload();
     await openResearch();
+    await page.getByRole('region', { name: '分析流程', exact: true }).evaluate(element => { element.scrollTop = 0; });
+    await expect(page.getByLabel('运行历史')).toBeInViewport();
     await expect(page.getByText("计算完成", { exact: true })).toBeVisible();
     expect(requests).toBe(1);
+    await page.getByText('新建分析', { exact: true }).click();
+    await expect(method).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: info.outputPath(`analysis-${width}.png`) });
   });

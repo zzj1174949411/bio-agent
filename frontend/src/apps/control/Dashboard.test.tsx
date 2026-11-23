@@ -30,3 +30,20 @@ test('opens monitoring details inside the independent console',async()=>{
   expect(await screen.findByRole('heading',{name:'知识库运营'})).toBeTruthy();
   expect(await screen.findByLabelText('资料概况')).toBeTruthy();
 });
+
+test('overview includes research and workflows in Agent metrics', async () => {
+  const api = { controlKnowledge: vi.fn().mockResolvedValue(knowledge), controlSnapshot: vi.fn().mockResolvedValue({
+    ...tasks,
+    sources: [{ id: 'research', label: 'Bio-Agent 分析流程', availability: 'AVAILABLE' }, { id: 'workflow', label: 'Bio-Agent 多步骤工作流', availability: 'AVAILABLE' }],
+    tasks: [
+      { id: 'research:paper', source_id: 'research', native_id: 'paper', status: 'RUNNING' },
+      { id: 'workflow:flow', source_id: 'workflow', native_id: 'flow', status: 'WAITING' },
+    ],
+  }) } as unknown as ApiClient;
+  render(<Dashboard api={api} />);
+  await waitFor(() => expect(screen.getByTestId('analysis-running').textContent).toBe('1'));
+  expect(screen.getByTestId('analysis-waiting').textContent).toBe('1');
+  const recent = document.querySelector('.wall-recent')!;
+  expect(recent.textContent).toContain('Bio-Agent 分析流程');
+  expect(recent.textContent).toContain('Bio-Agent 多步骤工作流');
+});

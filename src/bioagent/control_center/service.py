@@ -14,7 +14,10 @@ from bioagent.control_center.models import (
     TaskSummary,
 )
 
-LABELS: dict[SourceId, str] = {"bioagent": "Bio-Agent 分析", "rag": "RAG 文献处理"}
+LABELS: dict[SourceId, str] = {
+    "bioagent": "Bio-Agent 分析", "rag": "RAG 文献处理",
+    "research": "Bio-Agent 分析流程", "workflow": "Bio-Agent 多步骤工作流",
+}
 LIMIT = 500
 _BIO: dict[str, Status] = {
     "DRAFT": "PREPARING", "VALIDATING": "PREPARING", "AWAITING_APPROVAL": "WAITING",
@@ -28,6 +31,12 @@ _RAG: dict[str, Status] = {
 
 
 def normalize_status(source_id: str, raw_status: str, evidence_status: str) -> Status:
+    if source_id in {"research", "workflow"}:
+        if raw_status == "COMPLETED":
+            return "SUCCEEDED" if evidence_status == "SOURCE_RECORD" else "UNKNOWN"
+        if raw_status == "APPROVED":
+            return "QUEUED"
+        return _BIO.get(raw_status, "UNKNOWN")
     if source_id == "bioagent":
         if raw_status == "COMPLETED":
             return "SUCCEEDED" if evidence_status == "VERIFIED" else "UNKNOWN"

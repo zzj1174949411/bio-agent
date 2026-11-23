@@ -1,10 +1,13 @@
+from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from bioagent.api.app import create_app
 from bioagent.config import Settings
 from bioagent.knowledge.store import KnowledgeStore
+from bioagent.services.research import GenomePlan
 
 
 def settings(tmp_path):
@@ -95,3 +98,102 @@ def test_unavailable_rag_preserves_analysis_and_does_not_expose_error(tmp_path, 
         assert response.json()["counts"]["RUNNING"] == 1
         assert response.json()["sources"][1]["availability"] == "UNAVAILABLE"
         assert "private-key" not in response.text and "database.sqlite" not in response.text
+
+
+@pytest.mark.parametrize(("state", "expected"), [
+    ("AWAITING_APPROVAL", "WAITING"), ("COMPLETED", "SUCCEEDED"),
+    ("FAILED", "FAILED"), ("INTERRUPTED", "UNKNOWN"),
+])
+def test_research_tasks_are_visible_without_executing_or_exposing_inputs(
+    tmp_path, monkeypatch, state, expected,
+):
+    configured = settings(tmp_path)
+    with TestClient(create_app(configured), base_url="http://localhost") as client:
+        deps = client.app.state.dependencies
+        project = deps.workbench.create_project("private project")
+        chat = deps.workbench.create_conversation(project.id, "private question")
+        run = deps.research.create(chat.id, GenomePlan(kind="genome"), {
+            "vcf": b"private-input-only",
+        })
+        finished = datetime.now(UTC)
+        if state != "AWAITING_APPROVAL":
+            deps.research._write(run.model_copy(update={"status": state, "finished_at": finished}))
+
+        def forbidden(*args, **kwargs):
+            pytest.fail("monitoring must not submit or approve work")
+
+        monkeypatch.setattr(deps.research, "approve", forbidden)
+        monkeypatch.setattr(deps.research._jobs, "submit", forbidden)
+        response = client.get("/api/v1/control-center/snapshot")
+        assert response.status_code == 200
+        task = next(t for t in response.json()["tasks"] if t["native_id"] == str(run.id))
+        assert task["source_id"] == "research" and task["kind"] == "research"
+        assert task["raw_status"] == state and task["status"] == expected
+        assert task["evidence_status"] == "SOURCE_RECORD"
+        assert task["started_at"] is None
+        assert response.json()["counts"][expected] == 1
+        for private in ("private-input-only", "private project", "private question", run.digest):
+            assert private not in response.text
+
+    with TestClient(create_app(configured), base_url="http://localhost") as reopened:
+        assert any(t["native_id"] == str(run.id) for t in reopened.get(
+            "/api/v1/control-center/snapshot",
+        ).json()["tasks"])
+
+
+def test_workflow_latest_revision_is_visible_and_monitoring_does_not_advance(tmp_path):
+    from bioagent.workflows.models import (
+        PreparedPlan,
+        PreparedStep,
+        WorkflowRun,
+        WorkflowStep,
+        plan_digest,
+    )
+
+    with TestClient(create_app(settings(tmp_path)), base_url="http://localhost") as client:
+        store = client.app.state.dependencies.workflows.store
+        step = PreparedStep(
+            step=WorkflowStep(
+                id="fit", title="private analysis",
+                input={"kind": "raw_counts", "dataset_id": uuid4()},
+                tool={"tool_id": "deseq2"},
+                comparison={"factor": "condition", "numerator": "A", "denominator": "B"},
+                outputs=[{"id": "table", "kind": "table", "name": "all_results.csv"}],
+            ), tool_id="deseq2", tool_revision="a" * 64, input_hashes=("b" * 64, "c" * 64),
+        )
+        plan = PreparedPlan(
+            title="private analysis", steps=(step,),
+            sha256=plan_digest("private analysis", (step,)),
+        )
+        first = WorkflowRun.new(uuid4(), plan, datetime.now(UTC))
+        store.create(first)
+        latest = WorkflowRun.new(first.id, plan, datetime.now(UTC), revision=2)
+        store.create(latest, previous=first)
+        response = client.get("/api/v1/control-center/snapshot")
+        tasks = [t for t in response.json()["tasks"] if t["source_id"] == "workflow"]
+        assert len(tasks) == 1
+        assert tasks[0]["native_id"] == str(first.id)
+        assert tasks[0]["status"] == "WAITING" and tasks[0]["kind"] == "workflow"
+        assert tasks[0]["updated_at"] == latest.updated_at.isoformat().replace("+00:00", "Z")
+        assert store.read(first.id).approved_at is None
+        assert len(store.events(first.id)) == 2
+        assert "private analysis" not in response.text
+
+
+def test_unreadable_research_preserves_other_sources(tmp_path):
+    configured = settings(tmp_path)
+    with TestClient(create_app(configured), base_url="http://localhost") as client:
+        identity = uuid4()
+        directory = configured.data_dir / "research" / str(uuid4()) / str(identity)
+        directory.mkdir(parents=True)
+        (directory / "run.json").write_text("private-corrupt-record", encoding="utf-8")
+        deps = client.app.state.dependencies
+        run = str(uuid4())
+        deps.run_repository.write(run, {
+            "run_id": run, "dataset_id": str(uuid4()), "status": "RUNNING",
+        })
+        response = client.get("/api/v1/control-center/snapshot")
+        sources = {s["id"]: s for s in response.json()["sources"]}
+        assert sources["research"]["availability"] == "UNAVAILABLE"
+        assert response.json()["counts"]["RUNNING"] == 1
+        assert "private-corrupt-record" not in response.text

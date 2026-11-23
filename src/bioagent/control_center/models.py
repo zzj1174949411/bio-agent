@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-SourceId = Literal["bioagent", "rag"]
+SourceId = Literal["bioagent", "rag", "research", "workflow"]
 Status = Literal[
     "PREPARING", "WAITING", "QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN"
 ]
@@ -22,7 +22,7 @@ class TaskSummary(Record):
     id: str
     source_id: SourceId
     native_id: str
-    kind: Literal["analysis", "document"]
+    kind: Literal["analysis", "document", "research", "workflow"]
     raw_status: str
     status: Status
     stage: str

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/client';
-import type { ControlSnapshot, TaskStatus } from '../../api/controlCenter';
+import { sourceNames, type ControlSnapshot, type TaskStatus } from '../../api/controlCenter';
 import './control-center.css';
 import './status-colors.css';
 import { KnowledgeOperations } from './KnowledgeOperations';
@@ -10,7 +10,7 @@ const labels: Record<TaskStatus, string> = {
   SUCCEEDED: '已完成', FAILED: '失败', CANCELLED: '已取消', UNKNOWN: '待核验',
 };
 const availability = { AVAILABLE: '可读取', DEGRADED: '存在数据问题', UNAVAILABLE: '不可读取' };
-const evidence = { VERIFIED: 'manifest 一致性已核验', INDEX_ONLY: '运行索引记录', INVALID: '记录校验未通过', SOURCE_RECORD: '知识库状态记录' };
+const evidence = { VERIFIED: 'manifest 一致性已核验', INDEX_ONLY: '运行索引记录', INVALID: '记录校验未通过', SOURCE_RECORD: '来源持久化状态记录' };
 const stamp = (value: string | null) => value ? new Date(value).toLocaleString() : '来源未提供';
 
 export function ControlCenter({ api, onClose }: { api: ApiClient; onClose: () => void }) {
@@ -60,7 +60,7 @@ export function TaskMonitor({api}:{api:ApiClient}) {
       <p className="control-caption">这是来源状态快照，不证明进程仍存活。无可靠计数时不显示百分比；“解析完成”仍需等待索引。</p>
       <div className="control-filters"><label>任务来源<select aria-label="任务来源" value={source} onChange={event => setSource(event.target.value)}><option value="">全部来源</option>{snapshot.sources.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><label>任务状态<select aria-label="任务状态" value={status} onChange={event => setStatus(event.target.value)}><option value="">全部状态</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><span>{tasks.length} 条记录</span></div>
       {!tasks.length && <p className="control-empty">{snapshot.tasks.length ? '没有符合筛选条件的任务。' : '当前可读取来源没有任务记录。'}</p>}
-      <div className="control-body"><ul className="control-tasks" aria-label="任务列表">{tasks.map(task => <li key={task.id}><div><span className="control-badge control-status" data-status={task.status}>{labels[task.status]}</span><span>{task.source_id === 'bioagent' ? 'Bio-Agent 分析' : 'RAG 文献处理'}</span></div><button aria-label={`查看任务 ${task.native_id}`} aria-pressed={selected === task.id} onClick={() => setSelected(task.id)}>{task.native_id}</button><small>来源更新：{stamp(task.updated_at)}</small></li>)}</ul>
+      <div className="control-body"><ul className="control-tasks" aria-label="任务列表">{tasks.map(task => <li key={task.id}><div><span className="control-badge control-status" data-status={task.status}>{labels[task.status]}</span><span>{sourceNames[task.source_id]}</span></div><button aria-label={`查看任务 ${task.native_id}`} aria-pressed={selected === task.id} onClick={() => setSelected(task.id)}>{task.native_id}</button><small>来源更新：{stamp(task.updated_at)}</small></li>)}</ul>
       {detail && <aside className="control-detail" aria-label="任务详情"><h2>任务详情</h2><dl><dt>任务 ID</dt><dd>{detail.native_id}</dd><dt>原始状态</dt><dd>{detail.raw_status}</dd><dt>当前阶段</dt><dd>{detail.stage}</dd><dt>QC</dt><dd>{detail.qc_status ?? '未提供'}</dd><dt>记录依据</dt><dd>{evidence[detail.evidence_status]}</dd><dt>来源更新时间</dt><dd>{stamp(detail.updated_at)}</dd><dt>执行开始时间</dt><dd>{detail.started_at ? stamp(detail.started_at) : '来源未提供'}</dd></dl><p>本页只查看状态。审批和执行操作保留在原分析流程。</p></aside>}</div>
     </>}
   </>;

@@ -215,91 +215,96 @@ export function ResearchPanel({ api, chat }: { api: ApiClient; chat: string }) {
     <div className="research-main">
       <h2>分析流程</h2>
       {error && <p className="error" role="alert">{error}</p>}
-      <label>分析方法
-        <select value={kind} disabled={busy} onChange={event => setKind(event.currentTarget.value as ResearchKind)}>
-          {Object.entries(METHOD_GROUPS).map(([label, methods]) => <optgroup key={label} label={label}>
-            {methods.map(method => <option key={method} value={method}>{METHODS[method]}</option>)}
-          </optgroup>)}
-        </select>
-      </label>
-      {kind === "paper" && <PaperReproduction key={chat} api={api} chat={chat} busy={busy || !loaded}
-        onPrepare={paper => create(() => api.prepareResearchPaper(chat, paper))} />}
-      {kind !== "pathway" && kind !== "paper" && <PublicDatasets key={`${chat}:${kind}`} api={api} chat={chat} kind={kind}
-        busy={busy || !loaded} passOnly={passOnly} onImport={source => create(() =>
-          api.importPublicResearch(chat, source, { kind, pass_only: passOnly }))} />}
-      {kind !== "paper" && <form className="research-card" onSubmit={submit}>
-        <h3>上传输入文件</h3>
-        <div key={kind}>
-          {(bulk || batchOnly) && <>
-            <p>计数矩阵首列为基因 ID，其余列为样本 ID。样本表需有 sample_id。</p>
-            <div className="research-fields">
-              <InputFile name="counts" accept=".csv,.tsv,.txt" />
-              <InputFile name="metadata" accept=".csv,.tsv,.txt" />
-              <label>{batchOnly ? "保留的生物分组列（可选）" : "分组列"}
-                <input name="factor" defaultValue={bulk ? "condition" : ""} required={bulk} maxLength={128} />
-              </label>
-              <label>{batchOnly ? "批次列" : "批次列（可选）"}
-                <input name="batch" required={batchOnly} maxLength={128} />
-              </label>
-              {bulk && <>
-                <label>比较组<input name="numerator" required maxLength={128} /></label>
-                <label>对照组<input name="denominator" required maxLength={128} /></label>
+      <details className="research-create" open={runs.length === 0}>
+        <summary>新建分析</summary>
+        <div className="research-create-fields">
+          <label>分析方法
+            <select value={kind} disabled={busy} onChange={event => setKind(event.currentTarget.value as ResearchKind)}>
+              {Object.entries(METHOD_GROUPS).map(([label, methods]) => <optgroup key={label} label={label}>
+                {methods.map(method => <option key={method} value={method}>{METHODS[method]}</option>)}
+              </optgroup>)}
+            </select>
+          </label>
+          {kind === "paper" && <PaperReproduction key={chat} api={api} chat={chat} busy={busy || !loaded}
+            onPrepare={paper => create(() => api.prepareResearchPaper(chat, paper))} />}
+          {kind !== "pathway" && kind !== "paper" && <PublicDatasets key={`${chat}:${kind}`} api={api} chat={chat} kind={kind}
+            busy={busy || !loaded} passOnly={passOnly} onImport={source => create(() =>
+              api.importPublicResearch(chat, source, { kind, pass_only: passOnly }))} />}
+          {kind !== "paper" && <form className="research-card" onSubmit={submit}>
+            <h3>上传输入文件</h3>
+            <div key={kind}>
+              {(bulk || batchOnly) && <>
+                <p>计数矩阵首列为基因 ID，其余列为样本 ID。样本表需有 sample_id。</p>
+                <div className="research-fields">
+                  <InputFile name="counts" accept=".csv,.tsv,.txt" />
+                  <InputFile name="metadata" accept=".csv,.tsv,.txt" />
+                  <label>{batchOnly ? "保留的生物分组列（可选）" : "分组列"}
+                    <input name="factor" defaultValue={bulk ? "condition" : ""} required={bulk} maxLength={128} />
+                  </label>
+                  <label>{batchOnly ? "批次列" : "批次列（可选）"}
+                    <input name="batch" required={batchOnly} maxLength={128} />
+                  </label>
+                  {bulk && <>
+                    <label>比较组<input name="numerator" required maxLength={128} /></label>
+                    <label>对照组<input name="denominator" required maxLength={128} /></label>
+                  </>}
+                </div>
+                <p>{batchOnly ? "输出校正前后 PCA 和校正后的 log-CPM 矩阵，用于可视化。" :
+                  "指定批次列后，差异模型会控制批次，并另外输出保留分组效应的校正 PCA。"}</p>
               </>}
+              {kind === "pathway" && <>
+                <p>差异统计表需包含 feature_id、log2FoldChange 和 padj。按上调和下调分别做 ORA。</p>
+                <InputFile name="statistics" accept=".csv,.tsv,.txt" />
+              </>}
+              {(kind === "scrna" || spatial) && <>
+                <p>{spatial ? "上传单张 Visium 切片的 MEX 和对应的组织坐标。输出 spot 质控、PCA 和探索性表达域。" :
+                  "上传同一份 10x 矩阵的三个文件。输出质控、PCA、聚类、UMAP 和标记基因。"}</p>
+                <div className="research-fields">
+                  <InputFile name="matrix" accept=".mtx,.gz" />
+                  <InputFile name="features" accept=".tsv,.gz" />
+                  <InputFile name="barcodes" accept=".tsv,.gz" />
+                  {spatial && <InputFile name="positions" accept=".csv" />}
+                  <label>{spatial ? "每 spot 最少基因数" : "每细胞最少基因数"}
+                    <input type="number" name="min_genes" min={10} max={10000} defaultValue={spatial ? 100 : 200} required />
+                  </label>
+                  {!spatial && <label>线粒体比例上限（%）<input type="number" name="max_mito_pct" min={0.1}
+                    step="any" max={100} defaultValue={20} required /></label>}
+                  <label>聚类分辨率<input type="number" name="resolution" min={0.01} step="any" max={2} defaultValue={0.6} required /></label>
+                  {spatial && <label>表达图基因（可选）<input name="gene" maxLength={128} /></label>}
+                </div>
+              </>}
+              {proteomics && <>
+                <p>丰度表首列为 protein_id，其余列为线性强度，列名需与样本表 sample_id 对应。
+                  零值和空值计入缺失率。统计和 PCA 使用在全部样本中有正值的蛋白。</p>
+                <div className="research-fields">
+                  <InputFile name="abundance" accept=".csv,.tsv,.txt" />
+                  <InputFile name="metadata" accept=".csv,.tsv,.txt" />
+                  <label>分组列<input name="factor" defaultValue="condition" required maxLength={128} /></label>
+                  <label>比较组<input name="numerator" required maxLength={128} /></label>
+                  <label>对照组<input name="denominator" required maxLength={128} /></label>
+                  <label>标准化<select name="normalization">
+                    <option value="median">Log2 后对齐样本中位数</option>
+                    <option value="none">仅 Log2 转换</option>
+                  </select></label>
+                </div>
+              </>}
+              {kind === "genome" && <>
+                <p>接受已有的 VCF 或 VCF.gz。输出位点分类、染色体、FILTER、Ti/Tv 和可用的样本 GT 质控。</p>
+                <InputFile name="vcf" accept=".vcf,.gz,.bgz" />
+                <label className="research-confirm"><input type="checkbox" checked={passOnly}
+                  onChange={event => setPassOnly(event.currentTarget.checked)} />仅保留 PASS 位点</label>
+              </>}
+              {usesFdr && <label>FDR 阈值<input type="number" name="alpha" min={0.000001}
+                max={0.999999} step="any" defaultValue={0.05} required /></label>}
+              {usesGmt && <InputFile name="gene_sets" accept=".gmt,.txt" optional={kind !== "pathway"}
+                label={kind === "scrna" ? "聚类标记签名 GMT" : "通路基因集 GMT"} />}
+              <p>{kind === "scrna" ? "签名匹配使用基因 ID 或符号，输出待核对的聚类标签。" :
+                usesGmt && "GMT 的基因 ID 需与输入表一致。"} 输入总大小上限 32 MiB。</p>
             </div>
-            <p>{batchOnly ? "输出校正前后 PCA 和校正后的 log-CPM 矩阵，用于可视化。" :
-              "指定批次列后，差异模型会控制批次，并另外输出保留分组效应的校正 PCA。"}</p>
-          </>}
-          {kind === "pathway" && <>
-            <p>差异统计表需包含 feature_id、log2FoldChange 和 padj。按上调和下调分别做 ORA。</p>
-            <InputFile name="statistics" accept=".csv,.tsv,.txt" />
-          </>}
-          {(kind === "scrna" || spatial) && <>
-            <p>{spatial ? "上传单张 Visium 切片的 MEX 和对应的组织坐标。输出 spot 质控、PCA 和探索性表达域。" :
-              "上传同一份 10x 矩阵的三个文件。输出质控、PCA、聚类、UMAP 和标记基因。"}</p>
-            <div className="research-fields">
-              <InputFile name="matrix" accept=".mtx,.gz" />
-              <InputFile name="features" accept=".tsv,.gz" />
-              <InputFile name="barcodes" accept=".tsv,.gz" />
-              {spatial && <InputFile name="positions" accept=".csv" />}
-              <label>{spatial ? "每 spot 最少基因数" : "每细胞最少基因数"}
-                <input type="number" name="min_genes" min={10} max={10000} defaultValue={spatial ? 100 : 200} required />
-              </label>
-              {!spatial && <label>线粒体比例上限（%）<input type="number" name="max_mito_pct" min={0.1}
-                step="any" max={100} defaultValue={20} required /></label>}
-              <label>聚类分辨率<input type="number" name="resolution" min={0.01} step="any" max={2} defaultValue={0.6} required /></label>
-              {spatial && <label>表达图基因（可选）<input name="gene" maxLength={128} /></label>}
-            </div>
-          </>}
-          {proteomics && <>
-            <p>丰度表首列为 protein_id，其余列为线性强度，列名需与样本表 sample_id 对应。
-              零值和空值计入缺失率。统计和 PCA 使用在全部样本中有正值的蛋白。</p>
-            <div className="research-fields">
-              <InputFile name="abundance" accept=".csv,.tsv,.txt" />
-              <InputFile name="metadata" accept=".csv,.tsv,.txt" />
-              <label>分组列<input name="factor" defaultValue="condition" required maxLength={128} /></label>
-              <label>比较组<input name="numerator" required maxLength={128} /></label>
-              <label>对照组<input name="denominator" required maxLength={128} /></label>
-              <label>标准化<select name="normalization">
-                <option value="median">Log2 后对齐样本中位数</option>
-                <option value="none">仅 Log2 转换</option>
-              </select></label>
-            </div>
-          </>}
-          {kind === "genome" && <>
-            <p>接受已有的 VCF 或 VCF.gz。输出位点分类、染色体、FILTER、Ti/Tv 和可用的样本 GT 质控。</p>
-            <InputFile name="vcf" accept=".vcf,.gz,.bgz" />
-            <label className="research-confirm"><input type="checkbox" checked={passOnly}
-              onChange={event => setPassOnly(event.currentTarget.checked)} />仅保留 PASS 位点</label>
-          </>}
-          {usesFdr && <label>FDR 阈值<input type="number" name="alpha" min={0.000001}
-            max={0.999999} step="any" defaultValue={0.05} required /></label>}
-          {usesGmt && <InputFile name="gene_sets" accept=".gmt,.txt" optional={kind !== "pathway"}
-            label={kind === "scrna" ? "聚类标记签名 GMT" : "通路基因集 GMT"} />}
-          <p>{kind === "scrna" ? "签名匹配使用基因 ID 或符号，输出待核对的聚类标签。" :
-            usesGmt && "GMT 的基因 ID 需与输入表一致。"} 输入总大小上限 32 MiB。</p>
+            <button type="submit" disabled={busy || !loaded}>生成待审计划</button>
+          </form>}
         </div>
-        <button type="submit" disabled={busy || !loaded}>生成待审计划</button>
-      </form>}
+      </details>
       {runs.length > 0 && <label>运行历史
         <select value={selected} disabled={busy} onChange={event => {
           setSelected(event.currentTarget.value); setConfirmed(false); setError("");

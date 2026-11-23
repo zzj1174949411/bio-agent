@@ -16,11 +16,15 @@ for (const width of [1280, 390]) test(`control center sources, filtering and off
         sources: [
           { id: 'bioagent', label: 'Bio-Agent 分析', availability: 'AVAILABLE', observed_at: '2026-11-12T08:00:00Z', truncated: false, issue_count: 0, error_code: null },
           { id: 'rag', label: 'RAG 文献处理', availability: 'DEGRADED', observed_at: '2026-11-12T08:00:00Z', truncated: false, issue_count: 1, error_code: null },
+          { id: 'research', label: 'Bio-Agent 分析流程', availability: 'AVAILABLE', observed_at: '2026-11-12T08:00:00Z', truncated: false, issue_count: 0, error_code: null },
+          { id: 'workflow', label: 'Bio-Agent 多步骤工作流', availability: 'AVAILABLE', observed_at: '2026-11-12T08:00:00Z', truncated: false, issue_count: 0, error_code: null },
         ],
         tasks: [
           { id: `bioagent:${identity}`, native_id: identity, source_id: 'bioagent', kind: 'analysis', raw_status: 'AWAITING_APPROVAL', status: 'WAITING', stage: 'AWAITING_APPROVAL', updated_at: '2026-11-12T07:00:00Z', started_at: null, qc_status: 'WARN', evidence_status: 'INDEX_ONLY' },
           { id: 'rag:paper', native_id: 'paper', source_id: 'rag', kind: 'document', raw_status: 'PARSED', status: 'WAITING', stage: 'PARSED', updated_at: '2026-11-12T06:00:00Z', started_at: null, qc_status: null, evidence_status: 'SOURCE_RECORD' },
-        ], counts: { PREPARING: 0, QUEUED: 0, WAITING: 2, RUNNING: 0, SUCCEEDED: 0, FAILED: 0, CANCELLED: 0, UNKNOWN: 0 },
+          { id: 'research:reproduction', native_id: 'reproduction', source_id: 'research', kind: 'research', raw_status: 'COMPLETED', status: 'SUCCEEDED', stage: 'paper / COMPLETED', updated_at: '2026-11-12T09:00:00Z', started_at: null, qc_status: null, evidence_status: 'SOURCE_RECORD' },
+          { id: 'workflow:workflow', native_id: 'workflow', source_id: 'workflow', kind: 'workflow', raw_status: 'AWAITING_APPROVAL', status: 'WAITING', stage: 'AWAITING_APPROVAL', updated_at: '2026-11-12T08:00:00Z', started_at: null, qc_status: null, evidence_status: 'SOURCE_RECORD' },
+        ], counts: { PREPARING: 0, QUEUED: 0, WAITING: 3, RUNNING: 0, SUCCEEDED: 1, FAILED: 0, CANCELLED: 0, UNKNOWN: 0 },
       } });
     }
     return route.fulfill({ json: { items: [] } });
@@ -33,6 +37,14 @@ for (const width of [1280, 390]) test(`control center sources, filtering and off
   await page.getByLabel('任务来源', { exact: true }).selectOption('rag');
   await expect(page.getByLabel('任务列表')).toContainText('paper');
   await expect(page.getByLabel('任务列表')).not.toContainText(identity);
+  await page.getByLabel('任务来源', { exact: true }).selectOption('research');
+  await expect(page.getByLabel('任务列表')).toContainText('Bio-Agent 分析流程');
+  await page.getByRole('button', { name: '查看任务 reproduction', exact: true }).click();
+  await expect(page.getByLabel('任务详情')).toContainText('paper / COMPLETED');
+  await expect(page.getByLabel('任务详情')).toContainText('来源持久化状态记录');
+  await page.getByLabel('任务来源', { exact: true }).selectOption('workflow');
+  await expect(page.getByLabel('任务列表')).toContainText('Bio-Agent 多步骤工作流');
+  await expect(page.getByLabel('任务列表')).not.toContainText('reproduction');
   await page.getByLabel('任务来源', { exact: true }).selectOption('');
   await page.getByRole('button', { name: `查看任务 ${identity}` }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

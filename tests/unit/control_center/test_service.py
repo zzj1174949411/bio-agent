@@ -17,6 +17,12 @@ from bioagent.control_center.service import build_snapshot, normalize_status
         ("bioagent", "AWAITING_APPROVAL", "INDEX_ONLY", "WAITING"),
         ("bioagent", "VALIDATION_FAILED", "INDEX_ONLY", "FAILED"),
         ("rag", "invented", "SOURCE_RECORD", "UNKNOWN"),
+        ("research", "COMPLETED", "SOURCE_RECORD", "SUCCEEDED"),
+        ("research", "COMPLETED", "INVALID", "UNKNOWN"),
+        ("research", "INTERRUPTED", "SOURCE_RECORD", "UNKNOWN"),
+        ("workflow", "APPROVED", "SOURCE_RECORD", "QUEUED"),
+        ("workflow", "NEEDS_REVIEW", "SOURCE_RECORD", "UNKNOWN"),
+        ("workflow", "COMPLETED", "SOURCE_RECORD", "SUCCEEDED"),
     ],
 )
 def test_status_preserves_scientific_and_index_boundaries(source, raw, evidence, expected):

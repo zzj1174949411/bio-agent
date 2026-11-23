@@ -424,6 +424,19 @@ class ResearchService:
     def latest(self, chat: UUID) -> ResearchRun | None:
         return next(iter(self.history(chat)), None)
 
+    def monitor_runs(self, *, limit: int = 501) -> tuple[ResearchRun, ...]:
+        """Read persisted states across chats without approving or scheduling work."""
+        with self._lock:
+            runs = [
+                self.read(UUID(path.parent.parent.name), UUID(path.parent.name))
+                for path in self._root.glob("*/*/run.json")
+            ]
+        return tuple(sorted(
+            runs,
+            key=lambda run: (run.finished_at or run.approved_at or run.created_at, str(run.id)),
+            reverse=True,
+        )[:limit])
+
     def _check_inputs(self, run: ResearchRun, directory: Path) -> None:
         if (
             self._fingerprint(run.plan) != run.script_sha256
