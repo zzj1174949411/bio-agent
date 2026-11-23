@@ -59,6 +59,7 @@ from bioagent.reporting.workflow import ArtifactReporter
 from bioagent.retrieval.knowledge import KnowledgeRetriever, NullKnowledgeRetriever
 from bioagent.services.analysis import AnalysisService
 from bioagent.services.datasets import DatasetImportService
+from bioagent.services.matrices import MatrixService
 from bioagent.services.research import ResearchService
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
@@ -247,6 +248,7 @@ def build_dependencies(
             extension_store=extension_store,
             adapter=model_adapter,
             workbench=workbench,
+            input_context=MatrixService(settings.data_dir / "matrices.sqlite").context,
         ),
     )
     turn_service = TurnService(

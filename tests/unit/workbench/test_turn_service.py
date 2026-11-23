@@ -566,9 +566,36 @@ def test_chat_prompt_separates_general_bioinformatics_from_executable_tools(monk
     system = prompt[0].content
     assert "single-cell" in system and "proteomics" in system
     assert "general bioinformatics" in system.lower()
-    assert "built-in execution" in system and "DESeq2" in system
+    assert "plan_analysis" in system and "DESeq2" in system
+    assert "Seurat" in system and "Visium" in system
+    assert "experimental design" in system and "text alone" in system
+    assert "ask the user" in system and "statistical execution" in system
     assert "connected MCP tools" in system and "cannot execute" in system
     assert "never use the bulk plan for single-cell" in system.lower()
+
+
+def test_uploaded_inspection_is_visible_to_the_model_in_its_own_chat(tmp_path):
+    from bioagent.services.matrices import MatrixService
+
+    matrices = MatrixService(tmp_path / "matrices.sqlite")
+    uploaded = matrices.upload("chat-a", b"%PDF-1.7\x00document", ".dat")
+    factory = ConfiguredChatFactory(Mock(), input_context=matrices.context)
+    now = datetime.now(UTC)
+    chat_id = uuid4()
+    # A real conversation identifier keys the same stored input context.
+    with matrices.db() as db:
+        db.execute("UPDATE matrices SET chat=?", (str(chat_id),))
+    question = Message(
+        id=uuid4(), conversation_id=chat_id, turn_id=uuid4(), role="user",
+        content="请根据文件给出建议", created_at=now, updated_at=now,
+    )
+    request = factory._request(snapshot(), {}, (question,), [], [], [])
+    system = "\n".join(str(entry[1]) for entry in request.entries)
+    assert uploaded["sha256"] in system
+    assert "PDF" in system and "untrusted" in system
+    foreign = question.model_copy(update={"conversation_id": uuid4()})
+    other = factory._request(snapshot(), {}, (foreign,), [], [], [])
+    assert uploaded["sha256"] not in str(other)
 
 
 def test_configured_driver_rejects_untrusted_geo_tool_fields(monkeypatch):

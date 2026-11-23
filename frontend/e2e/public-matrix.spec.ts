@@ -51,8 +51,9 @@ for (const width of [1280, 390]) test(`public GSE60450 evidence displays at ${wi
   if(width<900) await page.getByRole("button",{name:"项目与对话"}).click();
   await page.getByRole("button",{name:"真实公开矩阵",exact:true}).click();
   await page.getByRole("button",{name:"添加",exact:true}).click();
-  await page.getByRole("button",{name:"上传单表达矩阵"}).click();
-  await page.getByLabel("单表达矩阵文件").setInputFiles({name:"GSE60450.tsv",mimeType:"text/tab-separated-values",buffer:original});
+  await page.getByRole("button",{name:"上传文件并检查"}).click();
+  await page.getByLabel("输入文件").setInputFiles({name:"GSE60450.tsv",mimeType:"text/tab-separated-values",buffer:original});
+  await page.getByText("使用原始计数生成 DESeq2 方案",{exact:true}).click();
   const included = new Set(Object.keys(acceptance.sample_map));
   for(const name of headers.slice(1)) {
     if(!included.has(name)) await page.getByLabel(`纳入 ${name}`,{exact:true}).uncheck();

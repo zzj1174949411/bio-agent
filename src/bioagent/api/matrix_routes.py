@@ -68,6 +68,11 @@ def results(chat: UUID, identity: UUID, request: Request, deps: Deps) -> dict[st
         "interpretation": (
             "方向为实验组相对对照组；显著性不等于因果或临床结论。请结合QC、图表和完整报告核查。"
         ),
+        "recommendations": [
+            f"本次 QC 为 {manifest.qc.status.value}，请结合各项 QC 证据核查样本质量与潜在混杂。",
+            "结合 PCA 和样本相关性检查分组一致性，再解释差异结果。",
+            "结合效应量、校正后显著性和研究背景筛选候选，后续验证方案需结合实验条件确定。",
+        ],
     }
 
 
