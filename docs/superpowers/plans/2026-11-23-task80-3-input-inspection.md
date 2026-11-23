@@ -14,3 +14,5 @@
 验收在 `data/task80-3/check` 独立基线快照进行，使用现有锁定依赖。完整后端 **83 passed**，前端 **31 passed**，Playwright 三种宽度 **3 passed**，Ruff、mypy **166 文件**、TypeScript 与独立构建通过。外部模型为 Mock。共享工作树首轮扩大回归 **32 passed / 1 failed**，失败栈来自另一任务正在编辑的 assessment 模块；独立快照中的同例及完整回归通过。原沙箱 uv 缓存与浏览器启动失败改用本机权限验收。提交钩子在独立目录执行原 pre-commit 全部适用规则，并逐字节比对待提交清单，避免 stash 在途开发。
 
 本任务精确文件清单为 `frontend/e2e/matrix.spec.ts`、`frontend/e2e/public-matrix.spec.ts`、`frontend/src/features/chat/{ChatWorkspace,Composer,MatrixImport}.tsx`、`frontend/src/features/chat/MatrixImport.test.tsx`、`src/bioagent/api/{dependencies,matrix_routes}.py`、`src/bioagent/services/{input_inspection,matrices}.py`、`src/bioagent/workbench/turns.py`、`tests/integration/api/{test_matrices,test_matrix_summary_boundary}.py`、`tests/unit/test_input_inspection.py`、`tests/unit/workbench/test_turn_service.py`、本计划及 `docs/progress/current-state.md`。
+
+- [x] 从提交 `e75f422` 导出独立发布快照，更新原 8000 服务。13 个静态文件 HTTP 哈希吻合，11 库 / 58 表逐表内容哈希不变，桌面与手机只读浏览器检查通过，写请求为 0。发布源码路径为 `data/task80-3/release/src`。
