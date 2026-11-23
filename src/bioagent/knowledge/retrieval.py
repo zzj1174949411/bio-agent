@@ -204,7 +204,14 @@ class RetrievalEngine:
             {key: value for key, value in parsed.items() if key in ParsedDocument.model_fields}
         )
         embed, vectors = self._runtime()
+        started = time.monotonic()
+        self.catalog.progress(str(job.id), stage="chunking", progress=10)
         fragments = chunks(document, count_tokens=getattr(embed, "count_tokens", None))
+        embedding_start = time.monotonic()
+        self.catalog.progress(
+            str(job.id), stage="indexing", progress=25,
+            chunking_seconds=embedding_start - started,
+        )
         if not fragments:
             raise KnowledgeError("INDEX_EMPTY")
         if job.model_identity != embed.identity or job.dimension != embed.dimension:
@@ -254,6 +261,7 @@ class RetrievalEngine:
         temporary.replace(path)
         vectors.verify(str(job.index_revision), vector_hash)
         self._check_job(job)
+        self.catalog.progress(str(job.id), indexing_seconds=time.monotonic() - embedding_start)
         if not self.catalog.publish(str(job.id), file_hash(path)):
             raise KnowledgeError("INDEX_CONFLICT")
 

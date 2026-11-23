@@ -21,6 +21,7 @@ from bioagent.api.dependencies import build_dependencies
 from bioagent.api.extension_routes import router as extension_router
 from bioagent.api.geo_routes import router as geo_router
 from bioagent.api.knowledge_article_routes import router as knowledge_article_router
+from bioagent.api.knowledge_assessment_routes import router as knowledge_assessment_router
 from bioagent.api.knowledge_retrieval_routes import router as retrieval_router
 from bioagent.api.knowledge_routes import router as knowledge_router
 from bioagent.api.local_access import LocalAccessMiddleware, is_workbench_path
@@ -152,10 +153,12 @@ def create_app(
             await app.state.dependencies.turn_service.start()
             await app.state.dependencies.answer_service.start()
             await app.state.dependencies.wiki_service.start()
+            await app.state.dependencies.knowledge_assessment.start()
             try:
                 yield
             finally:
                 try:
+                    await app.state.dependencies.knowledge_assessment.close()
                     await app.state.dependencies.live_evaluations.close()
                     await app.state.dependencies.wiki_service.close()
                     await app.state.dependencies.answer_service.close()
@@ -233,6 +236,11 @@ def create_app(
             "EVIDENCE_LIMIT": 422,
             "EVIDENCE_NOT_FOUND": 404,
             "EVIDENCE_STALE": 409,
+            "ASSESSMENT_NOT_FOUND": 404,
+            "ASSESSMENT_DATASET_NOT_FOUND": 404,
+            "ASSESSMENT_REQUEST_CONFLICT": 409,
+            "ASSESSMENT_RESUME_UNAVAILABLE": 409,
+            "ASSESSMENT_DOCUMENT_NOT_READY": 409,
             "ASK_NOT_FOUND": 404,
             "ASK_QUEUE_FULL": 429,
             "EVALUATION_LIMITS_UNSUPPORTED": 422,
@@ -254,6 +262,22 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+        if request.url.path == "/api/v1/knowledge/assessment-datasets":
+            fields = {
+                "schema_version", "name", "questions", "id", "question", "answerable",
+                "reference_answer", "reference_claims", "category", "evidence",
+                "source_sha256", "page", "quote",
+            }
+            issues = [
+                {"field": ".".join(str(part) for part in item["loc"]
+                                   if type(part) is int or part in fields) or "dataset",
+                 "issue": item["type"]}
+                for item in error.errors()[:10]
+            ]
+            return JSONResponse(
+                {"detail": {"code": "ASSESSMENT_DATASET_INVALID", "issues": issues}},
+                status_code=422,
+            )
         if is_workbench_path(request.url.path):
             # Pydantic errors include raw inputs by default, including malformed keys.
             return JSONResponse({"detail": {"code": "REQUEST_INVALID"}}, status_code=422)
@@ -419,6 +443,7 @@ def create_app(
     app.include_router(geo_router)
     app.include_router(extension_router)
     app.include_router(knowledge_router)
+    app.include_router(knowledge_assessment_router)
     app.include_router(knowledge_article_router)
     app.include_router(evidence_router)
     app.include_router(retrieval_router)

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID, uuid4
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from bioagent.knowledge.hybrid import HybridResult, HybridRetriever, context_payload
 from bioagent.knowledge.retrieval import RetrievalEngine
@@ -18,10 +18,12 @@ from bioagent.knowledge.retrieval_models import (
     AskTask,
     ContextAudit,
     EvaluationControls,
+    LocalEvidence,
     ModelAnswer,
     RetrievalInfo,
     SearchHit,
     SearchResponse,
+    WikiNavigation,
     WikiSnapshot,
 )
 from bioagent.knowledge.store import KnowledgeError, _now
@@ -52,6 +54,37 @@ def _evidence(hit: SearchHit) -> dict[str, Any]:
         "kind": hit.chunk.kind,
         "visual_semantics": "not_performed",
     }
+
+
+def answer_messages(
+    question: str, hits: tuple[SearchHit, ...], navigation: tuple[WikiNavigation, ...]
+) -> list[BaseMessage]:
+    guidance = (
+        "\nWiki navigation is AI-derived, unreviewed and not an independent study. "
+        "Use it only as navigation; facts and numbers require the supplied original "
+        "evidence and its chunk citations. Preserve differing study conditions."
+    )
+    return [
+        SystemMessage(SYSTEM + (guidance if navigation else "")),
+        HumanMessage(json.dumps(
+            {"question": question, **context_payload(hits, navigation)}, ensure_ascii=False
+        )),
+    ]
+
+
+def checked_answer(
+    content: object, references: tuple[LocalEvidence, ...]
+) -> tuple[ModelAnswer, list[LocalEvidence]]:
+    if not isinstance(content, str):
+        raise KnowledgeError("MODEL_OUTPUT_INVALID")
+    try:
+        answer = ModelAnswer.model_validate_json(content)
+    except ValueError as error:
+        raise KnowledgeError("MODEL_OUTPUT_INVALID") from error
+    supplied = {ref.chunk_id: ref for ref in references}
+    if not set(answer.citations) <= supplied.keys():
+        raise KnowledgeError("EVIDENCE_INVALID")
+    return answer, [supplied[key] for key in dict.fromkeys(answer.citations)]
 
 
 class AnswerService:
@@ -408,28 +441,7 @@ class AnswerService:
                 for hit in page.items:
                     self.engine.validate(hit.reference, page.items)
                 # No tools, image payloads, original PDF, or whole-document upload.
-                messages = [
-                    SystemMessage(
-                        SYSTEM
-                        + (
-                            "\nWiki navigation is AI-derived, unreviewed and not an "
-                            "independent study. Use it only as navigation; facts and "
-                            "numbers require the supplied original "
-                            "evidence and its chunk citations. Preserve differing study conditions."
-                            if result.navigation
-                            else ""
-                        )
-                    ),
-                    HumanMessage(
-                        json.dumps(
-                            {
-                                "question": request.question,
-                                **context_payload(page.items, result.navigation),
-                            },
-                            ensure_ascii=False,
-                        )
-                    ),
-                ]
+                messages = answer_messages(request.question, page.items, result.navigation)
                 if request.evaluation is not None:
                     controls = request.evaluation
                     self._check_evaluation(controls, request.knowledge_base_ids)
@@ -458,21 +470,13 @@ class AnswerService:
                             for key in ("input_tokens", "output_tokens", "total_tokens")
                         },
                     )
-                if not isinstance(response.content, str):
-                    raise KnowledgeError("MODEL_OUTPUT_INVALID")
                 stage = "validating"
                 self._status(identity, "VALIDATING")
-                try:
-                    answer = ModelAnswer.model_validate_json(response.content)
-                except ValueError as error:
-                    raise KnowledgeError("MODEL_OUTPUT_INVALID") from error
-                refs = []
-                for key in dict.fromkeys(answer.citations):
-                    match = next((hit for hit in page.items if hit.chunk.id == key), None)
-                    if match is None:
-                        raise KnowledgeError("EVIDENCE_INVALID")
-                    self.engine.validate(match.reference, page.items)
-                    refs.append(match.reference)
+                answer, refs = checked_answer(
+                    response.content, tuple(hit.reference for hit in page.items)
+                )
+                for ref in refs:
+                    self.engine.validate(ref, page.items)
                 # Keep same lock order as retrieval: engine then knowledge transaction.
                 self._check_bundles(task)
                 with self.engine._lock, self.engine.store._db():

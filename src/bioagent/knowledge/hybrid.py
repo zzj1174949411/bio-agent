@@ -60,6 +60,7 @@ class HybridResult:
     actual_mode: KnowledgeMode
     fallback_reason: str | None
     audit: ContextAudit
+    original_hits: tuple[SearchHit, ...] = ()
 
 
 class HybridRetriever:
@@ -331,4 +332,4 @@ class HybridRetriever:
                 "audit": audit,
             }
         )
-        return HybridResult(response, navigation, actual, fallback, audit)
+        return HybridResult(response, navigation, actual, fallback, audit, original.items)

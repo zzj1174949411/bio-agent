@@ -99,7 +99,11 @@ class LocalAccessMiddleware:
             # Bound the actual body, including chunked requests. Never log it.
             body = bytearray()
             path = scope.get("path", "")
-            if path.startswith("/api/v1/knowledge/bases/") and path.endswith("/documents"):
+            if path == "/api/v1/knowledge/assessment-datasets":
+                body_limit = 256 * 1024
+            elif path == "/api/v1/knowledge/assessments" or (
+                path.startswith("/api/v1/knowledge/bases/") and path.endswith("/documents")
+            ):
                 body_limit = MAX_REQUEST_BYTES
             elif (
                 scope.get("method") == "POST"

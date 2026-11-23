@@ -155,6 +155,9 @@ class IndexJob(Record):
     model_identity: str
     dimension: int
     status: Literal["QUEUED", "INDEXING", "READY", "FAILED", "CANCELLED"]
+    stage: Literal["chunking", "indexing"] | None = None
+    chunking_seconds: float | None = None
+    indexing_seconds: float | None = None
     progress: int = 0
     error_code: str | None = None
     created_at: str

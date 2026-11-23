@@ -269,6 +269,52 @@ export class ApiClient {
   setToolPolicy(name: string, policy: ToolPolicy, expectedCapabilityRevision: string): Promise<ToolDescriptor> { return this.request(`/extensions/tools/${encodeURIComponent(name)}`, { method: "PATCH", body: JSON.stringify({ policy, expected_capability_revision: expectedCapabilityRevision }) }); }
   decideToolCall(callId: string, approvalId: string, decision: "approve" | "deny", capabilityRevision: string, argumentsHash: string): Promise<Record<string, unknown>> { return this.request(`/extensions/calls/${encodeURIComponent(callId)}/decision`, { method: "POST", body: JSON.stringify({ approval_id: approvalId, decision, capability_revision: capabilityRevision, arguments_hash: argumentsHash }) }); }
 
+  assessmentDatasets(): Promise<{ items: import('./knowledgeAssessment').ReferenceDataset[] }> {
+    return this.request('/knowledge/assessment-datasets');
+  }
+  async importAssessmentDataset(body: string): Promise<import('./knowledgeAssessment').ReferenceDataset> {
+    const response = await fetch(`${this.base}/knowledge/assessment-datasets`, {
+      method: 'POST', body, headers: { 'Content-Type': 'application/json',
+        ...(this.csrf ? { 'X-CSRF-Token': this.csrf } : {}) },
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as
+        {detail?: {issues?: {field: string; issue: string}[]; code?: string}} | null;
+      const fields = payload?.detail?.issues?.map((entry) => `${entry.field} (${entry.issue})`).join('、');
+      throw new ApiError(fields ? `题集格式有误 · ${fields}`
+        : payload?.detail?.code ?? 'REQUEST_FAILED', response.status);
+    }
+    return response.json();
+  }
+  assessmentExampleUrl(): string { return `${this.base}/knowledge/assessment-datasets/example`; }
+  assessmentModels(): Promise<{ items: import('./knowledgeAssessment').AssessmentModel[] }> {
+    return this.request('/knowledge/assessment-models');
+  }
+  assessments(): Promise<{ items: import('./knowledgeAssessment').AssessmentSummary[] }> {
+    return this.request('/knowledge/assessments', { cache: 'no-store' });
+  }
+  assessment(id: string): Promise<import('./knowledgeAssessment').AssessmentRun> {
+    return this.request(`/knowledge/assessments/${encodeURIComponent(id)}`, { cache: 'no-store' });
+  }
+  changeAssessment(id: string, action: 'cancel' | 'resume'): Promise<import('./knowledgeAssessment').AssessmentRun> {
+    return this.request(`/knowledge/assessments/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+  }
+  async submitAssessment(form: FormData): Promise<import('./knowledgeAssessment').AssessmentRun> {
+    const response = await fetch(`${this.base}/knowledge/assessments`, {
+      method: 'POST', body: form, headers: this.csrf ? { 'X-CSRF-Token': this.csrf } : {},
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as ErrorBody;
+      throw new ApiError(body.detail?.code ?? 'REQUEST_FAILED', response.status);
+    }
+    return response.json();
+  }
+  assessmentPdfUrl(document: string, page?: number): string {
+    return `${this.base}/knowledge/documents/${encodeURIComponent(document)}/pdf${page ? `#page=${page}` : ''}`;
+  }
+  validateAssessmentEvidence(reference: import('./knowledge').EvidenceRef): Promise<unknown> {
+    return this.request('/knowledge/evidence/validate', { method: 'POST', body: JSON.stringify(reference) });
+  }
   knowledgeBases(): Promise<{ items: KnowledgeBase[] }> { return this.request("/knowledge/bases"); }
   wikiPreflight(base: string, payload: WikiRequest): Promise<WikiPreflight> { return this.request(`${wikiPath(base)}/preflight`, { method: "POST", body: JSON.stringify(payload) }); }
   wikiBuild(base: string, payload: WikiRequest, retryId?: string): Promise<WikiJob> { return this.request(`${wikiPath(base)}/${retryId ? `jobs/${encodeURIComponent(retryId)}/retry` : "build"}`, { method: "POST", body: JSON.stringify(payload) }); }

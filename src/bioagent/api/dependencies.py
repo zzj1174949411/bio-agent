@@ -44,6 +44,7 @@ from bioagent.geo.search_service import GeoSearchService
 from bioagent.geo.service import GeoImportService
 from bioagent.geo.transport import GeoTransport
 from bioagent.knowledge.answers import AnswerService
+from bioagent.knowledge.assessment import KnowledgeAssessment
 from bioagent.knowledge.retrieval import RetrievalEngine
 from bioagent.knowledge.service import KnowledgeService
 from bioagent.knowledge.store import KnowledgeStore
@@ -158,6 +159,7 @@ class DependencyContainer:
     usage: UsageStore
     evaluations: EvaluationStore
     live_evaluations: LiveEvaluationService
+    knowledge_assessment: KnowledgeAssessment
     analysis_service: AnalysisService = field(init=False)
     workflows: WorkflowService = field(init=False)
     research: ResearchService = field(init=False)
@@ -523,6 +525,9 @@ def build_dependencies(
         usage=usage,
         evaluations=evaluations,
         live_evaluations=live_evaluations,
+        knowledge_assessment=KnowledgeAssessment(
+            answer_service, model_profiles, model_adapter, usage
+        ),
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service

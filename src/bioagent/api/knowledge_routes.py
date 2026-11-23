@@ -88,6 +88,12 @@ async def upload_documents(
     deps: Deps,
     files: Annotated[list[UploadFile], File()],
 ) -> dict[str, Any]:
+    staged = await read_pdfs(files)
+    store = deps.knowledge_service.store
+    return {"items": [store.import_pdf(str(base_id), name, content) for name, content in staged]}
+
+
+async def read_pdfs(files: list[UploadFile]) -> list[tuple[str, bytes]]:
     if not 1 <= len(files) <= MAX_FILES_PER_REQUEST:
         raise KnowledgeError("PDF_BATCH_LIMIT")
     staged = []
@@ -105,8 +111,7 @@ async def upload_documents(
         if len(content) > MAX_PDF_BYTES:
             raise KnowledgeError("PDF_TOO_LARGE")
         staged.append((file.filename, content))
-    store = deps.knowledge_service.store
-    return {"items": [store.import_pdf(str(base_id), name, content) for name, content in staged]}
+    return staged
 
 
 @router.get("/bases/{base_id}/documents", response_model=DocumentPage)

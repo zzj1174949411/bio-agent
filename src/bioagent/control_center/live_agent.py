@@ -28,7 +28,11 @@ class InputBoundModel:
         bound = self.model.bind_tools(tools)
         return InputBoundModel(bound, self.maximum, bound.kwargs.get("tools", tools))
 
-    async def astream(self, messages: list[BaseMessage]) -> Any:
+    async def astream(
+        self, messages: list[BaseMessage], *, max_tokens: int | None = None,
+        options: dict[str, Any] | None = None,
+    ) -> Any:
+        # The normal Agent's reserve is not an override for evaluation controls.
         size = len(
             json.dumps(
                 {"messages": [m.content for m in messages], "tools": self.tools}, ensure_ascii=False

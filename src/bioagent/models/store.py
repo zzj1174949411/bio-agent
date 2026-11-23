@@ -64,6 +64,19 @@ class ModelProfileStore:
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
+            # Snapshot admission may resolve a client through the same store.
+            # Give the nested scope its own rollback without committing its owner.
+            if self._db.in_transaction:
+                savepoint = "model_" + uuid4().hex
+                self._db.execute(f"SAVEPOINT {savepoint}")
+                try:
+                    yield self._db
+                except BaseException:
+                    self._db.execute(f"ROLLBACK TO {savepoint}")
+                    raise
+                finally:
+                    self._db.execute(f"RELEASE {savepoint}")
+                return
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 yield self._db
