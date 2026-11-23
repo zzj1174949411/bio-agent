@@ -124,10 +124,10 @@
 .operations-wall .control-filters select { min-height:42px; }
 .operations-wall .control-body:not(:has(.control-detail)),.operations-wall .knowledge-operation-body:not(:has(.knowledge-operation-detail)) { grid-template-columns:minmax(0,1fr); }
 .operations-wall .control-tasks { gap:0; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; }
-.operations-wall .control-tasks li { display:grid; grid-template-columns:minmax(210px,.6fr) minmax(0,1fr); gap:4px 24px; padding:18px 20px; border:0; border-bottom:1px solid #e7ecf3; border-radius:0; }
+.operations-wall .control-tasks li { display:flex; flex-direction:column; gap:10px; padding:18px 20px; border:0; border-bottom:1px solid #e7ecf3; border-radius:0; }
 .operations-wall .control-tasks li:last-child { border-bottom:0; }
-.operations-wall .control-tasks li>div { grid-row:1/3; align-content:center; font-size:14px; }
-.operations-wall .control-tasks button { color:#1d4ed8; background:transparent; font-size:14px; border:0; padding:4px 0; min-height:30px; }
+.operations-wall .control-tasks li>.control-task-heading { align-items:flex-start; font-size:15px; }
+.operations-wall .control-tasks button { color:#1d4ed8; background:transparent; font-size:15px; border:0; padding:0; min-height:30px; font-family:inherit; }
 .operations-wall .control-tasks button:hover { text-decoration:underline; }
 .operations-wall .control-tasks small { grid-column:2; font-size:12px; }
 .operations-wall .control-badge { font-size:13px; padding:3px 9px; }

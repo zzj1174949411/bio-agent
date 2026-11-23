@@ -51,7 +51,9 @@ def test_snapshot_real_sources_and_local_boundary(tmp_path):
         assert {t["source_id"] for t in data["tasks"]} == {"bioagent", "rag"}
         assert data["counts"]["WAITING"] == 1 and data["counts"]["QUEUED"] == 1
         assert all(t["started_at"] is None for t in data["tasks"])
-        assert "private.pdf" not in response.text
+        assert next(t for t in data["tasks"] if t["source_id"] == "rag")["title"] == (
+            "文献处理 · private.pdf"
+        )
         assert store.job(doc["job"]["id"])["status"] == "QUEUED"  # GET never starts work
         assert client.get(route, headers={"host": "attacker.test"}).status_code == 403
         assert client.get(route, headers={"origin": "https://attacker.test"}).status_code == 403
@@ -131,8 +133,11 @@ def test_research_tasks_are_visible_without_executing_or_exposing_inputs(
         assert task["raw_status"] == state and task["status"] == expected
         assert task["evidence_status"] == "SOURCE_RECORD"
         assert task["started_at"] is None
+        assert task["title"] == "VCF 变异质控"
+        assert task["project_title"] == "private project"
+        assert task["conversation_title"] == "private question"
         assert response.json()["counts"][expected] == 1
-        for private in ("private-input-only", "private project", "private question", run.digest):
+        for private in ("private-input-only", run.digest):
             assert private not in response.text
 
     with TestClient(create_app(configured), base_url="http://localhost") as reopened:
@@ -177,7 +182,9 @@ def test_workflow_latest_revision_is_visible_and_monitoring_does_not_advance(tmp
         assert tasks[0]["updated_at"] == latest.updated_at.isoformat().replace("+00:00", "Z")
         assert store.read(first.id).approved_at is None
         assert len(store.events(first.id)) == 2
-        assert "private analysis" not in response.text
+        assert tasks[0]["title"] == "private analysis"
+        assert tasks[0]["progress"]["steps"][0]["title"] == "private analysis"
+        assert tasks[0]["progress"]["steps"][0]["state"] == "PENDING"
 
 
 def test_unreadable_research_preserves_other_sources(tmp_path):
@@ -197,3 +204,28 @@ def test_unreadable_research_preserves_other_sources(tmp_path):
         assert sources["research"]["availability"] == "UNAVAILABLE"
         assert response.json()["counts"]["RUNNING"] == 1
         assert "private-corrupt-record" not in response.text
+
+
+def test_snapshot_reports_the_current_recorded_operation(tmp_path):
+    from bioagent.services.research_progress import record_progress
+
+    configured = settings(tmp_path)
+    with TestClient(create_app(configured), base_url="http://localhost") as client:
+        deps = client.app.state.dependencies
+        project = deps.workbench.create_project("VCF project")
+        chat = deps.workbench.create_conversation(project.id, "variant quality")
+        run = deps.research.create(chat.id, GenomePlan(kind="genome"), {"vcf": b"test-input"})
+        deps.research._write(run.model_copy(update={"status": "RUNNING"}))
+        directory = configured.data_dir / "research" / str(chat.id) / str(run.id)
+        for identity in ("check_inputs", "load", "qc"):
+            record_progress(directory, identity)
+        response = client.get("/api/v1/control-center/snapshot").json()
+        task = next(t for t in response["tasks"] if t["native_id"] == str(run.id))
+        assert task["stage"] == "校验 VCF 并逐位点质控"
+        assert task["started_at"] is not None
+        assert task["progress"]["completed_steps"] == 2
+        assert task["progress"]["steps"][2]["state"] == "RUNNING"
+        assert task["progress"]["steps"][3]["state"] == "PENDING"
+        # Re-saving an observed record must preserve its durable read contract.
+        deps.research._write(deps.research.read(chat.id, run.id))
+        assert deps.research.read(chat.id, run.id).progress.completed_steps == 2

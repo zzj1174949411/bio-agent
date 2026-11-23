@@ -42,6 +42,7 @@ vcf_genotypes <- function(fields, gt_index, max_allele) {
   vapply(alleles, function(allele) any(allele == "."), logical(1L))
 }
 run_genome <- function(plan) {
+  progress_step("qc")
   types <- new.env(hash = TRUE, parent = emptyenv())
   contigs <- new.env(hash = TRUE, parent = emptyenv())
   filters <- new.env(hash = TRUE, parent = emptyenv())
@@ -116,6 +117,7 @@ run_genome <- function(plan) {
   }
   scan_vcf(handle_line)
   if (input == 0L) fail("RESEARCH_VCF_INVALID")
+  progress_step("export")
   variant_types <- vcf_count_table(types, "type")
   chromosomes <- vcf_count_table(contigs, "contig")
   filter_counts <- vcf_count_table(filters, "filter")

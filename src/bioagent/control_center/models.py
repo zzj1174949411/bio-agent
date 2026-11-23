@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from bioagent.domain.progress import TaskProgress
+
 SourceId = Literal["bioagent", "rag", "research", "workflow"]
 Status = Literal[
     "PREPARING", "WAITING", "QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN"
@@ -26,6 +28,11 @@ class TaskSummary(Record):
     raw_status: str
     status: Status
     stage: str
+    title: str | None = Field(default=None, max_length=400)
+    project_title: str | None = None
+    conversation_title: str | None = None
+    progress: TaskProgress | None = None
+    artifact_count: int | None = Field(default=None, ge=0)
     updated_at: datetime | None
     started_at: datetime | None = None
     qc_status: Literal["PASS", "WARN", "FAIL"] | None = None

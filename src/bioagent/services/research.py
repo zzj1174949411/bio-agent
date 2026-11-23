@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model_validator
 
+from bioagent.domain.progress import TaskProgress
 from bioagent.execution.job_runner import LocalJobRunner
 from bioagent.execution.r_runner import RExecutionCancelledError, RRunner, RRunnerError
 from bioagent.services.research_paper_report import (
@@ -26,6 +27,7 @@ from bioagent.services.research_paper_report import (
     publish_paper,
 )
 from bioagent.services.research_papers import PaperInputError, prepare_paper_inputs, read_paper
+from bioagent.services.research_progress import load_progress, record_progress, research_steps
 
 UPLOAD_BYTES = 32 * 1024 * 1024
 FILES = {
@@ -198,6 +200,7 @@ class ResearchRun(_Model):
     error: str | None = None
     summary: dict[str, JsonValue] | None = None
     artifacts: tuple[ResearchArtifact, ...] = ()
+    progress: TaskProgress | None = None
 
 
 @dataclass(frozen=True)
@@ -345,7 +348,7 @@ class ResearchService:
     def _write(self, run: ResearchRun) -> None:
         directory = self._directory(run.chat, run.id)
         temporary = directory / f".{uuid4().hex}.json"
-        temporary.write_text(run.model_dump_json(), encoding="utf-8")
+        temporary.write_text(run.model_dump_json(exclude={"progress"}), encoding="utf-8")
         temporary.replace(directory / "run.json")
 
     def _recover(self) -> None:
@@ -406,7 +409,12 @@ class ResearchService:
                 raise ResearchError("RESEARCH_NOT_FOUND", 404) from error
             if run.chat != chat or run.id != identity:
                 raise ResearchError("RESEARCH_NOT_FOUND", 404)
-            return run
+            return run.model_copy(update={"progress": load_progress(
+                path.parent, run.plan.kind, run.status,
+                with_gene_sets="gene_sets" in run.input_hashes,
+                with_spatial_gene=isinstance(run.plan, SpatialPlan) and run.plan.gene is not None,
+                finished_at=run.finished_at,
+            )})
 
     def history(self, chat: UUID) -> tuple[ResearchRun, ...]:
         with self._lock:
@@ -471,7 +479,16 @@ class ResearchService:
         with self._lock:
             self._write(run.model_copy(update={"status": "RUNNING"}))
         try:
+            record_progress(directory, "check_inputs")
             self._check_inputs(run, directory)
+            (directory / "progress-plan.json").write_text(json.dumps([
+                step.id for step in research_steps(
+                    run.plan.kind, with_gene_sets="gene_sets" in run.input_hashes,
+                    with_spatial_gene=(
+                        isinstance(run.plan, SpatialPlan) and run.plan.gene is not None
+                    ),
+                )
+            ]), encoding="utf-8")
             parameter_path.write_text(run.plan.model_dump_json(), encoding="utf-8")
             self._runner.run(
                 spec=_Entrypoint(), attempt_dir=directory, parameters=parameter_path,
@@ -480,6 +497,7 @@ class ResearchService:
             summary = json.loads((directory / "analysis_summary.json").read_bytes())
             if not isinstance(summary, dict) or not summary.get("method"):
                 raise ResearchError("RESEARCH_OUTPUT_INVALID")
+            record_progress(directory, "publish")
             artifacts = self._publish(run, directory, summary)
             self._check_inputs(run, directory)
             updates = {"status": "COMPLETED", "summary": summary, "artifacts": artifacts}
@@ -499,6 +517,8 @@ class ResearchService:
     ) -> tuple[ResearchArtifact, ...]:
         paper = read_paper(run.plan.paper_id) if isinstance(run.plan, PaperPlan) else None
         expected = {"analysis_summary.json", "session_info.txt"}
+        if (directory / "progress.jsonl").is_file():
+            expected.add("progress.jsonl")
         if paper is None:
             expected |= _EXPECTED[run.plan.kind]
         else:

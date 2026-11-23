@@ -181,7 +181,9 @@ class KnowledgeStore:
             raise KnowledgeError("REQUEST_INVALID")
         with self._db() as db:
             rows = db.execute(
-                "SELECT j.id,j.updated_at,d.status AS document_status FROM jobs j "
+                "SELECT j.id,j.updated_at,d.status AS document_status,"
+                "d.filename,b.name AS base_name "
+                "FROM jobs j "
                 "JOIN documents d ON d.id=j.document_id AND d.current_revision=j.revision_id "
                 "JOIN bases b ON b.id=d.base_id "
                 "WHERE d.deleted=0 AND b.deleted=0 "

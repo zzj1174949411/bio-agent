@@ -1,5 +1,20 @@
 # This fixed entrypoint consumes only server-created files in its attempt directory.
 fail <- function(code) stop(code, call. = FALSE)
+progress_step <- function(step) {
+  if (!file.exists("progress-plan.json")) return(invisible(NULL))
+  planned <- jsonlite::fromJSON("progress-plan.json")
+  events <- if (file.exists("progress.jsonl")) readLines("progress.jsonl", warn = FALSE) else character()
+  if (length(events) && identical(jsonlite::fromJSON(tail(events, 1L))$step, step)) {
+    return(invisible(NULL))
+  }
+  next_index <- length(events) + 1L
+  if (next_index > length(planned) || !identical(planned[[next_index]], step)) {
+    fail("RESEARCH_PROGRESS_INVALID")
+  }
+  event <- list(step = step, at = format(Sys.time(), "%Y-%m-%dT%H:%M:%OS6Z", tz = "UTC"))
+  cat(paste0(jsonlite::toJSON(event, auto_unbox = TRUE), "\n"),
+      file = "progress.jsonl", append = TRUE)
+}
 package <- function(name) {
   if (!requireNamespace(name, quietly = TRUE)) fail("RESEARCH_PACKAGE_MISSING")
   as.character(utils::packageVersion(name))
@@ -51,7 +66,8 @@ number_column <- function(df, name) {
   }
   value
 }
-run_pathways <- function(results, alpha) {
+run_pathways <- function(results, alpha, standalone = FALSE) {
+  if (standalone) progress_step("qc")
   if (!"feature_id" %in% names(results)) fail("RESEARCH_INPUT_INVALID")
   genes <- results$feature_id
   fold <- number_column(results, "log2FoldChange")
@@ -64,6 +80,7 @@ run_pathways <- function(results, alpha) {
   sets <- lapply(read_sets(), intersect, y = universe)
   sets <- sets[lengths(sets) >= 3L]
   if (!length(sets)) fail("RESEARCH_NO_MATCHING_GENE_SETS")
+  progress_step("pathways")
   results_by_direction <- lapply(c("up", "down"), function(direction) {
     query <- genes[eligible & adjusted <= alpha & if (direction == "up") fold > 0 else fold < 0]
     size <- lengths(sets)
@@ -78,6 +95,7 @@ run_pathways <- function(results, alpha) {
   })
   output <- do.call(rbind, results_by_direction)
   output <- output[order(output$padj, -output$overlap, output$pathway), , drop = FALSE]
+  if (standalone) progress_step("export")
   save_table(output, "pathways.csv")
   top <- utils::head(output, 12L)
   plot_file("pathways.png", function() {
@@ -122,8 +140,9 @@ check_design <- function(design) {
     fail("RESEARCH_CONFOUNDED_DESIGN")
   }
 }
-batch_outputs <- function(expression, batch, contrast, colors) {
+batch_outputs <- function(expression, batch, contrast, colors, track = FALSE) {
   corrected <- limma::removeBatchEffect(expression, batch = batch, design = contrast)
+  if (track) progress_step("export")
   save_table(data.frame(feature_id = rownames(corrected), corrected, check.names = FALSE),
              "batch_corrected_logcpm.csv")
   save_table(plot_pca(corrected, colors, "pca_batch_corrected.png", "Batch-adjusted PCA"),
@@ -132,6 +151,7 @@ batch_outputs <- function(expression, batch, contrast, colors) {
 run_batch <- function(plan) {
   versions <- list(edgeR = package("edgeR"), limma = package("limma"))
   input <- count_inputs(plan$factor)
+  progress_step("qc")
   counts <- input$counts
   batch <- batch_factor(input$metadata, plan$batch)
   if (is.null(plan$factor)) {
@@ -147,10 +167,12 @@ run_batch <- function(plan) {
   }
   retained <- rowSums(counts) > 0
   if (sum(retained) < 3L) fail("RESEARCH_TOO_FEW_GENES")
+  progress_step("normalize")
   dge <- edgeR::normLibSizes(edgeR::DGEList(counts = counts[retained, , drop = FALSE]))
   expression <- edgeR::cpm(dge, log = TRUE, prior.count = 2)
   save_table(plot_pca(expression, batch, "pca.png", "TMM log-CPM PCA by batch"), "pca.csv")
-  batch_outputs(expression, batch, contrast, batch)
+  progress_step("batch")
+  batch_outputs(expression, batch, contrast, batch, track = TRUE)
   list(method = "limma batch correction", samples = ncol(counts), input_genes = nrow(counts),
        retained_genes = sum(retained), batch = plan$batch, batches = nlevels(batch),
        preserved_group = if (is.null(plan$factor)) NA_character_ else plan$factor,
@@ -160,6 +182,7 @@ run_bulk <- function(plan) {
   versions <- list(edgeR = package("edgeR"), limma = package("limma"),
                    statmod = package("statmod"))
   input <- count_inputs(plan$factor)
+  progress_step("qc")
   counts <- input$counts
   metadata <- input$metadata
   condition <- base::factor(metadata[[plan$factor]], levels = c(plan$denominator, plan$numerator))
@@ -173,12 +196,14 @@ run_bulk <- function(plan) {
   }
   check_design(design)
 
+  progress_step("normalize")
   dge <- edgeR::DGEList(counts = counts, group = condition)
   keep <- edgeR::filterByExpr(dge, design = design)
   if (sum(keep) < 3L) fail("RESEARCH_TOO_FEW_GENES")
   dge <- edgeR::normLibSizes(dge[keep, , keep.lib.sizes = FALSE], method = "TMM")
   log_expression <- edgeR::cpm(dge, log = TRUE, prior.count = 2)
   coefficient <- ncol(design)
+  progress_step("fit")
   if (plan$kind == "edger") {
     dge <- edgeR::estimateDisp(dge, design, robust = TRUE)
     fit <- edgeR::glmQLFit(dge, design, robust = TRUE)
@@ -200,6 +225,7 @@ run_bulk <- function(plan) {
     )
   }
   bulk_result <- bulk_result[order(bulk_result$padj, bulk_result$feature_id), , drop = FALSE]
+  progress_step("export")
   save_table(bulk_result, "differential.csv")
   save_table(bulk_result[!is.na(bulk_result$padj) & bulk_result$padj <= plan$alpha, ],
              "significant.csv")
@@ -289,6 +315,7 @@ run_scrna <- function(plan) {
   versions <- list(Seurat = package("Seurat"), Matrix = package("Matrix"),
                    uwot = package("uwot"), igraph = package("igraph"))
   input <- read_mex()
+  progress_step("qc")
   counts <- input$matrix
   totals <- Matrix::colSums(counts)
   genes <- Matrix::colSums(counts > 0)
@@ -305,19 +332,23 @@ run_scrna <- function(plan) {
     graphics::hist(log10(totals + 1), main = "Library size", xlab = "log10 counts + 1")
     graphics::hist(genes, main = "Detected genes", xlab = "genes per cell")
   })
+  progress_step("normalize")
   object <- Seurat::CreateSeuratObject(counts = counts[, keep, drop = FALSE])
   object <- Seurat::NormalizeData(object, verbose = FALSE)
   object <- Seurat::FindVariableFeatures(object, nfeatures = 2000L, verbose = FALSE)
   features <- Seurat::VariableFeatures(object)
   components <- min(25L, length(features) - 1L, sum(keep) - 1L)
   if (components < 3L) fail("RESEARCH_NO_VARIATION")
+  progress_step("pca")
   object <- Seurat::ScaleData(object, features = features, verbose = FALSE)
   object <- Seurat::RunPCA(object, features = features, npcs = components,
                            seed.use = plan$seed, verbose = FALSE)
+  progress_step("neighbors")
   object <- Seurat::FindNeighbors(object, dims = seq_len(components),
                                   k.param = 15L, verbose = FALSE)
   object <- Seurat::FindClusters(object, resolution = plan$resolution, algorithm = 1L,
                                  random.seed = plan$seed, verbose = FALSE)
+  progress_step("umap")
   object <- Seurat::RunUMAP(object, dims = seq_len(components), seed.use = plan$seed,
                             n.neighbors = min(30L, sum(keep) - 1L), verbose = FALSE)
   embedding <- Seurat::Embeddings(object, "umap")
@@ -334,6 +365,7 @@ run_scrna <- function(plan) {
     graphics::legend("topright", legend = levels(cluster), col = seq_along(levels(cluster)),
                      pch = 19, bty = "n")
   })
+  progress_step("markers")
   markers <- data.frame(gene = character(), cluster = character(), p_val_adj = numeric())
   if (length(levels(cluster)) > 1L) {
     hits <- Seurat::FindAllMarkers(object, test.use = "wilcox", only.pos = TRUE,
@@ -343,6 +375,7 @@ run_scrna <- function(plan) {
   }
   save_table(markers, "markers.csv")
   if (file.exists("gene_sets.gmt")) {
+    progress_step("annotations")
     signatures <- read_sets()
     normalized <- Seurat::GetAssayData(object, assay = "RNA", layer = "data")
     rows <- lapply(signatures, function(genes) {
@@ -362,6 +395,7 @@ run_scrna <- function(plan) {
     annotation$candidate <- !duplicated(annotation$cluster)
     save_table(annotation, "signature_scores.csv")
   }
+  progress_step("export")
   saveRDS(object, "cells.rds")
   list(method = "Seurat", input_cells = ncol(counts), retained_cells = sum(keep),
        clusters = length(levels(cluster)), input_genes = nrow(counts), marker_rows = nrow(markers),
@@ -385,12 +419,14 @@ tryCatch({
     source(file.path(dirname(entry), modules[[plan$kind]]), local = TRUE)
   }
   set.seed(plan$seed)
+  progress_step("load")
   summary <- switch(plan$kind,
                     edger = run_bulk(plan),
                     "limma-voom" = run_bulk(plan),
                     batch = run_batch(plan),
                     pathway = c(list(method = "hypergeometric ORA", alpha = plan$alpha),
-                                run_pathways(table_file("statistics.txt"), plan$alpha)),
+                                run_pathways(table_file("statistics.txt"), plan$alpha,
+                                             standalone = TRUE)),
                     scrna = run_scrna(plan),
                     spatial = run_spatial(plan),
                     proteomics = run_proteomics(plan),
@@ -398,6 +434,7 @@ tryCatch({
                     paper = if (identical(plan$paper_id, "law-rnaseq123-v2")) run_paper_law() else
                       fail("RESEARCH_PAPER_UNKNOWN"),
                     fail("RESEARCH_INPUT_INVALID"))
+  progress_step("environment")
   summary$R <- paste(R.version$major, R.version$minor, sep = ".")
   jsonlite::write_json(summary, "analysis_summary.json", auto_unbox = TRUE, pretty = TRUE,
                        na = "null")

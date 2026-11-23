@@ -59,6 +59,7 @@ law_mds <- function(expression, metadata, static) {
        lane_margin = law_mds_margin(coordinates[, 3L, drop = FALSE], metadata$lane))
 }
 law_fit <- function(counts, metadata, annotation) {
+  progress_step("figure4")
   design <- stats::model.matrix(~0 + group + lane, data = metadata)
   colnames(design) <- sub("^group", "", colnames(design))
   contrasts <- limma::makeContrasts(BasalvsLP = Basal - LP, BasalvsML = Basal - ML,
@@ -74,6 +75,7 @@ law_fit <- function(counts, metadata, annotation) {
   decisions <- limma::decideTests(treat, method = "separate", adjust.method = "BH", p.value = .05)
   bayes_calls <- limma::decideTests(ebayes, method = "separate", adjust.method = "BH", p.value = .05)
   plot_file("figure-4b.png", function() limma::plotSA(ebayes))
+  progress_step("figure5")
   plot_file("figure-5.png", function() limma::vennDiagram(decisions[, 1:2],
             circle.col = c("turquoise", "salmon")))
   overlap <- c(sum(decisions[, 1L] != 0 & decisions[, 2L] == 0),
@@ -208,6 +210,7 @@ run_paper_law <- function() {
   versions <- setNames(lapply(c("edgeR", "limma", "gplots", "RColorBrewer"), package),
                       c("edgeR", "limma", "gplots", "RColorBrewer"))
   input <- count_inputs("group")
+  progress_step("qc")
   metadata <- input$metadata
   metadata$group <- factor(metadata$group, levels = c("Basal", "LP", "ML"))
   metadata$lane <- factor(metadata$lane, levels = c("L004", "L006", "L008"))
@@ -217,6 +220,7 @@ run_paper_law <- function() {
   if (!all(c("feature_id", "symbol", "chromosome") %in% names(annotation)) ||
       anyDuplicated(annotation$feature_id)) fail("RESEARCH_PAPER_INPUT_INVALID")
 
+  progress_step("figure1")
   dge <- edgeR::DGEList(input$counts)
   library_sizes <- unname(dge$samples$lib.size)
   raw <- edgeR::cpm(dge, log = TRUE, prior.count = .25)
@@ -229,6 +233,7 @@ run_paper_law <- function() {
   save_table(raw_density, "raw-density.csv")
   save_table(filtered_density, "filtered-density.csv")
 
+  progress_step("figure2")
   altered <- clean
   altered$counts[, 1L] <- ceiling(altered$counts[, 1L] * .05)
   altered$counts[, 2L] <- altered$counts[, 2L] * 5
@@ -240,6 +245,7 @@ run_paper_law <- function() {
   save_table(data.frame(stage = rep(c("before", "after"), each = 9L), rbind(before, after)),
              "normalization-boxplots.csv")
 
+  progress_step("figure3")
   dge_tmm <- edgeR::normLibSizes(clean, method = "TMM")
   save_table(data.frame(metadata, raw_library_size = library_sizes,
                         filtered_library_size = dge_tmm$samples$lib.size,
@@ -249,9 +255,13 @@ run_paper_law <- function() {
   # The PDF and the separately hosted Glimma data use different prior counts.
   mds <- law_mds(edgeR::cpm(dge_tmm, log = TRUE, prior.count = 2), metadata, FALSE)
   model <- law_fit(dge_tmm, metadata, annotation)
+  progress_step("figure6")
   md <- law_md(model, dge_tmm, metadata)
+  progress_step("figure7")
   heatmap_groups <- law_heatmap(model, metadata, annotation)
+  progress_step("figure8")
   camera <- law_camera(model)
+  progress_step("export")
   jsonlite::write_json(list(
     mds = mds, mds_static = static_mds$scores,
     md = list(rows = md$rows, expression = md$expression, raw_counts = md$raw_counts,

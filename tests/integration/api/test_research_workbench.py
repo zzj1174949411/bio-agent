@@ -55,6 +55,10 @@ def finish(client, root, draft):
         state = client.get(url).json()
         if state["status"] not in {"QUEUED", "RUNNING"}:
             assert state["status"] == "COMPLETED", state
+            progress = state["progress"]
+            assert progress is not None, state
+            assert progress["completed_steps"] == progress["total_steps"]
+            assert all(step["state"] == "COMPLETED" for step in progress["steps"])
             files = {}
             for artifact in state["artifacts"]:
                 name = artifact["name"]

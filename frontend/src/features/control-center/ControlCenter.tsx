@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/client';
-import { sourceNames, type ControlSnapshot, type TaskStatus } from '../../api/controlCenter';
+import { sourceNames, taskStage, type ControlSnapshot, type TaskProgress, type TaskStatus } from '../../api/controlCenter';
 import './control-center.css';
 import './status-colors.css';
 import { KnowledgeOperations } from './KnowledgeOperations';
@@ -12,6 +12,22 @@ const labels: Record<TaskStatus, string> = {
 const availability = { AVAILABLE: '可读取', DEGRADED: '存在数据问题', UNAVAILABLE: '不可读取' };
 const evidence = { VERIFIED: 'manifest 一致性已核验', INDEX_ONLY: '运行索引记录', INVALID: '记录校验未通过', SOURCE_RECORD: '来源持久化状态记录' };
 const stamp = (value: string | null) => value ? new Date(value).toLocaleString() : '来源未提供';
+const stepNames = {
+  PENDING: '尚未开始', STARTING: '正在启动', RUNNING: '正在执行', COMPLETED: '已完成',
+  FAILED: '失败于此步', CANCELLED: '已取消', INTERRUPTED: '中断于此步', NEEDS_REVIEW: '等待核验',
+};
+
+function StepDetails({ progress }: { progress: TaskProgress }) {
+  return <section aria-label="分步执行记录" className="control-progress">
+    <h3>执行步骤</h3>
+    <p>已完成 {progress.completed_steps} / {progress.total_steps} 步</p>
+    <ol className="control-progress-steps">{progress.steps.map(step => <li key={step.id} data-step-state={step.state}>
+      <strong>{step.title}</strong><span>{stepNames[step.state]}</span>
+      {step.started_at && <small>开始于 {stamp(step.started_at)}</small>}
+      {step.finished_at && <small>结束于 {stamp(step.finished_at)}</small>}
+    </li>)}</ol>
+  </section>;
+}
 
 export function ControlCenter({ api, onClose }: { api: ApiClient; onClose: () => void }) {
   const [tab,setTab] = useState<'tasks'|'knowledge'>('tasks');
@@ -60,8 +76,29 @@ export function TaskMonitor({api}:{api:ApiClient}) {
       <p className="control-caption">这是来源状态快照，不证明进程仍存活。无可靠计数时不显示百分比；“解析完成”仍需等待索引。</p>
       <div className="control-filters"><label>任务来源<select aria-label="任务来源" value={source} onChange={event => setSource(event.target.value)}><option value="">全部来源</option>{snapshot.sources.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><label>任务状态<select aria-label="任务状态" value={status} onChange={event => setStatus(event.target.value)}><option value="">全部状态</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><span>{tasks.length} 条记录</span></div>
       {!tasks.length && <p className="control-empty">{snapshot.tasks.length ? '没有符合筛选条件的任务。' : '当前可读取来源没有任务记录。'}</p>}
-      <div className="control-body"><ul className="control-tasks" aria-label="任务列表">{tasks.map(task => <li key={task.id}><div><span className="control-badge control-status" data-status={task.status}>{labels[task.status]}</span><span>{sourceNames[task.source_id]}</span></div><button aria-label={`查看任务 ${task.native_id}`} aria-pressed={selected === task.id} onClick={() => setSelected(task.id)}>{task.native_id}</button><small>来源更新：{stamp(task.updated_at)}</small></li>)}</ul>
-      {detail && <aside className="control-detail" aria-label="任务详情"><h2>任务详情</h2><dl><dt>任务 ID</dt><dd>{detail.native_id}</dd><dt>原始状态</dt><dd>{detail.raw_status}</dd><dt>当前阶段</dt><dd>{detail.stage}</dd><dt>QC</dt><dd>{detail.qc_status ?? '未提供'}</dd><dt>记录依据</dt><dd>{evidence[detail.evidence_status]}</dd><dt>来源更新时间</dt><dd>{stamp(detail.updated_at)}</dd><dt>执行开始时间</dt><dd>{detail.started_at ? stamp(detail.started_at) : '来源未提供'}</dd></dl><p>本页只查看状态。审批和执行操作保留在原分析流程。</p></aside>}</div>
+      <div className="control-body">
+        <ul className="control-tasks" aria-label="任务列表">{tasks.map(task => <li key={task.id}>
+          <div className="control-task-heading">
+            <button aria-label={`查看任务 ${task.title || task.native_id}`} aria-pressed={selected === task.id} onClick={() => setSelected(task.id)}>{task.title || task.native_id}</button>
+            <span className="control-badge control-status" data-status={task.status}>{labels[task.status]}</span>
+          </div>
+          {task.project_title && <p className="control-task-context">{[task.project_title, task.conversation_title].filter(Boolean).join(' / ')}</p>}
+          <p className="control-task-stage"><span>当前步骤</span><strong>{taskStage(task)}</strong></p>
+          <div className="control-task-footer">
+            {task.progress && <span>已完成 {task.progress.completed_steps} / {task.progress.total_steps} 步</span>}
+            {task.artifact_count != null && <span>{task.artifact_count} 个产物</span>}
+            <span>{sourceNames[task.source_id]}</span><span>最近进展 {stamp(task.updated_at)}</span>
+          </div>
+        </li>)}</ul>
+        {detail && <aside className="control-detail" aria-label="任务详情">
+          <h2>{detail.title || '任务详情'}</h2>
+          {detail.project_title && <p>{[detail.project_title, detail.conversation_title].filter(Boolean).join(' / ')}</p>}
+          <p className="control-task-stage"><span>当前步骤</span><strong>{taskStage(detail)}</strong></p>
+          {detail.progress ? <StepDetails progress={detail.progress} /> : <p>此记录尚无分步执行时间。</p>}
+          <dl><dt>任务 ID</dt><dd>{detail.native_id}</dd><dt>原始状态</dt><dd>{detail.raw_status}</dd><dt>QC</dt><dd>{detail.qc_status ?? '未提供'}</dd><dt>记录依据</dt><dd>{evidence[detail.evidence_status]}</dd><dt>来源更新时间</dt><dd>{stamp(detail.updated_at)}</dd><dt>执行开始时间</dt><dd>{detail.started_at ? stamp(detail.started_at) : '来源未提供'}</dd></dl>
+          <p>本页只查看状态。审批和执行操作保留在原分析流程。</p>
+        </aside>}
+      </div>
     </>}
   </>;
 }

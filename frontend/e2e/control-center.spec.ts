@@ -56,3 +56,42 @@ for (const width of [1280, 390]) test(`control center sources, filtering and off
   await expect(page.getByRole('alert')).toHaveText('连接中断，以下为历史快照。');
   await expect(page.getByRole('button', { name: `查看任务 ${identity}` })).toBeVisible();
 });
+
+for (const width of [1280, 390]) test(`named task steps update with real snapshot fields ${width}px`, async ({ page }) => {
+  await page.setViewportSize({width,height:1000});
+  let current = 1;
+  const stamp = '2026-11-23T07:00:00Z';
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/control-center/snapshot')) {
+      return route.fulfill({json:{observed_at:stamp,
+        sources:[{id:'research',label:'Bio-Agent 分析流程',availability:'AVAILABLE',observed_at:stamp,issue_count:0,truncated:false,error_code:null}],
+        tasks:[{id:'research:fixture',native_id:'fixture',source_id:'research',kind:'research',
+          title:'GSE63310 · Law v2 全图复现',project_title:'论文方法验证',conversation_title:'GSE63310',
+          status:'RUNNING',raw_status:'RUNNING',stage:current===1?'低表达过滤':'limma-voom 拟合',
+          updated_at:stamp,started_at:null,qc_status:null,evidence_status:'SOURCE_RECORD',
+          progress:{updated_at:stamp,completed_steps:current,total_steps:3,steps:
+            ['读取原始计数','低表达过滤','limma-voom 拟合'].map((title,index)=>({id:`s${index}`,title,
+              state:index<current?'COMPLETED':index===current?'RUNNING':'PENDING',
+              started_at:index<=current?stamp:null,finished_at:index<current?stamp:null}))},
+        }],counts:{PREPARING:0,WAITING:0,QUEUED:0,RUNNING:1,SUCCEEDED:0,FAILED:0,CANCELLED:0,UNKNOWN:0}}});
+    }
+    if (url.pathname.endsWith('/control-center/knowledge')) return route.fulfill({json:{observed_at:stamp,bases:[],scope_total:0,status_counts:{},items:[],filtered_total:0,bases_truncated:false,limit:5,offset:0}});
+    return route.fulfill({json:{items:[]}});
+  });
+  await page.goto('/control-center/');
+  await expect(page.locator('.wall-recent')).toContainText('GSE63310 · Law v2 全图复现');
+  await page.getByRole('tab',{name:'任务监控',exact:true}).click();
+  const list = page.getByLabel('任务列表');
+  await expect(list).toContainText('论文方法验证 / GSE63310');
+  await expect(list).toContainText('低表达过滤');
+  await expect(list).toContainText('已完成 1 / 3 步');
+  await page.getByRole('button',{name:'查看任务 GSE63310 · Law v2 全图复现',exact:true}).click();
+  await expect(page.getByLabel('分步执行记录')).toContainText('尚未开始');
+  current=2;
+  await page.getByRole('button',{name:'刷新任务',exact:true}).click();
+  await expect(list).toContainText('已完成 2 / 3 步');
+  await expect(list.locator('.control-task-stage')).toContainText('limma-voom 拟合');
+  await expect(page.getByLabel('分步执行记录').locator('[data-step-state="RUNNING"]')).toContainText('limma-voom 拟合');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});

@@ -83,3 +83,26 @@ test('research and workflow tasks keep their source labels and source record evi
   expect(screen.queryByRole('button', { name: '查看任务 paper' })).toBeNull();
   expect(screen.getByRole('button', { name: '查看任务 flow' })).toBeTruthy();
 });
+
+test('task rows identify the research and show its actual current operation', async () => {
+  const current = { ...snapshot.tasks[0], source_id: 'research', title: 'Law v2 论文逐图复现',
+    project_title: '论文验证', conversation_title: 'GSE63310',
+    progress: { completed_steps: 1, total_steps: 3, updated_at: snapshot.observed_at, steps: [
+      { id: 'load', title: '读取原始计数', state: 'COMPLETED', started_at: snapshot.observed_at, finished_at: snapshot.observed_at },
+      { id: 'qc', title: '低表达过滤与样本检查', state: 'RUNNING', started_at: snapshot.observed_at, finished_at: null },
+      { id: 'fit', title: 'limma-voom 拟合', state: 'PENDING', started_at: null, finished_at: null },
+    ] },
+  };
+  const api = { controlSnapshot: vi.fn().mockResolvedValue({ ...snapshot, tasks: [current] }) } as unknown as ApiClient;
+  render(<ControlCenter api={api} onClose={() => {}} />);
+  const open = await screen.findByRole('button', { name: '查看任务 Law v2 论文逐图复现' });
+  const list = within(screen.getByLabelText('任务列表'));
+  expect(list.getByText('论文验证 / GSE63310')).toBeTruthy();
+  expect(list.getByText('低表达过滤与样本检查')).toBeTruthy();
+  expect(list.getByText('已完成 1 / 3 步')).toBeTruthy();
+  fireEvent.click(open);
+  const detail = within(screen.getByLabelText('任务详情'));
+  expect(detail.getByText('limma-voom 拟合')).toBeTruthy();
+  expect(detail.getByText('尚未开始')).toBeTruthy();
+  expect(detail.getByText('正在执行')).toBeTruthy();
+});

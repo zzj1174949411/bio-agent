@@ -2,6 +2,7 @@ run_proteomics <- function(plan) {
   version <- package("limma")
   raw <- table_file("abundances.txt")
   metadata <- table_file("metadata.txt")
+  progress_step("qc")
   if (names(raw)[1L] != "protein_id" || !all(c("sample_id", plan$factor) %in% names(metadata))) {
     fail("RESEARCH_INPUT_INVALID")
   }
@@ -30,6 +31,7 @@ run_proteomics <- function(plan) {
                       col = as.integer(condition) + 1L, ylab = "Missing abundance (%)",
                       las = 2, cex.names = min(1, 25 / length(ids)), main = "Sample missingness")
   })
+  progress_step("normalize")
   expression <- log2(abundance[keep, , drop = FALSE])
   if (plan$normalization == "median") {
     medians <- apply(expression, 2L, stats::median)
@@ -37,6 +39,7 @@ run_proteomics <- function(plan) {
   }
   design <- stats::model.matrix(~condition)
   check_design(design)
+  progress_step("fit")
   fit <- limma::eBayes(limma::lmFit(expression, design))
   table <- limma::topTable(fit, coef = 2L, number = Inf, sort.by = "none")
   result <- data.frame(feature_id = rownames(table), log2FoldChange = table$logFC,
@@ -44,6 +47,7 @@ run_proteomics <- function(plan) {
                        pvalue = table$P.Value, padj = table$adj.P.Val)
   result <- result[order(result$padj, result$feature_id), , drop = FALSE]
   significant <- is.finite(result$padj) & result$padj <= plan$alpha
+  progress_step("export")
   save_table(result, "differential.csv")
   save_table(result[significant, , drop = FALSE], "significant.csv")
   save_table(plot_pca(expression, condition, "pca.png", "Log2 abundance PCA"), "pca.csv")

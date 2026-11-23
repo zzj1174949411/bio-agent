@@ -71,6 +71,7 @@ spatial_gene <- function(plan, input, normalized, spots) {
 run_spatial <- function(plan) {
   versions <- list(Matrix = package("Matrix"), irlba = package("irlba"))
   input <- read_mex()
+  progress_step("qc")
   counts <- input$matrix
   positions <- read_positions()
   aligned <- match(colnames(counts), positions$barcode)
@@ -83,6 +84,7 @@ run_spatial <- function(plan) {
 
   retained <- spots[spots$retained, , drop = FALSE]
   selected <- counts[, spots$retained, drop = FALSE]
+  progress_step("normalize")
   normalized <- selected %*% Matrix::Diagonal(x = 10000 / retained$total_counts)
   normalized@x <- log1p(normalized@x)
   squares <- normalized
@@ -92,14 +94,17 @@ run_spatial <- function(plan) {
   variable <- head(variable[order(-variance[variable], input$ids[variable])], 500L)
   if (length(variable) < 3L) fail("RESEARCH_NO_VARIATION")
   components <- min(10L, length(variable) - 1L, nrow(retained) - 1L)
+  progress_step("pca")
   scores <- irlba::prcomp_irlba(
     Matrix::t(normalized[variable, , drop = FALSE]), n = components
   )$x
   groups <- min(as.integer(round(2 + 5 * plan$resolution)), nrow(unique(scores)))
   if (groups < 2L) fail("RESEARCH_NO_VARIATION")
+  progress_step("cluster")
   domains <- stats::kmeans(scores, centers = groups, nstart = 10L, iter.max = 100L)$cluster
   spots$domain <- NA_integer_
   spots$domain[spots$retained] <- domains
+  progress_step("export")
   save_table(spots, "spots.csv")
   save_table(data.frame(barcode = retained$barcode, scores), "pca.csv")
 
@@ -132,6 +137,7 @@ run_spatial <- function(plan) {
     ), software = versions
   )
   if (!is.null(plan$gene)) {
+    progress_step("spatial_gene")
     summary$software$RANN <- package("RANN")
     summary <- c(summary, spatial_gene(plan, input, normalized, retained))
   }
