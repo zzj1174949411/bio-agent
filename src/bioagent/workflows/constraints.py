@@ -101,7 +101,8 @@ def requested_tool(text: str) -> ToolConstraint | None:
 
 
 def _check_candidate(
-    capability: Capability | None, constraint: ToolConstraint, input_kind: InputKind
+    capability: Capability | None, constraint: ToolConstraint, input_kind: InputKind,
+    *, workflow_only: bool = False,
 ) -> ToolReason | None:
     if capability is None:
         return "TOOL_UNKNOWN"
@@ -113,16 +114,19 @@ def _check_candidate(
         return "TOOL_VERSION_UNAVAILABLE"
     if capability.status != "verified":
         return "TOOL_NOT_VERIFIED"
+    if workflow_only and capability.dispatch != "workflow":
+        return "TOOL_UNAVAILABLE"
     if input_kind not in capability.input_kinds:
         return "TOOL_INPUT_UNSUPPORTED"
     return None
 
 
 def check_tool(
-    catalog: CapabilityCatalog, constraint: ToolConstraint, input_kind: InputKind
+    catalog: CapabilityCatalog, constraint: ToolConstraint, input_kind: InputKind,
+    *, workflow_only: bool = False,
 ) -> ToolCheck:
     preferred = catalog.get(constraint.tool_id or BUILTIN_TOOL)
-    reason = _check_candidate(preferred, constraint, input_kind)
+    reason = _check_candidate(preferred, constraint, input_kind, workflow_only=workflow_only)
     if reason is None:
         return ToolCheck(selected=preferred)
     if constraint.mode == "preferred" and reason != "TOOL_REVISION_CHANGED":

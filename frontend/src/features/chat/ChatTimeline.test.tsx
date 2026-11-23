@@ -47,3 +47,22 @@ test("same-turn continuation keeps the search before the follow-up and collapses
   expect(restored.querySelector("details")).not.toHaveAttribute("open");
   expect(restored.compareDocumentPosition(screen.getByText("latest answer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+test("restored downloads stay between the selection message and the inspection reply", () => {
+  const messages: Message[] = [
+    { id: "u1", role: "user", content: "搜索数据", turn_id: "shared", partial: false, dataset_ids: [] },
+    { id: "a1", role: "assistant", content: "找到一项", turn_id: "shared", partial: false, dataset_ids: [] },
+    { id: "u2", role: "user", content: "选第一个", turn_id: "shared", partial: false, dataset_ids: [] },
+    { id: "a2", role: "assistant", content: "报告文件类型", turn_id: "shared", partial: false, dataset_ids: [] },
+  ];
+  const geo = {
+    source: { id: "source", accession: "GSE12345", status: "AWAITING_SELECTION", source: { candidates: [], samples: [] } },
+    sourceTurnId: "shared", imported: null, onConfirm: vi.fn(), confirmedUnknown: false,
+    downloads: [{ id: "file", source_id: "source", status: "DOWNLOADED", user_message_id: "u2",
+      bytes_downloaded: 512, inspection: { summary: "文件已识别为 TPM 表" } }],
+  };
+  render(<ChatTimeline messages={messages} geo={geo as never} />);
+  const inspection = screen.getByText("文件已识别为 TPM 表");
+  expect(screen.getByText("选第一个").compareDocumentPosition(inspection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(inspection.compareDocumentPosition(screen.getByText("报告文件类型")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

@@ -10,16 +10,25 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from html import escape
+from importlib.metadata import distributions
 from pathlib import Path
+from platform import python_version
+from tempfile import TemporaryDirectory
 from threading import RLock
+from time import monotonic
 from typing import Annotated, Literal, Self
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, model_validator
 
+from bioagent.datasets.parser import load_dataset
+from bioagent.datasets.validator import validate_dataset
+from bioagent.domain.plans import Comparison
 from bioagent.domain.progress import TaskProgress
 from bioagent.execution.job_runner import LocalJobRunner
 from bioagent.execution.r_runner import RExecutionCancelledError, RRunner, RRunnerError
+from bioagent.geo.service import GeoImportService, GeoServiceError
+from bioagent.services.research_inputs import ResearchInputError, prepare_input
 from bioagent.services.research_paper_report import (
     DATA_ARTIFACTS,
     VIEW_SCRIPT,
@@ -28,6 +37,7 @@ from bioagent.services.research_paper_report import (
 )
 from bioagent.services.research_papers import PaperInputError, prepare_paper_inputs, read_paper
 from bioagent.services.research_progress import load_progress, record_progress, research_steps
+from bioagent.workflows.capabilities import BULK_DIFFERENTIAL_EXPRESSION, Capability
 
 UPLOAD_BYTES = 32 * 1024 * 1024
 FILES = {
@@ -69,12 +79,41 @@ _EXPECTED = {
     "scrna": {"qc.csv", "qc.png", "clusters.csv", "pca.csv", "features.csv", "umap.png",
               "markers.csv", "cells.rds"},
 }
+_PACKAGES = {
+    "edger": ("edgeR", "limma", "statmod"),
+    "limma-voom": ("edgeR", "limma", "statmod"),
+    "batch": ("edgeR", "limma"),
+    "pathway": (),
+    "scrna": ("Seurat", "Matrix", "uwot", "igraph"),
+    "spatial": ("Matrix", "irlba", "RANN"),
+    "proteomics": ("limma",),
+    "genome": (),
+    "paper": ("edgeR", "limma", "gplots", "RColorBrewer", "statmod"),
+}
+_METHOD_PACKAGE = {
+    "edger": "edgeR", "limma-voom": "limma", "batch": "limma", "scrna": "Seurat",
+    "spatial": "Matrix", "proteomics": "limma", "paper": "edgeR",
+}
+_INPUTS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "edger": (frozenset({"counts", "metadata"}), frozenset({"gene_sets"})),
+    "limma-voom": (frozenset({"counts", "metadata"}), frozenset({"gene_sets"})),
+    "batch": (frozenset({"counts", "metadata"}), frozenset()),
+    "pathway": (frozenset({"statistics", "gene_sets"}), frozenset()),
+    "scrna": (frozenset({"matrix", "features", "barcodes"}), frozenset({"gene_sets"})),
+    "spatial": (frozenset({"matrix", "features", "barcodes", "positions"}), frozenset()),
+    "proteomics": (frozenset({"abundance", "metadata"}), frozenset()),
+    "genome": (frozenset({"vcf"}), frozenset()),
+    "paper": (frozenset({
+        "counts", "metadata", "paper_annotations", "paper_reference", "paper_gene_sets",
+    }), frozenset()),
+}
 
 
 class ResearchError(ValueError):
-    def __init__(self, code: str, status: int = 422) -> None:
+    def __init__(self, code: str, status: int = 422, *, detail: str | None = None) -> None:
         self.code = code
         self.status = status
+        self.detail = detail
         super().__init__(code)
 
 
@@ -167,7 +206,9 @@ ResearchPlan = Annotated[
 ]
 _MODULES = {"spatial": "spatial.R", "proteomics": "proteomics.R", "genome": "genome.R"}
 PLAN = TypeAdapter[ResearchPlan](ResearchPlan)
-State = Literal["AWAITING_APPROVAL", "QUEUED", "RUNNING", "COMPLETED", "FAILED", "INTERRUPTED"]
+State = Literal[
+    "AWAITING_APPROVAL", "QUEUED", "RUNNING", "COMPLETED", "FAILED", "INTERRUPTED", "CANCELLED",
+]
 
 
 class ResearchArtifact(_Model):
@@ -185,6 +226,20 @@ class ResearchSource(_Model):
     download_sha256: Digest
 
 
+class ResearchChatBinding(_Model):
+    turn_id: UUID
+    input_revision: int
+    user_message_id: UUID
+    goal: str
+    rationale: str
+    source_id: UUID | None = None
+    files: dict[str, tuple[UUID, Digest]]
+    environment: dict[str, str]
+    file_urls: dict[str, str]
+    mapped_import_id: UUID | None = None
+    selection_hash: Digest | None = None
+
+
 class ResearchRun(_Model):
     id: UUID
     chat: UUID
@@ -193,6 +248,7 @@ class ResearchRun(_Model):
     script_sha256: Digest
     digest: Digest
     source: ResearchSource | None = None
+    chat_binding: ResearchChatBinding | None = None
     status: State = "AWAITING_APPROVAL"
     created_at: datetime
     approved_at: datetime | None = None
@@ -217,33 +273,20 @@ def _file_hash(path: Path) -> str:
         return digest.hexdigest()
 
 
-def expected_uploads(plan: ResearchPlan) -> tuple[set[str], set[str]]:
-    if isinstance(plan, BulkPlan):
-        return {"counts", "metadata"}, {"gene_sets"}
-    if isinstance(plan, BatchPlan):
-        return {"counts", "metadata"}, set()
-    if isinstance(plan, CellPlan):
-        return {"matrix", "features", "barcodes"}, {"gene_sets"}
-    if isinstance(plan, SpatialPlan):
-        return {"matrix", "features", "barcodes", "positions"}, set()
-    if isinstance(plan, ProteomicsPlan):
-        return {"abundance", "metadata"}, set()
-    if isinstance(plan, GenomePlan):
-        return {"vcf"}, set()
-    if isinstance(plan, PaperPlan):
-        return {
-            "counts", "metadata", "paper_annotations", "paper_reference", "paper_gene_sets",
-        }, set()
-    return {"statistics", "gene_sets"}, set()
+def expected_uploads(plan: ResearchPlan) -> tuple[frozenset[str], frozenset[str]]:
+    return _INPUTS[plan.kind]
 
 
 def _digest(
     plan: ResearchPlan, hashes: Mapping[str, str], script_sha256: str,
     source: ResearchSource | None = None,
+    binding: ResearchChatBinding | None = None,
 ) -> str:
     payload = {"plan": plan.model_dump(mode="json"), "inputs": hashes, "script": script_sha256}
     if source is not None:
         payload["source"] = source.model_dump(mode="json")
+    if binding is not None:
+        payload["chat_binding"] = binding.model_dump(mode="json")
     return sha256(json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     ).encode()).hexdigest()
@@ -319,7 +362,83 @@ class ResearchService:
             project_root=project_root, workspace_root=self._root, rscript=rscript
         )
         self._lock = RLock()
+        self._geo: GeoImportService | None = None
+        self._selected_source: Callable[[UUID], UUID | None] | None = None
+        self._published_turn: Callable[[ResearchChatBinding], bool] | None = None
+        self._runtime: tuple[float, dict[str, str]] = (float("-inf"), {})
+        self._python = {
+            distribution.metadata["Name"]: distribution.version
+            for distribution in distributions() if distribution.metadata["Name"]
+        }
         self._recover()
+
+    def bind_geo(
+        self, geo: GeoImportService, selected_source: Callable[[UUID], UUID | None],
+        published_turn: Callable[[ResearchChatBinding], bool],
+    ) -> None:
+        self._geo = geo
+        self._selected_source = selected_source
+        self._published_turn = published_turn
+
+    def _r_versions(self, *, refresh: bool = False) -> dict[str, str]:
+        if refresh or monotonic() - self._runtime[0] > 30:
+            self._runtime = monotonic(), self._runner.package_versions()
+        return self._runtime[1]
+
+    def capabilities(self) -> dict[str, object]:
+        versions = self._runtime[1]
+        return {
+            "r_available": "R" in versions,
+            "r_version": versions.get("R"),
+            "python_version": python_version(),
+            "python_packages": dict(sorted(self._python.items())[:180]),
+            "r_packages": dict(sorted(versions.items())[:180]),
+            "registered": [{
+                "method": kind,
+                "registered_adapter": "research" if kind != "deseq2" else "analysis",
+                "required": list(dependencies),
+                "missing": [package for package in dependencies if package not in versions],
+                "installed": {package: versions[package] for package in dependencies
+                              if package in versions},
+                "required_files": sorted(_INPUTS.get(kind, _INPUTS["batch"])[0]),
+                "optional_files": sorted(_INPUTS.get(kind, _INPUTS["batch"])[1]),
+            } for kind, packages in {**_PACKAGES, "deseq2": ("DESeq2",)}.items()
+                for dependencies in [("R", "jsonlite", *packages)]],
+        }
+
+    def refresh_capabilities(self) -> None:
+        self._r_versions()
+
+    def registered_capabilities(self) -> tuple[Capability, ...]:
+        versions = self._r_versions()
+        capabilities = []
+        for kind, packages in _PACKAGES.items():
+            required = ("R", "jsonlite", *packages)
+            bulk = kind in {"edger", "limma-voom"}
+            inputs, optional = _INPUTS[kind]
+            capabilities.append(Capability(
+                id=kind, label=_LABELS.get(kind, "Law RNAseq123 v2"),
+                status="verified" if set(required) <= versions.keys() else "unavailable",
+                version=versions.get(_METHOD_PACKAGE.get(kind, "R")),
+                tasks=(BULK_DIFFERENTIAL_EXPRESSION,) if bulk else (kind,),
+                input_kinds=("raw_counts",) if bulk or kind == "batch" else ("other",),
+                outputs=tuple(sorted(
+                    _EXPECTED.get(kind, set()) | {"report.html", "manifest.json"}
+                )),
+                environment=tuple(f"{name} {versions[name]}" if name in versions else name
+                                  for name in required),
+                dispatch="research", required_files=tuple(sorted(inputs)),
+                optional_files=tuple(sorted(optional)),
+            ))
+        return tuple(capabilities)
+
+    def _environment(self, plan: ResearchPlan, *, refresh: bool = False) -> dict[str, str]:
+        versions = self._r_versions(refresh=refresh)
+        packages = ("R", "jsonlite", *_PACKAGES[plan.kind])
+        missing = [package for package in packages if package not in versions]
+        if missing:
+            raise ResearchError("RESEARCH_PACKAGE_MISSING", detail="、".join(missing))
+        return {name: versions[name] for name in packages}
 
     def _script_files(self, plan: ResearchPlan) -> dict[str, str]:
         files = {self._script.name: _file_hash(self._script)}
@@ -367,7 +486,7 @@ class ResearchService:
 
     def create(
         self, chat: UUID, plan: ResearchPlan, uploads: Mapping[str, bytes],
-        *, source: ResearchSource | None = None,
+        *, source: ResearchSource | None = None, binding: ResearchChatBinding | None = None,
     ) -> ResearchRun:
         required, optional = expected_uploads(plan)
         if not required <= uploads.keys() or not uploads.keys() <= required | optional:
@@ -375,21 +494,143 @@ class ResearchService:
         if not all(uploads.values()) or sum(map(len, uploads.values())) > UPLOAD_BYTES:
             raise ResearchError("RESEARCH_UPLOAD_SIZE", 413)
         script_sha256 = self._fingerprint(plan)
-        identity = uuid4()
+        identity = uuid5(binding.turn_id, str(binding.input_revision)) if binding else uuid4()
         directory = self._directory(chat, identity)
-        directory.mkdir(parents=True)
-        hashes = {}
-        for name, content in uploads.items():
-            (directory / FILES[name]).write_bytes(content)
-            hashes[name] = sha256(content).hexdigest()
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        hashes = {name: sha256(content).hexdigest() for name, content in uploads.items()}
         run = ResearchRun(
             id=identity, chat=chat, plan=plan, input_hashes=hashes,
-            script_sha256=script_sha256, digest=_digest(plan, hashes, script_sha256, source),
-            source=source,
+            script_sha256=script_sha256,
+            digest=_digest(plan, hashes, script_sha256, source, binding),
+            source=source, chat_binding=binding,
             created_at=datetime.now(UTC),
         )
-        self._write(run)
+        with TemporaryDirectory(prefix=".research-", dir=directory.parent) as temporary:
+            staging = Path(temporary) / "payload"
+            staging.mkdir()
+            for name, content in uploads.items():
+                (staging / FILES[name]).write_bytes(content)
+            (staging / "run.json").write_text(
+                run.model_dump_json(exclude={"progress"}), encoding="utf-8",
+            )
+            staging.rename(directory)
         return run
+
+    def propose_from_geo(
+        self, chat: UUID, plan: ResearchPlan, *, turn: UUID, revision: int, user_message: UUID,
+        goal: str, rationale: str, source_id: UUID, files: Mapping[str, UUID],
+        active: Callable[[], bool], mapped_import_id: UUID | None = None,
+        required_version: str | None = None,
+    ) -> ResearchRun:
+        if self._geo is None or self._selected_source is None:
+            raise ResearchError("RESEARCH_SOURCE_UNAVAILABLE")
+        if self._selected_source(chat) != source_id:
+            raise ResearchError("RESEARCH_SOURCE_CHANGED", 409)
+        required, optional = expected_uploads(plan)
+        mapped_slots = {"counts", "metadata"} if mapped_import_id else set()
+        if (files.keys() & mapped_slots or not required <= files.keys() | mapped_slots
+                or not files.keys() | mapped_slots <= required | optional):
+            raise ResearchError("RESEARCH_UPLOADS_INVALID")
+        if len(set(files.values())) != len(files):
+            raise ResearchError("RESEARCH_UPLOADS_INVALID")
+        uploads: dict[str, bytes] = {}
+        evidence: dict[str, tuple[UUID, str]] = {}
+        urls: dict[str, str] = {}
+        total = 0
+        mapping_digest = None
+        if mapped_import_id is not None:
+            try:
+                record = self._geo.mapped_inputs(chat, source_id, mapped_import_id)
+                source = self._geo.verified_download(chat, source_id, mapped_import_id)
+                mapped = {"counts": record.counts_path, "metadata": record.metadata_path}
+                if sum(path.stat().st_size for path in mapped.values()) > UPLOAD_BYTES:
+                    raise ResearchError("RESEARCH_UPLOAD_SIZE", 413)
+                if isinstance(plan, BulkPlan):
+                    dataset = load_dataset(record.counts_path, record.metadata_path)
+                    check = validate_dataset(dataset, Comparison(
+                        factor=plan.factor, numerator=plan.numerator, denominator=plan.denominator,
+                    ))
+                    if not check.is_valid:
+                        raise ResearchError("RESEARCH_INPUT_INVALID")
+                uploads.update({slot: path.read_bytes() for slot, path in mapped.items()})
+                if (sha256(uploads["counts"]).hexdigest() != record.counts_sha256
+                        or sha256(uploads["metadata"]).hexdigest() != record.metadata_sha256):
+                    raise ResearchError("RESEARCH_SOURCE_CHANGED", 409)
+            except GeoServiceError as error:
+                raise ResearchError(error.code) from error
+            total = sum(map(len, uploads.values()))
+            mapping_digest = record.selection_hash
+            evidence.update({slot: (mapped_import_id, record.raw_sha256) for slot in mapped})
+            urls.update({slot: source.candidate.url for slot in mapped})
+        for slot, identity in files.items():
+            try:
+                item = self._geo.verified_download(chat, source_id, identity)
+                if slot == "counts" and item.candidate.data_kind.value != "RAW_COUNTS":
+                    raise ResearchError("RESEARCH_COUNTS_REQUIRED")
+                with item.path.open("rb") as stream:
+                    raw = stream.read(UPLOAD_BYTES - total + 1)
+                if len(raw) > UPLOAD_BYTES - total:
+                    raise ResearchError("RESEARCH_UPLOAD_SIZE", 413)
+                if sha256(raw).hexdigest() != item.sha256:
+                    raise ResearchError("RESEARCH_SOURCE_CHANGED", 409)
+                content = prepare_input(slot, raw, UPLOAD_BYTES - total)
+            except (GeoServiceError, ResearchInputError) as error:
+                raise ResearchError(error.code) from error
+            total += len(content)
+            uploads[slot] = content
+            evidence[slot] = identity, item.sha256
+            urls[slot] = item.candidate.url
+        binding = ResearchChatBinding(
+            turn_id=turn, input_revision=revision, user_message_id=user_message,
+            goal=goal, rationale=rationale, source_id=source_id, files=evidence, file_urls=urls,
+            environment=self._environment(plan, refresh=True),
+            mapped_import_id=mapped_import_id, selection_hash=mapping_digest,
+        )
+        if required_version and (
+            binding.environment.get(_METHOD_PACKAGE.get(plan.kind, "R")) != required_version
+        ):
+            raise ResearchError("TOOL_VERSION_UNAVAILABLE")
+        return self._publish_chat_plan(chat, plan, uploads, binding, active)
+
+    def propose_paper(
+        self, chat: UUID, plan: PaperPlan, *, turn: UUID, revision: int, user_message: UUID,
+        user_text: str, goal: str, rationale: str, active: Callable[[], bool],
+    ) -> ResearchRun:
+        try:
+            paper = read_paper(plan.paper_id)
+            if paper.doi.casefold() not in user_text.casefold() and paper.id not in user_text:
+                raise ResearchError("RESEARCH_PAPER_SELECTION_REQUIRED")
+            environment = self._environment(plan, refresh=True)
+            uploads = prepare_paper_inputs(paper, self._root / ".paper-cache")
+        except PaperInputError as error:
+            raise ResearchError(error.code, error.status) from error
+        binding = ResearchChatBinding(
+            turn_id=turn, input_revision=revision, user_message_id=user_message, goal=goal,
+            rationale=rationale, files={}, file_urls={item.id: item.url for item in paper.sources},
+            environment=environment,
+        )
+        return self._publish_chat_plan(chat, plan, uploads, binding, active)
+
+    def _publish_chat_plan(
+        self, chat: UUID, plan: ResearchPlan, uploads: Mapping[str, bytes],
+        binding: ResearchChatBinding, active: Callable[[], bool],
+    ) -> ResearchRun:
+        identity = uuid5(binding.turn_id, str(binding.input_revision))
+        with self._lock:
+            if not active() or (binding.source_id is not None and (
+                self._selected_source is None or self._selected_source(chat) != binding.source_id
+            )):
+                raise ResearchError("RESEARCH_SOURCE_CHANGED", 409)
+            try:
+                existing = self.read(chat, identity)
+            except ResearchError as error:
+                if error.status != 404:
+                    raise
+            else:
+                if existing.chat_binding == binding and existing.plan == plan:
+                    return existing
+                raise ResearchError("RESEARCH_APPROVAL_CONFLICT", 409)
+            return self.create(chat, plan, uploads, binding=binding)
 
     def prepare_paper(self, chat: UUID, identity: str) -> ResearchRun:
         try:
@@ -448,18 +689,61 @@ class ResearchService:
     def _check_inputs(self, run: ResearchRun, directory: Path) -> None:
         if (
             self._fingerprint(run.plan) != run.script_sha256
-            or run.digest != _digest(run.plan, run.input_hashes, run.script_sha256, run.source)
+            or run.digest != _digest(
+                run.plan, run.input_hashes, run.script_sha256, run.source, run.chat_binding
+            )
         ):
             raise ResearchError("RESEARCH_INPUT_CHANGED", 409)
         for name, expected in run.input_hashes.items():
             path = directory / FILES[name]
             if not path.is_file() or path.is_symlink() or _file_hash(path) != expected:
                 raise ResearchError("RESEARCH_INPUT_CHANGED", 409)
+        binding = run.chat_binding
+        if binding is not None:
+            try:
+                current = self._environment(run.plan, refresh=True)
+            except ResearchError as error:
+                raise ResearchError("RESEARCH_ENVIRONMENT_CHANGED", 409) from error
+            if current != binding.environment:
+                raise ResearchError("RESEARCH_ENVIRONMENT_CHANGED", 409)
+            if binding.source_id is None:
+                return
+            if self._geo is None:
+                raise ResearchError("RESEARCH_SOURCE_CHANGED", 409)
+            if binding.mapped_import_id is not None:
+                try:
+                    mapped = self._geo.mapped_inputs(
+                        run.chat, binding.source_id, binding.mapped_import_id,
+                    )
+                except GeoServiceError as error:
+                    raise ResearchError("RESEARCH_SOURCE_CHANGED", 409) from error
+                if (mapped.selection_hash != binding.selection_hash
+                        or mapped.counts_sha256 != run.input_hashes["counts"]
+                        or mapped.metadata_sha256 != run.input_hashes["metadata"]):
+                    raise ResearchError("RESEARCH_SOURCE_CHANGED", 409)
+            for identity, expected in set(binding.files.values()):
+                try:
+                    actual = self._geo.verified_download(run.chat, binding.source_id, identity)
+                except GeoServiceError as error:
+                    raise ResearchError("RESEARCH_SOURCE_CHANGED", 409) from error
+                if actual.sha256 != expected:
+                    raise ResearchError("RESEARCH_SOURCE_CHANGED", 409)
 
     def approve(self, chat: UUID, identity: UUID, digest: str) -> ResearchRun:
         with self._lock:
             run = self.read(chat, identity)
             if digest != run.digest or run.status != "AWAITING_APPROVAL":
+                raise ResearchError("RESEARCH_APPROVAL_CONFLICT", 409)
+            if run.chat_binding is not None and (
+                self._published_turn is None
+                or not self._published_turn(run.chat_binding)
+                or (run.chat_binding.source_id is not None and (
+                    self._selected_source is None
+                    or self._selected_source(chat) != run.chat_binding.source_id
+                ))
+                or any(item.chat_binding and item.created_at > run.created_at
+                       for item in self.history(chat))
+            ):
                 raise ResearchError("RESEARCH_APPROVAL_CONFLICT", 409)
             self._check_inputs(run, self._directory(chat, identity))
             queued = run.model_copy(update={"status": "QUEUED", "approved_at": datetime.now(UTC)})
@@ -472,6 +756,17 @@ class ResearchService:
                 self._write(run)
                 raise ResearchError("RESEARCH_RUNNER_UNAVAILABLE", 503) from None
             return queued
+
+    def reject(self, chat: UUID, identity: UUID, digest: str) -> ResearchRun:
+        with self._lock:
+            run = self.read(chat, identity)
+            if digest != run.digest or run.status != "AWAITING_APPROVAL":
+                raise ResearchError("RESEARCH_APPROVAL_CONFLICT", 409)
+            cancelled = run.model_copy(update={
+                "status": "CANCELLED", "finished_at": datetime.now(UTC),
+            })
+            self._write(cancelled)
+            return cancelled
 
     def _run(self, run: ResearchRun, cancelled: Callable[[], bool]) -> None:
         directory = self._directory(run.chat, run.id)
@@ -555,6 +850,7 @@ class ResearchService:
             "plan": run.plan.model_dump(mode="json"), "inputs": run.input_hashes,
             "script_sha256": run.script_sha256, "script_files": self._script_files(run.plan),
             "source": run.source.model_dump(mode="json") if run.source else None,
+            "chat_binding": run.chat_binding.model_dump(mode="json") if run.chat_binding else None,
             **({"paper": paper.model_dump(mode="json")} if paper else {}),
             "summary": summary, "artifacts": [item.model_dump() for item in records],
         }, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -37,6 +37,10 @@ const preview = {
 const waitingTurn = { id: "turn-1", status: "WAITING_USER", run_id: "run-1", input_revision: 1, pending_input: null };
 const completedTurn = { ...waitingTurn, status: "COMPLETED" };
 const plan = { run_id: "run-1", plan_revision: 1, plan: { dataset_id: "dataset-1", comparison: { factor: "condition", numerator: "AD", denominator: "Control" }, options: { alpha: 0.05, lfc_shrink: true } } };
+const downloaded = { id: "import-1", source_id: "source-1", candidate_id: "candidate-1",
+  revision: 1, status: "DOWNLOADED", dataset_id: null, error_code: null, preview: null,
+  raw_sha256: "c".repeat(64), bytes_downloaded: 512,
+  inspection: { summary: "已读取下载文件" } };
 
 async function mockSearchWorkflow(page: Page) {
   let searchRequested = false;
@@ -45,6 +49,7 @@ async function mockSearchWorkflow(page: Page) {
   let approved = false;
   let searchEventSent = false;
   let selectionEventSent = false;
+  let importEventSent = false;
   let conversationSelections = 0;
   let mappingEventSent = false;
   let eventPoll = 0;
@@ -66,6 +71,8 @@ async function mockSearchWorkflow(page: Page) {
         ? (() => { searchEventSent = true; return `id: ${eventPoll}\nevent: geo.search.updated\ndata: ${JSON.stringify({ id: "search-1" })}\n\n`; })()
         : selected && !selectionEventSent
           ? (() => { selectionEventSent = true; return `id: ${eventPoll}\nevent: geo.source\ndata: ${JSON.stringify({ source_id: "source-1", turn_id: "turn-1" })}\n\n`; })()
+        : conversationSelections && !importEventSent
+          ? (() => { importEventSent = true; return `id: ${eventPoll}\nevent: geo.updated\ndata: ${JSON.stringify({ id: "import-1", resource: "import", status: "DOWNLOADED", turn_id: "turn-1" })}\n\n`; })()
         : mappingSubmitted && !mappingEventSent
           ? (() => { mappingEventSent = true; return `id: ${eventPoll}\nevent: input.required\ndata: ${JSON.stringify({ turn_id: "turn-1" })}\n\n`; })()
         : approved ? `id: ${eventPoll}\nevent: turn.completed\ndata: ${JSON.stringify({ turn_id: "turn-1" })}\n\n` : "";
@@ -81,7 +88,10 @@ async function mockSearchWorkflow(page: Page) {
     if (path.endsWith("/geo/searches/search-1") && request.method() === "GET") return route.fulfill({ json: selected ? { ...search, status: "SELECTED", revision: 4, source_id: "source-1" } : search });
     if (path.endsWith("/geo/searches/search-1/selection") && request.method() === "POST") { selected = true; return route.fulfill({ json: { ...search, status: "SELECTED", revision: 4, source_id: "source-1" } }); }
     if (path.endsWith("/geo/sources/source-1") && request.method() === "GET") return route.fulfill({ json: { id: "source-1", accession: "GSE12345", status: "AWAITING_SELECTION", revision: 1, source } });
-    if (path.endsWith("/geo/sources/source-1/imports") && request.method() === "POST") { importRequests += 1; return route.fulfill({ status: 202, json: { id: "import-1", source_id: "source-1", candidate_id: "candidate-1", revision: 1, status: "AWAITING_MAPPING", dataset_id: null, error_code: null, preview, raw_sha256: "c".repeat(64), bytes_downloaded: 512 } }); }
+    if (path.endsWith("/geo/sources/source-1/imports") && request.method() === "GET") return route.fulfill({ json: conversationSelections ? [downloaded] : [] });
+    if (path.endsWith("/geo/sources/source-1/imports") && request.method() === "POST") { importRequests += 1; return route.fulfill({ status: 202, json: downloaded }); }
+    if (path.endsWith("/geo/imports/import-1") && request.method() === "GET") return route.fulfill({ json: downloaded });
+    if (path.endsWith("/geo/imports/import-1/mapping") && request.method() === "POST") return route.fulfill({ json: { ...downloaded, status: "AWAITING_MAPPING", preview } });
     if (path.endsWith("/geo/imports/import-1/selection") && request.method() === "POST") { mappingSubmitted = true; return route.fulfill({ status: 202, json: { id: "import-1", source_id: "source-1", candidate_id: "candidate-1", revision: 1, status: "READY", dataset_id: "dataset-1", error_code: null, preview, raw_sha256: "c".repeat(64), bytes_downloaded: 512 } }); }
     if (path.endsWith("/runs/run-1/plan")) return route.fulfill({ json: plan });
     if (path.endsWith("/runs/run-1") && request.method() === "GET") { if (approved) runReadsAfterApproval += 1; const completed = approved && runReadsAfterApproval > 1; return route.fulfill({ json: { status: completed ? "COMPLETED" : approved ? "RUNNING" : "AWAITING_APPROVAL", qc_status: completed ? "PASS" : null, report_url: completed ? "/api/v1/runs/run-1/artifacts/report" : null } }); }
@@ -93,7 +103,7 @@ async function mockSearchWorkflow(page: Page) {
   return { imports: () => importRequests, conversationSelections: () => conversationSelections };
 }
 
-test("keyword GEO search requires selection and raw-count confirmation before approval", async ({ page }) => {
+test("keyword GEO search downloads before the user confirms counts for mapping", async ({ page }) => {
   test.setTimeout(30_000);
   const requests = await mockSearchWorkflow(page);
   await page.goto("/agent/", { waitUntil: "domcontentloaded" });
@@ -108,12 +118,13 @@ test("keyword GEO search requires selection and raw-count confirmation before ap
   expect(requests.imports()).toBe(0);
   await page.getByRole("button", { name: "检查 GSE12345 的可分析文件" }).click();
   await expect(page.getByRole("heading", { name: "GEO 来源" })).toBeVisible();
-  await page.getByRole("checkbox", { name: "确认 GSE12345_counts.csv 是原始 counts" }).check();
   await page.getByRole("button", { name: "下载 GSE12345_counts.csv" }).click();
+  await expect(page.getByText("已读取下载文件")).toBeVisible();
+  await page.getByRole("button", { name: "配置原始 counts 的样本映射" }).click();
   await expect(page.getByRole("heading", { name: "样本映射" })).toBeVisible();
   await page.getByRole("checkbox", { name: "确认当前文件是原始 counts" }).check();
   await page.getByRole("button", { name: "确认样本映射" }).click();
-  await expect(page.getByText("状态：READY")).toBeVisible();
+  await expect(page.getByText("样本映射已验证")).toBeVisible();
   await page.getByLabel("我已核对本次方案").check();
   await page.getByRole("button", { name: "批准分析" }).click();
   await expect(page.getByText("分析完成")).toBeVisible();
@@ -129,6 +140,6 @@ test("GEO selection continues through the main composer without copying an acces
   await page.getByRole("textbox", { name: "消息" }).fill("选第1个");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect.poll(requests.conversationSelections).toBe(1);
-  await expect(page.getByRole("heading", { name: "GEO 来源" })).toBeVisible();
+  await expect(page.getByText("已读取下载文件")).toBeVisible();
   expect(requests.imports()).toBe(0);
 });

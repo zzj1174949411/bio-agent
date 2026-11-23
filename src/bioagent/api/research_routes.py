@@ -130,6 +130,12 @@ def approve(chat: UUID, identity: UUID, request: ResearchApproval, deps: Deps) -
     return deps.research.approve(chat, identity, request.digest)
 
 
+@router.post("/{identity}/reject")
+def reject(chat: UUID, identity: UUID, request: ResearchApproval, deps: Deps) -> ResearchRun:
+    require_local_conversation(deps.workbench, chat)
+    return deps.research.reject(chat, identity, request.digest)
+
+
 @router.get("/{identity}/artifacts/{name}")
 def artifact(chat: UUID, identity: UUID, name: str, deps: Deps) -> FileResponse:
     require_local_conversation(deps.workbench, chat)

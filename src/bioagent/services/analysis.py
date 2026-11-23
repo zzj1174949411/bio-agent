@@ -39,7 +39,9 @@ class AnalysisService:
 
         choice = tool_constraint or requested_tool(goal)
         if choice is not None:
-            result = check_tool(self._dependencies.capabilities, choice, "raw_counts")
+            result = check_tool(
+                self._dependencies.capabilities, choice, "raw_counts", workflow_only=True,
+            )
             if result.selected is None:
                 assert result.reason is not None
                 raise ToolConstraintError(result.reason)

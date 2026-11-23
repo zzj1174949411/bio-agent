@@ -9,20 +9,20 @@ const candidates = [
 ];
 
 describe("GeoSourceCard", () => {
-  it("never offers normalized data as raw counts", () => {
-    render(<GeoSourceCard candidates={candidates} onConfirm={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "下载 TPM.tsv" })).toBeDisabled();
+  it("allows downloading normalized data before method selection", () => {
+    const onConfirm = vi.fn();
+    render(<GeoSourceCard candidates={candidates} onConfirm={onConfirm} />);
+    fireEvent.click(screen.getByRole("button", { name: "下载 TPM.tsv" }));
+    expect(onConfirm).toHaveBeenCalledWith("tpm", false);
   });
 
-  it("requires an explicit raw-count declaration for UNKNOWN candidates", () => {
+  it("allows downloading unknown formats without declaring a method input", () => {
     const onConfirm = vi.fn();
     render(<GeoSourceCard candidates={candidates} onConfirm={onConfirm} />);
     const download = screen.getByRole("button", { name: "下载 matrix.txt" });
-    expect(download).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "确认 matrix.txt 是原始 counts" }));
     expect(download).toBeEnabled();
     fireEvent.click(download);
-    expect(onConfirm).toHaveBeenCalledWith("unknown", true);
+    expect(onConfirm).toHaveBeenCalledWith("unknown", false);
   });
 
   it("shows source evidence, limits, and an unknown size without inventing a size", () => {
@@ -33,8 +33,8 @@ describe("GeoSourceCard", () => {
     expect(screen.getByRole("link", { name: "查看官方记录" })).toHaveAttribute("href", expect.stringContaining("GSE123"));
   });
 
-  it("explains when discovery found no importable counts candidate", () => {
-    render(<GeoSourceCard candidates={[candidates[1]]} onConfirm={vi.fn()} />);
-    expect(screen.getByText("没有可下载的原始 counts 候选文件。")).toBeInTheDocument();
+  it("explains when discovery found no files", () => {
+    render(<GeoSourceCard candidates={[]} onConfirm={vi.fn()} />);
+    expect(screen.getByText("目录未列出可获取的文件。")).toBeInTheDocument();
   });
 });

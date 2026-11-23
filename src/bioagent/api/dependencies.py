@@ -542,6 +542,15 @@ def build_dependencies(
     container.research = ResearchService(
         settings.data_dir / "research", project_root, settings.rscript, job_runner
     )
+    container.research.bind_geo(
+        geo_service, lambda chat: workbench.get_conversation(chat).geo_source_id,
+        lambda binding: (
+            (turn := workbench.get_turn(binding.turn_id)).status == "COMPLETED"
+            and turn.input_revision == binding.input_revision
+        ),
+    )
+    turn_service.bind_research(container.research)
+    capabilities.bind_research(container.research.registered_capabilities)
     turn_service.bind_workflow_planner(WorkflowPlanner(container.workflows))
     turn_service.bind_knowledge(workbench_knowledge)
     turn_service.bind_geo(geo_service)

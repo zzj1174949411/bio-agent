@@ -44,12 +44,13 @@ def test_chinese_adjacent_accession_does_not_ask_user_to_type_it_again(tmp_path,
         geo = Mock()
         geo.create_source.return_value = {"id": str(uuid4()), "status": "DISCOVERING"}
         service = TurnService(store, Mock(), geo=geo)
-        asyncio.run(service._run_geo_lookup(turn, GeoLookupAction(
+        continued = asyncio.run(service._run_geo_lookup(turn, GeoLookupAction(
             kind="geo_lookup", accession="GSE287471"
         )))
         geo.create_source.assert_called_once()
         assert store.get_conversation(chat.id).geo_source_id is not None
-        assert "当前消息中提供" not in store.get_turn(turn.id).pending_input.question
+        pending = store.get_turn(turn.id).pending_input
+        assert continued or pending is not None and "当前消息中提供" not in pending.question
 
 
 def test_approval_response_cannot_change_attached_data(tmp_path):
@@ -71,7 +72,7 @@ def test_approval_response_cannot_change_attached_data(tmp_path):
 
 
 @pytest.mark.parametrize("text", ["1", "选第1个", "用第 1 个"])
-def test_visible_result_number_is_selected_without_another_model_round(tmp_path, text):
+def test_visible_result_number_is_selected_before_model_gets_file_catalog(tmp_path, text):
     with WorkbenchStore(tmp_path / "wb.sqlite") as store:
         chat = store.create_conversation(store.create_project("RNA").id, "chat")
         repository = GeoSearchRepository(tmp_path / "searches")
@@ -83,7 +84,7 @@ def test_visible_result_number_is_selected_without_another_model_round(tmp_path,
 
         async def model(_messages):
             called.append(True)
-            yield "I cannot see any candidates"
+            yield "File catalog inspected"
 
         searches = Mock()
         source_id = uuid4()
@@ -94,7 +95,7 @@ def test_visible_result_number_is_selected_without_another_model_round(tmp_path,
                               approval=None, denied=False)
         asyncio.run(service._execute(job))
         searches.select.assert_called_once_with(str(search.id), "GSE12345", search.revision)
-        assert called == []
+        assert called == [True]
         assert store.get_conversation(chat.id).geo_source_id == source_id
 
 
@@ -117,8 +118,9 @@ def test_index_from_foreign_search_is_never_used(tmp_path):
 
 
 @pytest.mark.parametrize("text,accession,selected", [
-    ("帮我选一个", "GSE12345", True),
-    ("请帮我选择一个合适的数据集", "GSE12345", True),
+    ("帮我选一个", "GSE12345", False),
+    ("请帮我选择一个合适的数据集", "GSE12345", False),
+    ("GSE12345", "GSE12345", True),
     ("不要帮我选一个", "GSE12345", False),
     ("帮我选一个", "GSE99999", False),
     ("GSE99999", "GSE12345", False),
@@ -126,7 +128,7 @@ def test_index_from_foreign_search_is_never_used(tmp_path):
     ("XGSE12345", "GSE12345", False),
     ("第1组和第2组", "GSE12345", False),
 ])
-def test_only_current_explicit_or_delegated_list_choice_authorizes_metadata(
+def test_current_explicit_choice_authorizes_selection_and_recommendation_does_not_select(
     tmp_path, text, accession, selected
 ):
     with WorkbenchStore(tmp_path / "wb.sqlite") as store:

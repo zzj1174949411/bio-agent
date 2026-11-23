@@ -163,6 +163,31 @@ class RRunner:
             names = ", ".join(sorted(disallowed_keys))
             raise ValueError(f"extra environment variable is not allowed: {names}")
 
+    def _environment(self) -> dict[str, str]:
+        environment = {
+            key: value for key, value in os.environ.items() if key.upper() in _MINIMAL_ENV_KEYS
+        }
+        environment.update(self._extra_env)
+        return environment
+
+    def package_versions(self) -> dict[str, str]:
+        """Query the same R executable and libraries as the runner, with startup disabled."""
+        try:
+            completed = subprocess.run(
+                [self._rscript, "--vanilla",
+                 str(self._project_root / "r/research/inspect-runtime.R")],
+                shell=False, cwd=self._workspace_root, timeout=15, capture_output=True,
+                text=True, errors="replace", check=True, env=self._environment(),
+            )
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        versions = {}
+        for line in completed.stdout.splitlines():
+            name, tab, version = line.partition("\t")
+            if tab and name and version and "\t" not in version:
+                versions[name] = version
+        return versions if "R" in versions else {}
+
     def run(
         self,
         *,
@@ -207,10 +232,7 @@ class RRunner:
             self._write_logs(stdout_log, stderr_log, "", "")
             raise RExecutionCancelledError
 
-        environment = {
-            key: value for key, value in os.environ.items() if key.upper() in _MINIMAL_ENV_KEYS
-        }
-        environment.update(self._extra_env)
+        environment = self._environment()
         disabled_startup_file = log_dir / f".r-startup-disabled-{uuid4().hex}"
         environment.update(
             {

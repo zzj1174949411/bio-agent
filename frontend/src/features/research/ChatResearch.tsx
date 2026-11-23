@@ -1,0 +1,67 @@
+import { useEffect, useState } from "react";
+import type { ApiClient } from "../../api/client";
+import type { ResearchRun } from "../../api/research";
+
+type Props = {
+  api: ApiClient; chat: string; revision: number; busy: boolean; onRevise: () => void;
+};
+
+export function ChatResearch({ api, chat, revision, busy, onRevise }: Props) {
+  const [run, setRun] = useState<ResearchRun | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const active = run?.status === "QUEUED" || run?.status === "RUNNING";
+  useEffect(() => {
+    const controller = new AbortController();
+    let next: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      try {
+        const records = await api.researchHistory(chat, controller.signal);
+        if (controller.signal.aborted) return;
+        const current = records.find(record => record.chat_binding) ?? null;
+        setRun(current);
+        if (current?.status === "QUEUED" || current?.status === "RUNNING") {
+          next = setTimeout(() => void load(), 1000);
+        }
+      } catch {
+        if (!controller.signal.aborted && active) setError("暂时无法读取科研任务进度。");
+      }
+    };
+    void load();
+    return () => { controller.abort(); clearTimeout(next); };
+  }, [api, chat, revision, active]);
+  if (!run?.chat_binding) return null;
+  const binding = run.chat_binding;
+  const decide = async (approve: boolean) => {
+    setSubmitting(true);
+    setError("");
+    try { setRun(await (approve ? api.approveResearch(chat, run.id, run.digest)
+      : api.rejectResearch(chat, run.id, run.digest))); }
+    catch { setError("当前方案无法处理。请检查输入和运行环境，或在聊天中修订方案。"); }
+    finally { setSubmitting(false); }
+  };
+  return <section className="card" aria-label="科研方案">
+    <h3>{run.plan.kind} {run.status === "COMPLETED" ? "结果" : "方案"}</h3>
+    <p>{binding.goal}</p>
+    <p>{binding.rationale}</p>
+    <details><summary>方法参数、输入与软件版本</summary>
+      <dl>{Object.entries(run.plan).filter(([key]) => key !== "kind").map(([key, value]) =>
+        <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl>
+      <ul>{Object.entries(binding.environment).map(([name, version]) =>
+        <li key={name}>{name} {version}</li>)}</ul>
+      <ul>{Object.entries(binding.files).map(([slot, [, hash]]) =>
+        <li key={slot}>{slot} · <code>{hash}</code></li>)}</ul>
+    </details>
+    {run.status === "AWAITING_APPROVAL" && <div>
+      <button type="button" disabled={busy || submitting} onClick={() => void decide(true)}>批准并运行科研方案</button>
+      <button type="button" disabled={busy || submitting} onClick={onRevise}>在聊天中修改</button>
+      <button type="button" disabled={busy || submitting} onClick={() => void decide(false)}>暂停此方案</button>
+    </div>}
+    {active && <p role="status">{run.status === "QUEUED" ? "等待执行" : "统计正在运行"}</p>}
+    {run.status === "CANCELLED" && <p role="status">方案已暂停</p>}
+    {run.error && <p role="alert">{run.error}</p>}
+    {error && <p role="alert">{error}</p>}
+    {run.status === "COMPLETED" && <ul>{run.artifacts.map(file =>
+      <li key={file.name}><a href={api.researchArtifactUrl(chat, run.id, file.name)} target="_blank" rel="noreferrer">{file.name === "report.html" ? "查看分析报告" : file.name}</a></li>)}</ul>}
+  </section>;
+}

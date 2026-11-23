@@ -5,8 +5,63 @@ import gzip
 import math
 import zlib
 from io import BytesIO
+from pathlib import Path
 
 from bioagent.services.datasets import DatasetImportError
+
+_INSPECTION_BYTES = 128 * 1024
+
+
+def inspect_download(path: Path) -> dict[str, object]:
+    """Read a bounded prefix of a downloaded file, without extracting archives."""
+    try:
+        with path.open("rb") as stream:
+            compressed = stream.read(2) == b"\x1f\x8b"
+            stream.seek(0)
+            if compressed:
+                with gzip.GzipFile(fileobj=stream) as decoded:
+                    raw = decoded.read(_INSPECTION_BYTES + 1)
+            else:
+                raw = stream.read(_INSPECTION_BYTES + 1)
+    except (EOFError, gzip.BadGzipFile, zlib.error):
+        return {"code": "INPUT_INVALID_GZIP", "summary": "无法解压文件前缀。"}
+    truncated = len(raw) > _INSPECTION_BYTES
+    prefix = raw[:_INSPECTION_BYTES]
+    sample = prefix.rsplit(b"\n", 1)[0] if truncated and b"\n" in prefix else prefix
+    scope = {
+        "bytes_read": len(prefix), "prefix_only": truncated,
+        "compression": "gzip" if compressed else None,
+    }
+    if prefix[257:262] == b"ustar":
+        return {**scope, "code": "INPUT_SPECIAL_FORMAT", "summary": "检测到 TAR 归档。"}
+    if b"^SERIES = GSE" in prefix and b"!Series_title" in prefix:
+        lines = sample.decode("utf-8", errors="replace").splitlines()
+        return {
+            **scope, "format": "GEO SOFT",
+            "summary": "已识别 GEO SOFT 研究和样本元数据。",
+            "samples_in_scope": sum(line.startswith("^SAMPLE = GSM") for line in lines),
+            "series_title": next(
+                (line.partition(" = ")[2][:512] for line in lines
+                 if line.startswith("!Series_title = ")), None,
+            ),
+            "recommendations": ["可核对实验设计与样本标签。表达矩阵需另行获取和检查。"],
+        }
+    try:
+        content, delimiter = table_content(sample, _INSPECTION_BYTES)
+        rows = list(csv.reader(content.decode().splitlines(), delimiter=delimiter, strict=True))
+        if len(rows) < 2 or any(len(row) != len(rows[0]) for row in rows):
+            raise DatasetImportError("MATRIX_RAGGED_OR_EMPTY")
+    except (DatasetImportError, csv.Error) as error:
+        code = error.code if isinstance(error, DatasetImportError) else "MATRIX_INVALID_CSV"
+        return {**scope, **unreadable_advice(sample, code)}
+    return {
+        **scope, **inspection_advice(rows),
+        "summary": (
+            f"已检查{'文件前缀的' if truncated else ''} {len(rows) - 1} 行、{len(rows[0])} 列。"
+        ),
+        "headers": [cell[:160] for cell in rows[0][:12]],
+        "preview": [[cell[:160] for cell in row[:12]] for row in rows[1:4]],
+    }
 
 
 def table_content(raw: bytes, max_bytes: int) -> tuple[bytes, str]:

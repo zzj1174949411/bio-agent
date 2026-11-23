@@ -68,7 +68,7 @@ def prepare_plan(
         step = by_id[identity]
         if not isinstance(step.input, DatasetInput):
             raise WorkflowConflict("TOOL_INPUT_UNSUPPORTED")
-        checked = check_tool(catalog, step.tool, "raw_counts")
+        checked = check_tool(catalog, step.tool, "raw_counts", workflow_only=True)
         capability = checked.selected
         if capability is None or capability.revision is None:
             raise WorkflowConflict(checked.reason or "WORKFLOW_EXECUTOR_UNAVAILABLE")
@@ -149,6 +149,7 @@ class WorkflowService:
                 version=prepared.tool_version,
             ),
             "raw_counts",
+            workflow_only=True,
         )
         if result.selected is None:
             raise WorkflowConflict(result.reason or "WORKFLOW_EXECUTOR_UNAVAILABLE")

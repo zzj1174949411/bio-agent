@@ -11,7 +11,7 @@ import asyncio
 import json
 import math
 import time
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -31,6 +31,7 @@ from bioagent.workbench.actions import (
     LoadSkillAction,
     McpCallAction,
     PlanAnalysisAction,
+    PlanResearchAction,
     ReadContextAction,
     parse_action,
 )
@@ -280,6 +281,9 @@ class ToolLoop:
         budget: TurnBudget | None = None,
         approval: Mapping[str, object] | None = None,
         on_text: Callable[[str], bool] | None = None,
+        on_geo: Callable[
+            [DatasetSearchAction | GeoLookupAction | GeoImportAction], Awaitable[bool]
+        ] | None = None,
     ) -> ToolLoopResult:
         budget = budget or TurnBudget()
         outputs: list[object] = []
@@ -322,10 +326,22 @@ class ToolLoop:
                             return ToolLoopResult(
                                 tuple(outputs), loaded_skills=tuple(loaded_skills), budget=budget
                             )
+                        if on_geo is not None and isinstance(
+                            action, (DatasetSearchAction, GeoLookupAction, GeoImportAction)
+                        ):
+                            budget.reserve_action()
+                            if not await on_geo(action):
+                                return ToolLoopResult(
+                                    tuple(outputs), loaded_skills=tuple(loaded_skills),
+                                    budget=budget, stopped=True,
+                                )
+                            # Rebuild the prompt against the persisted source snapshot.
+                            break
                         if isinstance(
                             action,
                             (
                                 PlanAnalysisAction,
+                                PlanResearchAction,
                                 PlanWorkflowAction,
                                 KnowledgeAskAction,
                                 DatasetSearchAction,

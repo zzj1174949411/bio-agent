@@ -567,7 +567,7 @@ def test_chat_prompt_separates_general_bioinformatics_from_executable_tools(monk
     assert "single-cell" in system and "proteomics" in system
     assert "general bioinformatics" in system.lower()
     assert "plan_analysis" in system and "DESeq2" in system
-    assert "Seurat" in system and "Visium" in system
+    assert "plan_research" in system and "observed packages" in system
     assert "experimental design" in system and "text alone" in system
     assert "ask the user" in system and "statistical execution" in system
     assert "connected MCP tools" in system and "cannot execute" in system

@@ -7,6 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
@@ -32,6 +33,7 @@ class ImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     candidate_id: UUID
     revision: int = Field(ge=1, strict=True)
+    prepare_mapping: bool = True
 
 
 class SearchRequest(BaseModel):
@@ -178,7 +180,8 @@ def get_source(source_id: UUID, deps: Deps) -> dict[str, object]:
 def create_import(source_id: UUID, payload: ImportRequest, deps: Deps) -> dict[str, object]:
     try:
         imported = deps.geo_service.request_import(
-            source_id, payload.candidate_id, payload.revision
+            source_id, payload.candidate_id, payload.revision,
+            prepare_mapping=payload.prepare_mapping,
         )
         return _public_import(imported)
     except GeoServiceError as error:
@@ -189,6 +192,44 @@ def create_import(source_id: UUID, payload: ImportRequest, deps: Deps) -> dict[s
 def get_import(import_id: UUID, deps: Deps) -> dict[str, object]:
     try:
         return _public_import(deps.geo_service.get_import(import_id))
+    except GeoServiceError as error:
+        raise _http_error(error) from error
+
+
+@router.get("/sources/{source_id}/imports")
+def list_source_imports(
+    source_id: UUID, conversation_id: UUID, deps: Deps,
+) -> list[dict[str, object]]:
+    require_local_conversation(deps.workbench, conversation_id)
+    try:
+        return [
+            _public_import(value)
+            for value in deps.geo_service.source_imports(source_id, conversation_id)
+        ]
+    except GeoServiceError as error:
+        raise _http_error(error) from error
+
+
+@router.get("/sources/{source_id}/imports/{import_id}/file")
+def source_file(
+    source_id: UUID, import_id: UUID, conversation_id: UUID, deps: Deps,
+) -> FileResponse:
+    require_local_conversation(deps.workbench, conversation_id)
+    try:
+        evidence = deps.geo_service.verified_download(conversation_id, source_id, import_id)
+    except GeoServiceError as error:
+        raise _http_error(error) from error
+    return FileResponse(
+        evidence.path, filename=evidence.candidate.file_name, media_type="application/octet-stream",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post("/imports/{import_id}/mapping")
+def prepare_mapping(import_id: UUID, conversation_id: UUID, deps: Deps) -> dict[str, object]:
+    require_local_conversation(deps.workbench, conversation_id)
+    try:
+        return _public_import(deps.geo_service.prepare_mapping(conversation_id, import_id))
     except GeoServiceError as error:
         raise _http_error(error) from error
 

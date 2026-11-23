@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
@@ -69,7 +69,14 @@ class GeoClient:
         normalized = normalize_accession(accession)
         soft = self._fetch_soft(normalized)
         catalog = self._fetch_counts_catalog(normalized)
-        return _build_source(normalized, soft, catalog)
+        source = _build_source(normalized, soft, catalog)
+        query = urlencode({"acc": normalized, "targ": "all", "form": "text", "view": "brief"})
+        family = _candidate(
+            source.id, normalized, f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?{query}",
+            f"{normalized}_family.soft", None,
+            ("Official GEO SOFT series and sample metadata. Contains study and sample labels.",),
+        )
+        return source.model_copy(update={"candidates": (*source.candidates, family)})
 
     def _fetch_soft(self, accession: str) -> str:
         response = self._get(
@@ -89,11 +96,16 @@ class GeoClient:
     def _fetch_counts_catalog(self, accession: str) -> tuple[dict[str, Any], ...]:
         """Read NCBI's metadata catalog, never construct a candidate download URL."""
 
-        response = self._get(
-            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
-            params={"db": "gds", "term": f"{accession}[ACCN]", "retmode": "json"},
-            headers={"Accept": "application/json"},
-        )
+        try:
+            response = self._get(
+                "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+                params={"db": "gds", "term": f"{accession}[ACCN]", "retmode": "json"},
+                headers={"Accept": "application/json"},
+            )
+        except GeoTransportError as error:
+            if error.code in {"DOWNLOAD_TIMEOUT", "DOWNLOAD_DNS_FAILED", "DOWNLOAD_NETWORK_ERROR"}:
+                return ()
+            raise
         try:
             if response.status_code >= 400:
                 return ()

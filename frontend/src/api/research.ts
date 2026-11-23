@@ -1,6 +1,6 @@
 export type ResearchKind = "edger" | "limma-voom" | "batch" | "pathway" | "scrna"
   | "spatial" | "proteomics" | "genome" | "paper";
-export type ResearchStatus = "AWAITING_APPROVAL" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "INTERRUPTED";
+export type ResearchStatus = "AWAITING_APPROVAL" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "INTERRUPTED" | "CANCELLED";
 type ResearchValue = string | number | boolean | null;
 export type ResearchPlan = { kind: ResearchKind } & Record<string, ResearchValue>;
 export type ResearchSource = {
@@ -52,6 +52,8 @@ export type ResearchRun = {
   status: ResearchStatus;
   plan: ResearchPlan;
   source?: ResearchSource | null;
+  chat_binding?: { turn_id: string; user_message_id: string; goal: string;
+    rationale: string; environment: Record<string, string>; files: Record<string, [string, string]> } | null;
   input_hashes: Record<string, string>;
   summary: Record<string, ResearchValue | object> | null;
   error: string | null;

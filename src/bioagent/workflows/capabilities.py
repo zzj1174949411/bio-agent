@@ -1,5 +1,6 @@
 """Read-only projection of registered research capabilities."""
 
+from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -29,6 +30,9 @@ class Capability(BaseModel):
     outputs: tuple[str, ...] = ()
     environment: tuple[str, ...] = ()
     qc: tuple[str, ...] = ()
+    dispatch: Literal["workflow", "research", "mcp"] = "workflow"
+    required_files: tuple[str, ...] = ()
+    optional_files: tuple[str, ...] = ()
 
 
 class CapabilityCatalog:
@@ -42,6 +46,10 @@ class CapabilityCatalog:
     ) -> None:
         self._gateway = gateway
         self._builtin = self._builtin_capability(builtin, version, runtime_available)
+        self._research: Callable[[], tuple[Capability, ...]] | None = None
+
+    def bind_research(self, research: Callable[[], tuple[Capability, ...]]) -> None:
+        self._research = research
 
     @staticmethod
     def _builtin_capability(
@@ -63,7 +71,8 @@ class CapabilityCatalog:
         )
 
     def list(self) -> tuple[Capability, ...]:
-        planned = tuple(
+        research = self._research() if self._research else ()
+        planned = () if self._research is not None else tuple(
             Capability(
                 id=identity, label=label, status="planned",
                 tasks=(BULK_DIFFERENTIAL_EXPRESSION,),
@@ -72,7 +81,7 @@ class CapabilityCatalog:
         )
         gateway = self._gateway
         if gateway is None:
-            return (self._builtin, *planned)
+            return (self._builtin, *research, *planned)
         servers = {str(server.id): server for server in gateway.store.list_servers()}
         external = []
         for tool in gateway.list_tools():
@@ -96,8 +105,9 @@ class CapabilityCatalog:
                     "id": tool.qualified_name, "revision": tool.capability_revision,
                 }),
                 environment=("MCP",),
+                dispatch="mcp",
             ))
-        return (self._builtin, *planned, *external)
+        return (self._builtin, *research, *planned, *external)
 
     def get(self, identity: str) -> Capability | None:
         key = identity if identity.startswith("mcp.") else identity.lower()

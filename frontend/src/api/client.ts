@@ -115,6 +115,11 @@ export class ApiClient {
       method: "POST", body: JSON.stringify({ digest }),
     });
   }
+  rejectResearch(chat: string, id: string, digest: string): Promise<import("./research").ResearchRun> {
+    return this.request(`${this.researchPath(chat)}/${id}/reject`, {
+      method: "POST", body: JSON.stringify({ digest }),
+    });
+  }
   researchArtifactUrl(chat: string, id: string, name: string): string {
     return `${this.base}${this.researchPath(chat)}/${id}/artifacts/${encodeURIComponent(name)}`;
   }
@@ -245,7 +250,16 @@ export class ApiClient {
   }
   cancelGeoSearch(searchId: string, conversationId?: string): Promise<GeoSearchState> { return this.request(this.geoSearchPath(searchId, "/cancel", conversationId), { method: "POST", body: "{}" }); }
   createGeoImport(sourceId: string, candidateId: string, revision: number): Promise<GeoImportState> {
-    return this.request(`/geo/sources/${encodeURIComponent(sourceId)}/imports`, { method: "POST", body: JSON.stringify({ candidate_id: candidateId, revision }) });
+    return this.request(`/geo/sources/${encodeURIComponent(sourceId)}/imports`, { method: "POST", body: JSON.stringify({ candidate_id: candidateId, revision, prepare_mapping: false }) });
+  }
+  geoSourceImports(sourceId: string, chat: string): Promise<GeoImportState[]> {
+    return this.request(`/geo/sources/${encodeURIComponent(sourceId)}/imports?conversation_id=${encodeURIComponent(chat)}`);
+  }
+  geoOriginalFile(sourceId: string, importId: string, chat: string): string {
+    return `${this.base}/geo/sources/${encodeURIComponent(sourceId)}/imports/${encodeURIComponent(importId)}/file?conversation_id=${encodeURIComponent(chat)}`;
+  }
+  prepareGeoMapping(importId: string, chat: string): Promise<GeoImportState> {
+    return this.request(`/geo/imports/${encodeURIComponent(importId)}/mapping?conversation_id=${encodeURIComponent(chat)}`, { method: "POST", body: "{}" });
   }
   geoImport(importId: string): Promise<GeoImportState> { return this.request(`/geo/imports/${encodeURIComponent(importId)}`); }
   submitGeoSelection(importId: string, selection: GeoSelection): Promise<GeoImportState> {

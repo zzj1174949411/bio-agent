@@ -23,6 +23,7 @@ EventKind = Literal[
     "action.failed",
     "input.required",
     "run.updated",
+    "research.prepared",
     "geo.source",
     "geo.import_suggested",
     "geo.updated",

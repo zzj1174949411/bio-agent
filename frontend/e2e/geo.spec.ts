@@ -59,7 +59,9 @@ async function mockGeoBackend(page: Page) {
     if (path.endsWith("/turns") && request.method() === "POST") return route.fulfill({ status: 202, json: waitingTurn });
     if (path.endsWith("/turns/turn-1") && request.method() === "GET") return route.fulfill({ json: approved ? completedTurn : waitingTurn });
     if (path.endsWith("/geo/sources/source-1") && request.method() === "GET") return route.fulfill({ json: { id: "source-1", accession: "GSE12345", status: "AWAITING_SELECTION", revision: 1, source } });
-    if (path.endsWith("/geo/sources/source-1/imports") && request.method() === "POST") return route.fulfill({ status: 202, json: { id: "import-1", source_id: "source-1", candidate_id: "candidate-1", revision: 1, status: "AWAITING_MAPPING", dataset_id: null, error_code: null, preview, raw_sha256: "a".repeat(64), bytes_downloaded: 512 } });
+    if (path.endsWith("/geo/sources/source-1/imports") && request.method() === "GET") return route.fulfill({ json: [] });
+    if (path.endsWith("/geo/sources/source-1/imports") && request.method() === "POST") return route.fulfill({ status: 202, json: { id: "import-1", source_id: "source-1", candidate_id: "candidate-1", revision: 1, status: "DOWNLOADED", dataset_id: null, error_code: null, preview: null, raw_sha256: "a".repeat(64), bytes_downloaded: 512, inspection: { summary: "已检查四个样本列" } } });
+    if (path.endsWith("/geo/imports/import-1/mapping") && request.method() === "POST") return route.fulfill({ json: { id: "import-1", source_id: "source-1", candidate_id: "candidate-1", revision: 1, status: "AWAITING_MAPPING", dataset_id: null, error_code: null, preview, raw_sha256: "a".repeat(64), bytes_downloaded: 512 } });
     if (path.endsWith("/geo/imports/import-1/selection") && request.method() === "POST") { selectionSubmitted = true; return route.fulfill({ status: 202, json: { id: "import-1", source_id: "source-1", candidate_id: "candidate-1", revision: 1, status: "READY", dataset_id: "dataset-1", error_code: null, preview, raw_sha256: "a".repeat(64), bytes_downloaded: 512 } }); }
     if (path.endsWith("/runs/run-1/plan")) return route.fulfill({ json: plan });
     if (path.endsWith("/runs/run-1") && request.method() === "GET") { if (approved) runReadsAfterApproval += 1; const completed = approved && runReadsAfterApproval > 1; return route.fulfill({ json: { status: completed ? "COMPLETED" : approved ? "RUNNING" : "AWAITING_APPROVAL", qc_status: completed ? "PASS" : null, report_url: completed ? "/api/v1/runs/run-1/artifacts/report" : null } }); }
@@ -81,9 +83,11 @@ test("GEO source selection, mapping, approval, and results use local fixtures", 
   await expect(page.getByRole("heading", { name: "GEO 来源" })).toBeVisible();
   await expect(page.getByText("GSE12345 · Synthetic GEO family")).toBeVisible();
   await page.getByRole("button", { name: "下载 GSE12345_counts.csv" }).click();
+  await expect(page.getByText("已检查四个样本列")).toBeVisible();
+  await page.getByRole("button", { name: "配置原始 counts 的样本映射" }).click();
   await expect(page.getByRole("heading", { name: "样本映射" })).toBeVisible();
   await page.getByRole("button", { name: "确认样本映射" }).click();
-  await expect(page.getByText("状态：READY")).toBeVisible();
+  await expect(page.getByText("样本映射已验证")).toBeVisible();
   await page.getByLabel("我已核对本次方案").check();
   await page.getByRole("button", { name: "批准分析" }).click();
   await expect(page.getByText("分析完成")).toBeVisible();

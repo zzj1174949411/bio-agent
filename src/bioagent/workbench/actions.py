@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from bioagent.services.research import ResearchPlan
 from bioagent.workbench.workflow_actions import PlanWorkflowAction
 from bioagent.workflows.constraints import ToolConstraint
 
@@ -55,12 +56,21 @@ class DatasetSearchAction(_Action):
 
 
 class GeoImportAction(_Action):
-    """Suggest an already-discovered candidate; the browser confirms the download."""
+    """Request one discovered candidate under the current user's data selection."""
 
     kind: Literal["geo_import"]
     source_id: UUID
     candidate_id: UUID
     revision: int = Field(ge=1, strict=True)
+
+
+class PlanResearchAction(_Action):
+    kind: Literal["plan_research"]
+    plan: ResearchPlan
+    goal: str = Field(min_length=1, max_length=4000)
+    rationale: str = Field(min_length=1, max_length=4000)
+    files: dict[str, UUID] = Field(max_length=8)
+    mapped_import_id: UUID | None = None
 
 
 class McpCallAction(_Action):
@@ -92,6 +102,7 @@ AssistantAction = Annotated[
     | GeoLookupAction
     | DatasetSearchAction
     | GeoImportAction
+    | PlanResearchAction
     | McpCallAction
     | LoadSkillAction
     | ReadContextAction,
@@ -111,6 +122,7 @@ def parse_action(
     | GeoLookupAction
     | DatasetSearchAction
     | GeoImportAction
+    | PlanResearchAction
     | McpCallAction
     | LoadSkillAction
     | ReadContextAction

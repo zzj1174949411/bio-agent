@@ -146,4 +146,21 @@ def source_context(
         }):
             break
     context["omitted_samples"] = len(source.samples) - len(samples)
+    imports: list[dict[str, object]] = []
+    context["imports"] = imports
+    for state in repository.list_states("imports"):
+        if state.get("source_id") != str(source.id):
+            continue
+        owner = state.get("context")
+        if not isinstance(owner, dict) or owner.get("conversation_id") != str(chat.id):
+            continue
+        item = {
+            key: state[key] for key in (
+                "id", "candidate_id", "status", "error_code", "raw_sha256",
+                "bytes_downloaded", "inspection", "dataset_id", "selection_hash",
+            ) if key in state
+        }
+        if len(imports) >= 8 or not append_bounded(imports, item, 24 * 1024):
+            break
+    context["metadata_only"] = not any(state.get("inspection") for state in imports)
     return context

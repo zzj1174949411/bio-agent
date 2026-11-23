@@ -31,6 +31,7 @@ const STATUS: Record<ResearchStatus, string> = {
   COMPLETED: "计算完成",
   FAILED: "计算失败",
   INTERRUPTED: "运行中断",
+  CANCELLED: "已暂停",
 };
 const LABELS: Record<string, string> = {
   factor: "分组列", numerator: "比较组", denominator: "对照组", batch: "批次列",

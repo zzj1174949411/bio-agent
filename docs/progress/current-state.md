@@ -2,6 +2,26 @@
 
 **最后更新：** 2026-11-23
 
+## Task80.5 对话式数据准备与科研审批
+
+按 [Task80.5 计划](../superpowers/plans/2026-11-23-task80-5-conversational-research.md) 开发。聊天保留研究问题和用户选定的数据集。GEO 检索、来源目录、下载与检查能向同一轮模型提供已保存的证据。用户选择后可以直接获取合适文件，确认样本映射时再核验原始 counts、样本和分组。下载每次记录原文件、来源、字节数、SHA-256 与检查范围。继续沿用 Task80.4 的简洁结果和固定时间线位置。
+
+聊天从本机登记表和运行环境读取方法、必需输入及 R/Python 包版本。科研草案绑定当前轮次和用户消息、方法参数、实际来源及输入哈希、样本映射和 R 包版本。用户可修订或暂停待审草案。已有审批接口在提交固定执行器前重新检查状态、摘要、输入和环境。VCF 和 edgeR 使用现有 ResearchService。已有 DESeq2 审批与统计入口保留。已完成运行的实际结构化摘要及产物供后续聊天解释。
+
+红灯确认旧聊天停在下载确认、缺少科研动作、文件卡仍限制非 counts，并发现两个既有 GEO 哈希分别用于请求去重和发布时选择合同。样本映射后的方案准备改为按原发布合同重新计算映射摘要。真实公开下载从正常聊天发起，模型为 Mock。GSE60450 的官方 SOFT 共 **6,986,139 字节**，原文件 SHA-256 为 `d5e963e35b8bc972660075414c808edc00731c48f84e48832ded275b7afb3bf8`，下载与重新读取一致。在线检查首 **131,072 字节**并识别研究标题，验收脚本独立从完整文件核对 **12 条样本记录**。官方表达 counts 附件的 HTTPS 重定向到 FTP 主机后返回 **HTTP 403**。本次真实下载证据覆盖 SOFT 元数据。证据位于 ignored `data/task80-5/public-geo-soft.json`。[GEO 记录](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE60450)
+
+隔离审批验收使用固定 VCF 与六样本 bulk RNA-seq 夹具及本机 R 4.5.2。审批前没有创建参数文件，过期审批、跨聊天读取、原文件变化、包环境变化与重复批准均按相应边界处理。VCF 批准后报告 2 条输入、保留 1 条，并在聊天中引用真实结果。edgeR 4.8.2 获批后完成 AD 相对 Control 的比较，在 200 个已检验基因中发现 2 个显著基因。基准 `GENE_001` 的 log2FC 为 **+4.1593**，BH FDR 为 **2.62e-70**。审批与数值提取位于 ignored `data/task80-5/genome-approval.json` 和 `edger-approval.json`。
+
+本任务未发布。当前 8000 仍由 PID **59536** 监听，健康检查 200，实际返回的 Agent HTML 与 Task75 组合快照匹配。现有源码是 `data/task75/site_release/release-combined/src`，静态目录是该快照的 `frontend/dist`。Task80.5 的隔离构建位于 ignored `data/task80-5/acceptance-dist-final`。原生产聊天、知识库和统计记录未用于写入验收。下一步由父聊天独立审查 Task80.5。
+
+红灯分别为 GEO 同轮下载 **1 failed / 3 passed**、聊天科研动作 **1 failed / 4 passed**、前端文件卡 **3 failed / 1 passed** 和 GEO 映射进入 edgeR 草案 **1 failed**。最终完整后端 **312 passed / 2 skipped**。两个跳过用例是显式开启的网络测试，SOFT 独立实测 **1 passed**，表达附件试跑记录为 HTTP 403。前端 **178 passed / 49 files**，定向 Playwright **7 passed**。Ruff、mypy 172 源文件、R 探针解析、TypeScript 与隔离生产构建通过。Windows 下使用本机已安装的离线 uv 环境，检查原未提交文件时保留 `renv/activate.R` 和 `screenshots/`。
+
+收尾只暂存 41 个任务文件。适用的 5 项 pre-commit 钩子及 `git diff --cached --check` 通过，3 项无对应 YAML、TOML 或 JSON 文件而跳过。原 `renv/activate.R` 的 SHA-256 仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。
+
+### Task80.3–80.5 整体复盘
+
+开放文件检查提供数据尺度和格式证据，GEO 时间线把候选、用户选择和检查回复保留在各自的交互位置。新聊天流程延续这些证据进入实际方法与审批。验收已贯通公开元数据和本地统计两条路径。GSE60450 表达附件的当前网络限制仍需独立复核。隔离测试使用 Mock 模型，真实供应商的文件选择与方法建议质量留待批准预算后验证。
+
 ## Task80.4 GEO 简洁列表与同轮回复顺序
 
 用户反馈长摘要列表常驻底部，新回答出现在框上方。按[本任务计划](../superpowers/plans/2026-11-23-task80-4-geo-chat-layout.md)修复。现场原聊天确认同一个 turn 在 GEO 搜索后被多次接续，旧实现取 turn 最后一条消息作为资源锚点，导致搜索框随新答复下移。之前跨轮次排序测试未覆盖此路径。
