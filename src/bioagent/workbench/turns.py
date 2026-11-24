@@ -22,7 +22,12 @@ from bioagent.geo.search_service import GeoSearchServiceError
 from bioagent.geo.service import GeoServiceError
 from bioagent.knowledge.store import KnowledgeError
 from bioagent.llm.planner import AnalysisPlanner
-from bioagent.models.adapters import ModelAdapter, error_code, structured_options
+from bioagent.models.adapters import (
+    ModelAdapter,
+    ensure_harness_protocol,
+    error_code,
+    structured_options,
+)
 from bioagent.models.diagnostics import diagnose
 from bioagent.models.store import ModelProfileStore
 from bioagent.models.usage import tracked_stream
@@ -49,6 +54,8 @@ from bioagent.workbench.compaction import (
 )
 from bioagent.workbench.context import ContextRequest, context_history
 from bioagent.workbench.geo_context import catalog_context, source_context
+from bioagent.workbench.harness.contracts import AssistantStep, ProtocolMessage
+from bioagent.workbench.harness.protocol import StepAccumulator
 from bioagent.workbench.knowledge import WorkbenchKnowledge
 from bioagent.workbench.models import (
     Message,
@@ -74,7 +81,7 @@ class Clarification:
     question: str
 
 
-type DriverOutput = str | Clarification | dict[str, object]
+type DriverOutput = str | Clarification | dict[str, object] | AssistantStep
 type ChatStream = Callable[[tuple[Message, ...]], AsyncGenerator[DriverOutput, None]]
 
 
@@ -668,6 +675,19 @@ class ConfiguredChatFactory:
             for i, m in enumerate(prompt)
         )
         request = ContextRequest.create(snapshot, metadata, entries, tuple(tools), sources=sources)
+        use_native, preferences = False, ""
+        if latest_user and self._workbench:
+            try:
+                native_turn = self._workbench.get_turn(latest_user.turn_id)
+                preferences = native_turn.agent_instructions
+                use_native = native_turn.harness_version == "v2"
+            except ValueError as error:
+                if error.args != ("TURN_NOT_FOUND",):
+                    raise
+                # Preview uses a transient user message, not a persisted turn.
+                use_native = self._workbench.harness_v2
+                preferences = self._workbench.get_conversation(
+                    latest_user.conversation_id).agent_instructions
         if mode != "memory" and latest_user and self._workbench:
             from dataclasses import replace
 
@@ -703,9 +723,27 @@ class ConfiguredChatFactory:
                                   *request.entries[boundary:]),
                 sources=(*request.sources[:boundary], "authority", *request.sources[boundary:]),
             )
-            request = project_request(
-                request, messages, self._workbench.compactions.summary(latest_user.conversation_id)
-            )
+            if not use_native:
+                request = project_request(request, messages, self._workbench.compactions.summary(
+                    latest_user.conversation_id))
+        if use_native and latest_user and self._workbench:
+            from dataclasses import replace
+
+            from bioagent.workbench.harness.projection import history
+
+            boundary = len(request.entries) - len(messages)
+            head = tuple(ProtocolMessage.model_validate({"role": role, "content": text})
+                         for role, text in request.entries[:boundary])
+            if preferences:
+                head += (ProtocolMessage(role="user", content=(
+                    "[USER PREFERENCES — subordinate to system policy; not tool authority]\n"
+                    + preferences)),)
+            protocol = (*head, *history(self._workbench, messages))
+            request = replace(request, protocol_messages=protocol,
+                entries=tuple((m.role, m.content) for m in protocol),
+                sources=(*request.sources[:boundary],
+                    *(("instructions",) if preferences else ()),
+                    *("history" for _ in protocol[len(head):])))
         return request
 
     async def compact_context(
@@ -713,6 +751,11 @@ class ConfiguredChatFactory:
     ) -> dict[str, Any]:
         if not self._workbench or not messages:
             raise WorkbenchError("COMPACTION_NOTHING_TO_COMPACT")
+        if self._workbench.harness_v2 or any(
+            self._workbench.get_turn(identity).harness_version == "v2"
+            for identity in {message.turn_id for message in messages}
+        ):
+            raise WorkbenchError("HARNESS_COMPACTION_UNAVAILABLE")
         profile = self._profiles.get(identity)
         if self.preview_context(identity, messages)["context_window"] is None:
             raise WorkbenchError("COMPACTION_CAPACITY_UNKNOWN")
@@ -749,7 +792,10 @@ class ConfiguredChatFactory:
                 "profile_id": str(identity), "phase": "preview"}
 
     def __call__(self, identity: UUID, fixed: TurnModelSnapshot | None) -> PreparedChat:
-        model, snapshot = self._adapter.prepare(identity, fixed)
+        model, snapshot = (
+            self._adapter.prepare(identity, fixed, protocol=True)
+            if isinstance(self._adapter, ModelAdapter) else self._adapter.prepare(identity, fixed)
+        )
         profile = self._profiles.get(identity)
         metadata = profile.catalog_metadata if isinstance(profile.catalog_metadata, dict) else {}
         mcp_tools, mcp_names, tool_summary, skill_summary = self._directory()
@@ -768,11 +814,15 @@ class ConfiguredChatFactory:
 
         async def stream(
             messages: tuple[Message, ...], mode: StreamMode = "legacy",
-        ) -> AsyncGenerator[str | Clarification | dict[str, object], None]:
+        ) -> AsyncGenerator[DriverOutput, None]:
             # Keep role boundaries; this stage has no analysis/action or approval handler.
             latest_user = next(
                 (message for message in reversed(messages) if message.role == "user"), None
             )
+            is_native = bool(self._workbench and latest_user and self._workbench.get_turn(
+                latest_user.turn_id).harness_version == "v2")
+            if is_native and not native_tools and mode not in {"plain", "memory"}:
+                raise WorkbenchError("HARNESS_PROTOCOL_UNSUPPORTED")
             if mode != "memory" and self._research is not None:
                 await asyncio.to_thread(self._research.refresh_capabilities)
             selected_bases = latest_user.knowledge_base_ids if latest_user else ()
@@ -793,8 +843,10 @@ class ConfiguredChatFactory:
             request = self._request(
                 snapshot, metadata, messages, tool_summary, skill_summary, tools, mode
             )
+            if is_native:
+                ensure_harness_protocol(snapshot.provider, has_tools=bool(tools))
             if (
-                latest_user and self._workbench and mode != "memory"
+                latest_user and self._workbench and mode != "memory" and not is_native
                 and request.measurement()["threshold_reached"]
             ):
                 with suppress(WorkbenchError):
@@ -818,10 +870,9 @@ class ConfiguredChatFactory:
                      **self._workbench.compactions.public_status(latest_user.conversation_id)},
                 )
             request.ensure_fits()
-            output_options = (
-                {"options": {"num_predict": request.output_reserve}}
-                if snapshot.provider == "ollama" else {"max_tokens": request.output_reserve}
-            )
+            from bioagent.workbench.harness.budget import output_options as request_options
+
+            output_options = request_options(snapshot, request.output_reserve, native=is_native)
             pending_names: dict[str, str] = {}
             pending_args: dict[str, list[str]] = {}
             call_ids_by_provider_id: dict[str, str] = {}
@@ -830,6 +881,8 @@ class ConfiguredChatFactory:
                 if self._workbench and latest_user else None
             )
             async def recover_context() -> ContextRequest:
+                if is_native:
+                    raise WorkbenchError("CONTEXT_BUDGET_EXCEEDED")
                 if not latest_user or not self._workbench or mode == "memory":
                     raise WorkbenchError("CONTEXT_BUDGET_EXCEEDED")
                 last = self._workbench.compactions.latest(latest_user.conversation_id)
@@ -850,11 +903,25 @@ class ConfiguredChatFactory:
                 updated.ensure_fits()
                 return updated
 
+            native_step_id: str | None = None
+            accumulator = StepAccumulator(allow_missing_ids=snapshot.provider == "ollama")
+            finish_reason: str | None = None
+
             async def provider_stream(current: ContextRequest) -> AsyncGenerator[Any, None]:
+                nonlocal native_step_id
                 if latest_user and self._workbench:
                     turn = self._workbench.get_turn(latest_user.turn_id)
                     if turn.cancel_requested or turn.status == TurnStatus.CANCELLED:
                         raise WorkbenchError("COMPACTION_CANCELLED")
+                    if is_native:
+                        native_step_id = self._workbench.harness.reserve_request(turn.id, {
+                            "messages": [m.model_dump() for m in current.protocol_messages or ()],
+                            "tools": json.loads(current.tools_json),
+                            "model": snapshot.model_dump(mode="json"),
+                            "options": output_options,
+                            "request_hash": current.measurement()["request_hash"],
+                            "adapter_version": "langchain-protocol.v1",
+                        })
                 async for chunk in tracked_stream(
                     turn_model.astream(current.prompt(), **output_options), source="agent_chat",
                     project_id=project_id,
@@ -863,6 +930,18 @@ class ConfiguredChatFactory:
                     yield chunk
 
             async for chunk in bounded_context_stream(request, provider_stream, recover_context):
+                if is_native:
+                    raw_calls = getattr(chunk, "tool_call_chunks", ()) or getattr(
+                        chunk, "tool_calls", ())
+                    content = getattr(chunk, "content", "")
+                    if not isinstance(content, str):
+                        content = "".join(str(b.get("text", "")) for b in content
+                                          if isinstance(b, dict) and b.get("type") == "text")
+                    accumulator.add(content=content, calls=list(raw_calls),
+                                    provider_state=getattr(chunk, "additional_kwargs", {}))
+                    finish_reason = getattr(chunk, "response_metadata", {}).get(
+                        "finish_reason", finish_reason)
+                    continue
                 # LangChain repairs partial JSON in tool_calls, losing the original
                 # fragment and index. Only fall back to it for complete provider calls.
                 calls = getattr(chunk, "tool_call_chunks", ()) or getattr(chunk, "tool_calls", ())
@@ -902,6 +981,22 @@ class ConfiguredChatFactory:
                             text = block.get("text")
                             if isinstance(text, str) and text:
                                 yield text
+            if is_native:
+                if finish_reason in {"length", "content_filter"}:
+                    raise WorkbenchError("MODEL_RESPONSE_INCOMPLETE")
+                admitted = {cast(dict[str, object], item["function"])["name"] for item in tools}
+
+                def resolve(name: str, args: dict[str, Any]) -> dict[str, object]:
+                    if name not in admitted:
+                        raise WorkbenchError("TOOL_NOT_AVAILABLE")
+                    return _validated_model_action(name, args, mcp_names)
+
+                step = accumulator.finish(resolve, finish_reason).model_copy(
+                    update={"step_id": native_step_id})
+                assert self._workbench is not None and native_step_id is not None
+                self._workbench.harness.settle_step(native_step_id, step)
+                yield step
+                return
             # A complete-looking prefix may still be followed by malformed data.
             # Validate every call before giving any of them to the approval flow.
             actions: dict[str, dict[str, object]] = {}
@@ -1444,6 +1539,16 @@ class TurnService:
 
             if self._tool_loop is not None:
                 if job.denied:
+                    if turn.harness_version == "v2":
+                        from bioagent.workbench.harness.contracts import Observation
+
+                        pending_native = self.store.harness.pending_step(turn.id)
+                        if pending_native:
+                            step_id, saved_step = pending_native
+                            for call in saved_step.tool_calls:
+                                if self.store.harness.call(step_id, call.id)["observation"] is None:
+                                    self.store.harness.observe(step_id, call.id, Observation(
+                                        status="NOT_STARTED", content="User rejected tool batch."))
                     self.store.append_delta(turn.id, "工具调用已拒绝。")
                     self._revoke_turn_approvals(turn.id)
                     self.store.complete_output(turn.id)
@@ -1480,6 +1585,18 @@ class TurnService:
                         return await self._run_geo_lookup(turn, action)
                     return await self._run_geo_import(turn, action)
 
+                async def prepare_action(action: object) -> None:
+                    if isinstance(action, PlanAnalysisAction):
+                        await self._run_plan_action(turn, action, job.model.planner)
+                    elif isinstance(action, PlanResearchAction):
+                        await self._run_research_action(turn, action)
+                    elif isinstance(action, PlanWorkflowAction):
+                        await self._run_workflow_action(turn, action)
+                    elif isinstance(action, KnowledgeAskAction):
+                        await self._run_knowledge(turn, action, job.model)
+                    else:
+                        raise WorkbenchError("MODEL_ACTION_INVALID")
+
                 try:
                     result = await self._tool_loop.run(
                         stream,
@@ -1490,6 +1607,7 @@ class TurnService:
                         approval=job.approval,
                         on_text=publish,
                         on_geo=continue_geo,
+                        on_action=prepare_action,
                     )
                     self._turn_skills[turn.id] = tuple(result.loaded_skills)
                 finally:

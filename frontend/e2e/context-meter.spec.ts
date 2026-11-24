@@ -50,11 +50,11 @@ for (const width of [1280, 390]) test(`context meter previews drafts and model c
   await expect(details).toBeInViewport();
   await expect(details).toContainText("1,048,576");
   await expect(details).toContainText("131,072");
-  await expect(details).toContainText("达到阈值时自动压缩");
+  await expect(details).toContainText(/达到阈值[时后]自动压缩/);
   await page.getByRole("button", { name: "压缩当前聊天", exact: true }).click();
   await expect(details).toContainText("120,000 → 30,000");
   await expect(page.getByRole("button", { name: "上下文额度：23%，估算" })).toBeVisible();
-  await page.screenshot({ path: `../data/task65/browser/context-${width}.png`, fullPage: true });
+  await page.screenshot({ path: `../data/task80-7/browser/context-${width}.png`, fullPage: true });
   await page.getByRole("button", { name: "关闭额度详情" }).click();
   await page.getByLabel("消息", { exact: true }).fill("新的草稿不会发送给模型");
   await expect(page.getByRole("button", { name: "上下文额度：80%，估算" })).toBeVisible();

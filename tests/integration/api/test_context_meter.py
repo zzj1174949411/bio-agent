@@ -155,6 +155,7 @@ def test_manual_compaction_is_durable_and_sent_projection_matches_preview(tmp_pa
         assert deps.workbench.context_messages(chat.id) == original
         assert result.json()["usage"]["summary_revision"] == 1
         preview = client.post(url + "/context", json={**body, "text": "follow up"}).json()
+        cursor = deps.workbench.list_events(chat.id, limit=100)[-1].seq
         turn = client.post(
             url + "/turns", json={**body, "client_request_id": str(uuid4()), "text": "follow up"}
         )
@@ -167,7 +168,9 @@ def test_manual_compaction_is_durable_and_sent_projection_matches_preview(tmp_pa
         assert state.status == TurnStatus.COMPLETED
         assert any("original research goal" in str(m.content) for m in seen)
         # Draft and persisted current-turn authority differ, but every retained chat byte matches.
-        event = [e for e in deps.workbench.list_events(chat.id) if e.kind == "context.updated"][-1]
+        event = [e for e in deps.workbench.list_events(chat.id, after=cursor)
+                 if e.kind == "context.updated" and e.turn_id == state.id
+                 and e.payload.get("phase") == "prepared"][-1]
         assert event.payload["summary_revision"] == preview["summary_revision"]
         assert event.payload["breakdown"]["history"] == preview["breakdown"]["history"]
         assert event.payload["breakdown"]["summary"] == preview["breakdown"]["summary"]

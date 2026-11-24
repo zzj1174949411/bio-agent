@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from starlette.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
@@ -134,10 +134,19 @@ class UpdateProject(BaseModel):
 
 
 class UpdateConversation(UpdateProject):
+    agent_instructions: str | None = Field(default=None, max_length=8192)
+    expected_instructions_revision: int | None = Field(default=None, ge=0, strict=True)
     selected_evidence_bundle_ids: tuple[UUID, ...] | None = Field(default=None, max_length=4)
     selected_profile_id: UUID | None = None
     selected_knowledge_base_ids: tuple[UUID, ...] | None = Field(default=None, max_length=16)
     knowledge_mode: Literal["rag", "hybrid"] | None = None
+
+    @field_validator("agent_instructions")
+    @classmethod
+    def instruction_bytes(cls, value: str | None) -> str | None:
+        if value is not None and len(value.encode("utf-8")) > 8192:
+            raise ValueError("INSTRUCTIONS_TOO_LARGE")
+        return value
 
 
 class SubmitTurn(BaseModel):
@@ -272,6 +281,8 @@ def update_conversation(
         archived=payload.archived,
         selected_profile_id=payload.selected_profile_id,
         select_profile="selected_profile_id" in payload.model_fields_set,
+        agent_instructions=payload.agent_instructions,
+        expected_instructions_revision=payload.expected_instructions_revision,
     )
     if "selected_knowledge_base_ids" in payload.model_fields_set or payload.knowledge_mode:
         return deps.workbench.set_knowledge_selection(

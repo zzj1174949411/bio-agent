@@ -9,6 +9,7 @@ from uuid import UUID
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
+from bioagent.workbench.harness.contracts import ProtocolMessage
 from bioagent.workbench.models import Message, TurnModelSnapshot, WorkbenchError
 from bioagent.workbench.store import WorkbenchStore
 
@@ -34,6 +35,7 @@ class ContextRequest:
     output_reserve: int
     headroom: int
     summary_revision: int | None = None
+    protocol_messages: tuple[ProtocolMessage, ...] | None = None
 
     @classmethod
     def create(
@@ -67,6 +69,10 @@ class ContextRequest:
         )
 
     def prompt(self) -> list[BaseMessage]:
+        if self.protocol_messages is not None:
+            from bioagent.workbench.harness.projection import to_messages
+
+            return to_messages(self.protocol_messages)
         classes = {"system": SystemMessage, "user": HumanMessage, "assistant": AIMessage}
         return [classes[role](content=text) for role, text in self.entries]
 
@@ -78,6 +84,12 @@ class ContextRequest:
             breakdown[source] = breakdown.get(source, 0) + len(text.encode("utf-8")) + 64
         if self.tools_json != "[]":
             breakdown["tools"] = len(self.tools_json.encode("utf-8")) + 256
+        if self.protocol_messages is not None:
+            breakdown["protocol"] = sum(len(json.dumps({
+                "tool_calls": [call.model_dump() for call in message.tool_calls],
+                "tool_call_id": message.tool_call_id,
+                "provider_state_json": message.provider_state_json,
+            }, ensure_ascii=False).encode()) for message in self.protocol_messages)
         tokens = sum(breakdown.values())
         effective = min(
             APP_INPUT_BUDGET,
@@ -91,7 +103,9 @@ class ContextRequest:
         ))
         wire = json.dumps(
             {"route": self.snapshot.model_dump(mode="json"), "messages": self.entries,
-             "tools": json.loads(self.tools_json), "output_reserve": self.output_reserve},
+             "tools": json.loads(self.tools_json), "output_reserve": self.output_reserve,
+             **({"protocol": [m.model_dump() for m in self.protocol_messages]}
+                if self.protocol_messages is not None else {})},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         )
         return {
@@ -115,9 +129,11 @@ class ContextRequest:
             "output_reserve": self.output_reserve,
             "safety_headroom": self.headroom,
             "ratio": tokens / effective if self.context_window and effective > 0 else None,
-            "compression_threshold": threshold if self.context_window else None,
-            "compression_enabled": True,
-            "threshold_reached": tokens >= threshold if self.context_window else False,
+            "compression_threshold": threshold if self.context_window and (
+                self.protocol_messages is None) else None,
+            "compression_enabled": self.protocol_messages is None,
+            "threshold_reached": bool(self.context_window and self.protocol_messages is None
+                                      and tokens >= threshold),
             "over_budget": effective <= 0 or tokens > effective,
             "request_hash": hashlib.sha256(wire.encode("utf-8")).hexdigest(),
             "message_count": sum(source == "history" for source in self.sources),

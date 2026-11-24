@@ -236,7 +236,9 @@ def build_dependencies(
     model_adapter = cast(
         ModelAdapter, supplied.get("model_adapter") or ModelAdapter(model_profiles, usage)
     )
-    workbench = stack.enter_context(WorkbenchStore(settings.workbench_db))
+    workbench = stack.enter_context(WorkbenchStore(
+        settings.workbench_db, harness_v2=settings.harness_v2,
+    ))
     jev_settings = JevSettingsStore(model_profiles)
     jev_transport = cast(httpx.AsyncBaseTransport | None, supplied.get("jev_transport"))
     jev_router = IntentRouter(jev_settings, JevClient(jev_transport), usage)

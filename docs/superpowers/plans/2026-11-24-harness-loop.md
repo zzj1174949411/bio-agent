@@ -8,7 +8,7 @@
 
 **技术栈：** 现有 Python 3.12、Pydantic、SQLite、LangChain/ModelAdapter、FastAPI REST/SSE、React/TypeScript、pytest、Vitest、Playwright；不增加框架依赖。
 
-**依据：** [设计规格](../specs/2026-11-24-harness-loop-design.md) · [官方资料对照研究](../../research/2026-11-24-harness-comparison.md)。用户已同意原设计并授权改进计划。本文件描述预期实现和验收，所有实现复选框尚未完成。
+**依据：** [设计规格](../specs/2026-11-24-harness-loop-design.md) · [官方资料对照研究](../../research/2026-11-24-harness-comparison.md)。用户已同意原设计并授权改进计划。本文件描述预期实现和验收，Task80.7 已完成；Task80.8–80.9 的实现复选框尚未完成。
 
 ## 执行环境与共同约束
 
@@ -44,9 +44,9 @@
 
 **新增文件：** 上表的 80.7 模块；`tests/unit/workbench/test_harness_protocol.py`、`test_harness_store.py`、`test_harness_prompt.py`；`tests/integration/api/test_harness_chat.py`；`tests/unit/models/test_harness_adapters.py`；`frontend/src/features/chat/AgentInstructions.tsx`、`AgentInstructions.test.tsx`。
 
-**修改文件：** `src/bioagent/config.py`、`api/dependencies.py`、`api/workbench_routes.py`、`workbench/models.py`、`store.py`、`context.py`、`turns.py`、`tool_loop.py`、`models/adapters.py`；`frontend/src/api/types.ts`、`client.ts`、`features/chat/ChatWorkspace.tsx`。扩展现有 `test_context_meter.py`、`test_tool_loop.py`、`test_workbench_store.py`、`ChatWorkspace.test.tsx`。
+**修改文件：** `src/bioagent/config.py`、`api/dependencies.py`、`api/workbench_routes.py`、`workbench/models.py`、`store.py`、`context.py`、`turns.py`、`tool_loop.py`、`models/adapters.py`；`frontend/src/api/types.ts`、`client.ts`、`features/chat/ChatWorkspace.tsx`。扩展现有 `test_context_meter.py`、`test_tool_loop.py`、`test_workbench_store.py`、`ChatWorkspace.test.tsx`；补齐 `frontend/src/features/models/errors.ts` 与 `errors.test.ts` 的明确错误提示，以及 `frontend/e2e/context-meter.spec.ts` 的本轮回归。
 
-- [ ] 先新增以下协议红例并运行。完整模型批次应保留不同 ID 的同参调用；传入未配对结果必须拒绝。`validate_history` 只用于下一次模型请求前，故不接受悬空工具调用。
+- [x] 先新增以下协议红例并运行。完整模型批次应保留不同 ID 的同参调用；传入未配对结果必须拒绝。`validate_history` 只用于下一次模型请求前，故不接受悬空工具调用。
 
 ```python
 import pytest
@@ -81,29 +81,29 @@ uv run --offline --no-sync pytest tests/unit/workbench/test_harness_protocol.py 
 
 预期首次因 harness 模块不存在收集失败。记录真实输出后才编写实现；以后补的边界测试也先确认失败。
 
-- [ ] 定义上述两个类型：`ToolCall(id: str, name: str, arguments_json: str)`；`ProtocolMessage(role, content, tool_calls=(), tool_call_id=None, provider_state_json=None)`。全部 frozen/extra=forbid；JSON 字符串先严格解析，拒绝重复键、NaN、Infinity 和超限参数。限制每个调用参数 16 KiB，每批最多 8 个调用，原生模型响应的累计解析缓冲上限 256 KiB；超限在执行前失败。`validate_history(tuple[ProtocolMessage, ...]) -> None` 检查同一批次 ID 唯一、结果匹配、工具名称稳定及下一次用户/模型消息前全部闭合。
+- [x] 定义上述两个类型：`ToolCall(id: str, name: str, arguments_json: str)`；`ProtocolMessage(role, content, tool_calls=(), tool_call_id=None, provider_state_json=None)`。全部 frozen/extra=forbid；JSON 字符串先严格解析，拒绝重复键、NaN、Infinity 和超限参数。限制每个调用参数 16 KiB，每批最多 8 个调用，原生模型响应的累计解析缓冲上限 256 KiB；超限在执行前失败。`validate_history(tuple[ProtocolMessage, ...]) -> None` 检查同一批次 ID 唯一、结果匹配、工具名称稳定及下一次用户/模型消息前全部闭合。
 
-- [ ] 实现 `AssistantStep(content, tool_calls, provider_state_json, finish_reason)`：完整流先缓存、解析和校验整个批次，再交给 ToolLoop。生产原生输出以此类型交付，不再仅输出丢失 ID 的动作 dict；旧测试/legacy 动作通过明确兼容适配器处理。严禁流式参数前缀触发执行。同参调用可复用一次执行结果，但给两个 ID 分别生成 Observation。
+- [x] 实现 `AssistantStep(content, tool_calls, provider_state_json, finish_reason)`：完整流先缓存、解析和校验整个批次，再交给 ToolLoop。生产原生输出以此类型交付，不再仅输出丢失 ID 的动作 dict；旧测试/legacy 动作通过明确兼容适配器处理。严禁流式参数前缀触发执行。同参调用可复用一次执行结果，但给两个 ID 分别生成 Observation。
 
-- [ ] 在 Conversation 增加 `agent_instructions` 和 `instructions_revision`，Turn 增加冻结文本、revision 与 `harness_version`。`PATCH /conversations/{id}` 增加文本和 `expected_instructions_revision`，使用事务比较修订，过期返回 409；空字符串可清除，UTF-8 超过 8192 bytes 返回 422。`begin_turn` 在持有同一事务时读取并冻结指令；重复 client_request_id 返回原 turn，不能因为指令后来编辑而重冻。普通标题更新不要求指令 revision。
+- [x] 在 Conversation 增加 `agent_instructions` 和 `instructions_revision`，Turn 增加冻结文本、revision 与 `harness_version`。`PATCH /conversations/{id}` 增加文本和 `expected_instructions_revision`，使用事务比较修订，过期返回 409；空字符串可清除，UTF-8 超过 8192 bytes 返回 422。`begin_turn` 在持有同一事务时读取并冻结指令；重复 client_request_id 返回原 turn，不能因为指令后来编辑而重冻。普通标题更新不要求指令 revision。
 
-- [ ] 实现指令编辑组件：保存、清除、字节计数、失败保留输入、成功使用服务端 revision。现有启动信息返回 harness_v2_enabled；未启用时不显示可生效的编辑入口，避免保存了却未应用的假象。新聊天不继承其他聊天指令；当前 turn 显示“下轮生效”。模型模式和能力设置继续取现有配置；自定义提示词不得改变实际工具权限。先跑组件红例，再接入 ChatWorkspace。
+- [x] 实现指令编辑组件：保存、清除、字节计数、失败保留输入、成功使用服务端 revision。现有启动信息返回 harness_v2_enabled；未启用时不显示可生效的编辑入口，避免保存了却未应用的假象。新聊天不继承其他聊天指令；当前 turn 显示“下轮生效”。模型模式和能力设置继续取现有配置；自定义提示词不得改变实际工具权限。先跑组件红例，再接入 ChatWorkspace。
 
-- [ ] 新增 `HarnessStore`，由 `WorkbenchStore.harness` 持有，沿现有 `_MIGRATIONS` 新增表：`harness_steps`、`harness_attempts`、`harness_calls`。分别以 turn/step 序号、attempt UUID、turn/step/call ID 为唯一键；FK 绑定当前 conversation/turn。每条 call 保存参数 hash、工具 revision、状态、结果及观察来源。请求、工具开始/结束和对应公开事件在同一 SQLite 事务内提交。公开 payload 只含阶段、ID、状态和安全摘要。补旧数据库顺序升级、重复打开、过新 schema 拒绝、聊天删除/清空与新表级联清理测试，不能让新 FK 破坏原 purge。工具 ID 只要求在其响应批次内唯一，不把供应商局部 ID 当成全局主键。
+- [x] 新增 `HarnessStore`，由 `WorkbenchStore.harness` 持有，沿现有 `_MIGRATIONS` 新增表：`harness_steps`、`harness_attempts`、`harness_calls`。分别以 turn/step 序号、attempt UUID、turn/step/call ID 为唯一键；FK 绑定当前 conversation/turn。每条 call 保存参数 hash、工具 revision、状态、结果及观察来源。请求、工具开始/结束和对应公开事件在同一 SQLite 事务内提交。公开 payload 只含阶段、ID、状态和安全摘要。补旧数据库顺序升级、重复打开、过新 schema 拒绝、聊天删除/清空与新表级联清理测试，不能让新 FK 破坏原 purge。工具 ID 只要求在其响应批次内唯一，不把供应商局部 ID 当成全局主键。
 
-- [ ] 请求快照引用不可变 `ProtocolMessage` 与工具 schemas，保留原始模型层控制参数和适配器协议版本。`projection.py` 依既有 event seq 合并用户输入、新步骤与最终显示消息；模型回复和最终 UI 消息有来源关联，不能重复进入历史。legacy 隐藏上下文保持兼容、不伪造成工具消息。新协议结果只写 harness 记录，停止双写 `CompactionStore.remember`。
+- [x] 请求快照引用不可变 `ProtocolMessage` 与工具 schemas，保留原始模型层控制参数和适配器协议版本。`projection.py` 依既有 event seq 合并用户输入、新步骤与最终显示消息；模型回复和最终 UI 消息有来源关联，不能重复进入历史。legacy 隐藏上下文保持兼容、不伪造成工具消息。新协议结果只写 harness 记录，停止双写 `CompactionStore.remember`。
 
-- [ ] 更新 ContextRequest、容量预览和实际发送共用同一投影；计量覆盖角色、调用 ID、参数、工具结果及协议字段。新增测试：仅改变 tool_call_id 时 request_hash 改变；当前用户消息只出现一次；未选 GEO 仍有实际科研能力；预览不访问模型或凭据。不改变既有使用量日志的隐私合同。
+- [x] 更新 ContextRequest、容量预览和实际发送共用同一投影；计量覆盖角色、调用 ID、参数、工具结果及协议字段。新增测试：仅改变 tool_call_id 时 request_hash 改变；当前用户消息只出现一次；未选 GEO 仍有实际科研能力；预览不访问模型或凭据。不改变既有使用量日志的隐私合同。
 
-- [ ] ToolLoop 对内置 GEO、Skills、read_context、MCP 和科研准备动作产生 Observation，使用原有服务完成调用；回答、澄清和准备方案的终止语义保留。批量调用先全部校验，按顺序执行；遇审批持久化当前索引及未执行余项，批准后继续，不丢弃余项。审批服务仍是批准与执行的唯一权威。
+- [x] ToolLoop 对内置 GEO、Skills、read_context、MCP 和科研准备动作产生 Observation，使用原有服务完成调用；回答、澄清和准备方案的终止语义保留。批量调用先全部校验，按顺序执行；遇审批持久化当前索引及未执行余项，批准后继续，不丢弃余项。审批服务仍是批准与执行的唯一权威。
 
-- [ ] 基础门禁就地加入：请求发出前在账本预留，最多 12 次；工具调用前预留，最多 8 次；聊天活动时限 120 秒，所有失败计数。限额取服务端政策，不接受模型设置。Task80.7 先覆盖主循环；路由/压缩等全部入口在 Task80.8 验收前不允许把该模式作为默认流程。
+- [x] 基础门禁就地加入：请求发出前在账本预留，最多 12 次；工具调用前预留，最多 8 次；聊天活动时限 120 秒，所有失败计数。限额取服务端政策，不接受模型设置。Task80.7 先覆盖主循环；路由/压缩等全部入口在 Task80.8 验收前不允许把该模式作为默认流程。
 
-- [ ] 对三种配置协议使用本地 Mock transport 检查实际 JSON：DeepSeek 非思考/思考、OpenAI-compatible、Ollama；检查 assistant.tool_calls 与 tool_call_id、输出上限及供应商状态回传。适配能力未知时返回 `HARNESS_PROTOCOL_UNSUPPORTED`，不能静默丢失字段或更换模型模式。DeepSeek 的 reasoning_content 仅存受限协议快照并回传，不进入 UI、摘要或报告；不新增额外思维链生成请求。
+- [x] 对三种配置协议使用本地 Mock transport 检查实际 JSON：DeepSeek 非思考/思考、OpenAI-compatible、Ollama；检查 assistant.tool_calls 与 tool_call_id、输出上限及供应商状态回传。适配能力未知时返回 `HARNESS_PROTOCOL_UNSUPPORTED`，不能静默丢失字段或更换模型模式。DeepSeek 的 reasoning_content 仅存受限协议快照并回传，不进入 UI、摘要或报告；不新增额外思维链生成请求。
 
-- [ ] 新增正常 API 轨迹：第一步 lookup，第二步读取其结果再调用另一个工具，第三步回答；断言实际载荷含匹配的原生消息，权限拒绝与未知工具零执行。混合有效/损坏调用的整个批次执行次数为零。工具阶段使用进度事件，候选最终回答先缓存在受限记录中；前端尚未启用新默认。
+- [x] 新增正常 API 轨迹：第一步 lookup，第二步读取其结果再调用另一个工具，第三步回答；断言实际载荷含匹配的原生消息，权限拒绝与未知工具零执行。混合有效/损坏调用的整个批次执行次数为零。工具阶段使用进度事件，候选最终回答先缓存在受限记录中；前端尚未启用新默认。
 
-- [ ] 执行验收，更新本节和 current-state，并明确默认仍关闭。精确暂存 Task80.7 文件，运行适用 hooks 与 cached diff 检查后提交 `feat(Task80.7): 接通指令快照与原生工具反馈循环`。
+- [x] 执行验收，更新本节和 current-state，并明确默认仍关闭。精确暂存 Task80.7 文件，运行适用 hooks 与 cached diff 检查后提交 `feat(Task80.7): 接通指令快照与原生工具反馈循环`。
 
 ```powershell
 uv run --offline --no-sync pytest --import-mode=importlib tests/unit/workbench tests/unit/models/test_harness_adapters.py tests/integration/api/test_harness_chat.py tests/integration/api/test_workbench_tools.py tests/integration/api/test_context_meter.py tests/integration/api/test_workbench_geo_conversation.py tests/integration/api/test_research_workbench.py -q --tb=short -p no:cacheprovider
@@ -260,6 +260,16 @@ Get-FileHash renv/activate.R -Algorithm SHA256
 
 `GIT_CONFIG_COUNT=0` 只在该检查子进程内使用，避免本会话工具注入的空临时配置项破坏 pre-commit 子进程；不写用户全局 Git 配置。若 hooks 暂存/恢复用户修改失败，先恢复并核验原 hash，再继续，不能覆盖原文件。
 
-## 本次计划交付的核对
+## 初始计划交付记录（9bb67b1）
 
-本次仅更新研究、规格、实施计划和进度，未修改实现代码；不运行计划中的未来测试命令，不将上述复选框标成完成。执行文档相对链接、代码块语法、占位符、需求覆盖与精确暂存检查。下一项为 Task80.7，从新增失败测试开始。
+本次仅更新研究、规格、实施计划和进度，未修改实现代码；不运行计划中的未来测试命令，不将上述复选框标成完成。执行文档相对链接、代码块语法、占位符、需求覆盖与精确暂存检查。计划交付时下一项为 Task80.7；当前已完成，下一编号任务为 Task80.8。
+
+## Task80.7 实施记录
+
+已完成指令冻结、不可变原生协议、同库步骤账本与基础限额、批量工具反馈与审批暂停、SDK 载荷核对和前端入口。自定义指令只在服务端启用 v2 后显示；旧 turn 固定 legacy。
+
+实测边界：Ollama SDK 丢弃工具 ID，v2 工具路径在请求前明确拒绝，legacy 保留；协议感知压缩尚属 Task80.8，因此计量和 API 明确停用，不用旧摘要替换原生历史。DeepSeek 非思考/思考与 OpenAI-compatible 的配对字段已经本地实际 SDK 验证。
+
+验证：完整后端定向回归 298 passed / 2 skipped；两项跳过为需显式开启的公网 GEO 用例。前端 183 passed / 50 files，TypeScript 与 build 通过，Playwright 工作台/上下文桌面及窄屏 4 passed，Ruff 与 mypy 178 源文件通过。额外压缩与协议聚焦 60 passed；最终正常 API 账本/实际 SDK 载荷核对见进度。没有真实供应商请求或发布。
+
+兼容修复：容量预览的临时 turn 不要求已入库；压缩验收按新 turn 的事件游标读取实际发送计量，避免误取最早 50 条中的旧压缩进度。浏览器旧文案断言的“时/后”差异改为语义匹配，截图归本轮 ignored data。相同冻结状态才比较请求 hash，运行事实变化必须改变 hash。

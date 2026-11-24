@@ -69,7 +69,11 @@ export class ApiClient {
     return (await response.json()) as T;
   }
 
-  async bootstrap(): Promise<void> { this.csrf = (await this.request<{ csrf_token: string }>("/workbench/bootstrap")).csrf_token; }
+  harnessV2Enabled = false;
+  async bootstrap(): Promise<void> {
+    const status = await this.request<{ csrf_token: string; harness_v2_enabled?: boolean }>("/workbench/bootstrap");
+    this.csrf = status.csrf_token; this.harnessV2Enabled = status.harness_v2_enabled === true;
+  }
   private researchPath(chat: string): string {
     return `/workbench/conversations/${encodeURIComponent(chat)}/research`;
   }
@@ -144,7 +148,7 @@ export class ApiClient {
   updateProject(id: string, payload: { title?: string; archived?: boolean }): Promise<Project> { return this.request(`/workbench/projects/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
   conversations(projectId: string): Promise<{ items: Conversation[] }> { return this.allPages(`/workbench/conversations?project_id=${encodeURIComponent(projectId)}`); }
   createConversation(projectId: string, title: string): Promise<Conversation> { return this.request("/workbench/conversations", { method: "POST", body: JSON.stringify({ project_id: projectId, title }) }); }
-  updateConversation(id: string, payload: { title?: string; archived?: boolean; selected_profile_id?: string | null; selected_knowledge_base_ids?: string[]; knowledge_mode?: "rag" | "hybrid"; selected_evidence_bundle_ids?: string[] }): Promise<Conversation> { return this.request(`/workbench/conversations/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
+  updateConversation(id: string, payload: { agent_instructions?: string; expected_instructions_revision?: number; title?: string; archived?: boolean; selected_profile_id?: string | null; selected_knowledge_base_ids?: string[]; knowledge_mode?: "rag" | "hybrid"; selected_evidence_bundle_ids?: string[] }): Promise<Conversation> { return this.request(`/workbench/conversations/${id}`, { method: "PATCH", body: JSON.stringify(payload) }); }
   messages(conversationId: string): Promise<{ items: Message[] }> { return this.request(`/workbench/conversations/${conversationId}/messages`); }
   contextPreview(conversationId: string, text: string, datasetIds: string[], profileId: string): Promise<import("./types").ContextUsage> {
     return this.request(`/workbench/conversations/${encodeURIComponent(conversationId)}/context`, {

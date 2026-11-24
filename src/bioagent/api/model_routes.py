@@ -43,10 +43,11 @@ class CredentialInput(BaseModel):
 
 
 @router.get("/api/v1/workbench/bootstrap")
-def bootstrap(request: Request, response: Response) -> dict[str, str]:
+def bootstrap(request: Request, response: Response, deps: Dependencies) -> dict[str, str | bool]:
     response.headers["Cache-Control"] = "no-store"
     ensure_workbench_owner(request, response)
-    return {"csrf_token": request.app.state.csrf_token}
+    return {"csrf_token": request.app.state.csrf_token,
+            "harness_v2_enabled": deps.workbench.harness_v2}
 
 
 @router.get("/api/v1/model-profiles")

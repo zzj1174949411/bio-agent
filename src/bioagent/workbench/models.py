@@ -60,6 +60,8 @@ class Project(TimedRecord):
 
 
 class Conversation(Project):
+    agent_instructions: str = ""
+    instructions_revision: int = Field(default=0, ge=0)
     selected_evidence_bundle_ids: tuple[UUID, ...] = Field(default=(), max_length=4)
     project_id: UUID
     selected_profile_id: UUID | None = None
@@ -67,6 +69,13 @@ class Conversation(Project):
     geo_search_id: UUID | None = None
     selected_knowledge_base_ids: tuple[UUID, ...] = Field(default=(), max_length=16)
     knowledge_mode: Literal["rag", "hybrid"] = "rag"
+
+    @field_validator("agent_instructions")
+    @classmethod
+    def bounded_instructions(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 8192:
+            raise ValueError("INSTRUCTIONS_TOO_LARGE")
+        return value
 
 
 class TurnStatus(StrEnum):
@@ -124,6 +133,9 @@ class TurnRouting(Record):
 
 
 class Turn(TimedRecord):
+    harness_version: Literal["legacy", "v2"] = "legacy"
+    agent_instructions: str = ""
+    instructions_revision: int = Field(default=0, ge=0)
     frozen_evidence_bundle_ids: tuple[UUID, ...] = Field(default=(), max_length=4)
     id: UUID
     conversation_id: UUID

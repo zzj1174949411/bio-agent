@@ -2,6 +2,28 @@
 
 **最后更新：** 2026-11-24
 
+## Task80.7 输入快照与原生工具反馈闭环
+
+按用户“ok”执行已批准计划中的单个编号任务。工作区为 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，实现起点 `9bb67b1`。本任务已实现并验收，**新流程仍默认关闭，未发布；下一编号任务为 Task80.8**。不进入 Task80.8–80.9 的完整恢复、全入口预算或最终科学事实审查。
+
+Conversation 增加按聊天保存的 Agent 指令与修订；API 按预期修订比较，UTF-8 上限 8 KiB，可清除；Turn 在创建事务中冻结文本、revision 和 harness_version，重复请求返回原冻结值。前端只在 bootstrap 声明启用 v2 时显示编辑入口，失败保留文本，提示下轮生效；旧 turn 固定 legacy。
+
+新增严格不可变协议、完整流累积和批次验证。拒绝重复键、非有限 JSON、重复调用 ID、超限参数及响应；保留不同 ID 的同参调用。公开聊天 Message 仍为 user/assistant；新模型历史由单独账本按 event seq 投影，保留 assistant.tool_calls 与匹配的 ToolMessage，审批输入位于后续模型答复之前。预览、发送和容量计量共用同一投影，hash 覆盖协议元数据；同一冻结状态才比较 hash，草稿之后权威状态改变时必须改变 hash。没有为组装提示词增加一次模型调用。
+
+Workbench SQLite 顺序 migration 新增步骤、请求和调用表，保存模型层请求快照、hash、控制参数、规范参数摘要、工具 revision、执行状态与结果；生命周期公开事件和记录同事务提交。调用前预留，主循环最多 12 个模型请求、8 个工具动作、120 秒活动时间；重试、失败和审批接续不能重置已保存计数。原 gateway/服务仍负责权限、所属与科学审批。批次等待 MCP 审批时保留余项，批准后先接续原批次；取消/失败结算未开始或结果未知的调用，不伪称成功，不自动重复未知操作。暂停前 Skill 来源可在后续方案中保留。
+
+原生路径接入 read_context、Skills、MCP、GEO 和科研准备的观察反馈；模型前置文本不作为最终答案提前发布。科研准备沿用原服务和审批卡，未自动批准或新增统计入口。最终回答的数值/方向审查与一次修订仍属 Task80.9。本轮账本与实际 SDK HTTP 发送的角色、正文和工具目录逐项核对通过；通用 usage 日志未增加提示词/结果，凭据和协议连续性字段不进入公开 SSE、普通聊天消息或科研 manifest。
+
+三种 SDK 均用本地 MockTransport 检查实际载荷。DeepSeek 非思考和思考模式保留其连续性字段并发送真实 max_tokens 上限，OpenAI-compatible 保留调用/结果 ID。**Ollama 0.6.2 / langchain-ollama 1.1.0 实测丢弃工具 ID**，因此 v2 工具路径在模型请求前明确拒绝 HARNESS_PROTOCOL_UNSUPPORTED；旧聊天保持可用，未静默切换模式或伪称已支持。该能力限制已写入规格和界面错误提示。
+
+协议感知压缩属于 Task80.8，本任务对原生计量明确返回 compression_enabled=false，相关手动压缩 API 返回 HARNESS_COMPACTION_UNAVAILABLE；超限仍拒绝发送。旧压缩器保持原流程。回归发现临时预览 turn 未入库导致查询失败，已修正；旧压缩验收只读取最早 50 个事件，误取旧压缩进度，现按提交前游标和当前 turn 取发送事件。浏览器旧断言的“达到阈值时/后”文案漂移改为等价语义匹配，截图转存本轮 ignored data。
+
+TDD 红例先确认 harness 模块不存在（2 个收集错误），再复现指令缺失/无接续、SDK 连续性与编辑组件缺失、故障调用结算、思考设置、审批历史顺序、Skill provenance 与压缩状态不实。随后逐项实现并转绿。最终完整定向后端 **298 passed / 2 skipped in 53.43s**；跳过的是显式公网 GEO 测试。额外协议/压缩聚焦 **60 passed**，最终实际 SDK/正常 API 快照核对 **2 passed**。前端 **183 passed / 50 files**，TypeScript 和 build 通过；工作台及上下文桌面/窄屏 Playwright **4 passed**。Ruff 通过，mypy **178 源文件**通过。
+
+没有发起真实供应商请求或安装新包。后台统计回归使用现有固定本地夹具，R 包路径指向原 renv library。验收记录位于 ignored `data/task80-7/backend-final.txt`，浏览器截图在 `data/task80-7/browser`；构建位于开发 worktree 的 `frontend/dist`。未操作生产聊天/科研数据，未启动或替换生产服务。原用户 renv 哈希仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，screenshots 保留。提交门禁见收尾补记。
+
+收尾门禁：精确暂存 **35 个任务文件**，`git diff --cached --check` 通过；适用的 Ruff、合并标记、大小写、文件大小和私钥扫描 **5 项 hooks 通过**，YAML/TOML/JSON 因无对应任务文件跳过。pre-commit 暂存并恢复用户 renv 修改成功，核验 SHA-256 不变。仅在该子进程设置 GIT_CONFIG_COUNT=0，未改用户 Git 配置。
+
 ## Harness 对照研究与 Task80.7–80.9 计划
 
 用户已同意 harness 原设计，并明确要求继续学习其他优秀 harness 改进计划。本次完成官方资料对照、设计修订与书面实施计划；**尚未修改实现代码，Task80.7–80.9 均未完成，也未发布**。使用既有 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，起点 `f790b40`。仅修改本节与三份任务文档，保留原 renv 和 screenshots。
@@ -12,7 +34,7 @@
 
 文档自检：三份新文档的 **6 个本地相对链接**存在，**3 段 Python 示例**通过 AST 解析，**7 段 PowerShell 命令**通过原生 Parser；无 TODO/TBD/FIXME，任务编号恰为 80.7/80.8/80.9，实现复选框均未勾选。示例只做语法检查，未执行其未来代码；没有运行实现测试、调用真实模型或安装包。验证记录位于 ignored `data/task80-7/plan-validation.json`。提交门禁以收尾补记为准。
 
-**下一编号任务是 Task80.7**，先运行计划指定的新失败测试，再实现输入快照和原生工具反馈闭环。本次不重新申请相同设计批准；新的付费真实模型验收仍需单独预算。Task80.6 的十次模型尝试额度已经用完。
+**计划交付时下一编号任务为 Task80.7（已在上文完成）**。本次不重新申请相同设计批准；新的付费真实模型验收仍需单独预算。Task80.6 的十次模型尝试额度已经用完。
 
 计划收尾：精确暂存四份文档，`git diff --cached --check` 通过；pre-commit 的合并标记、大小写、文件大小和私钥扫描 **4 项通过**，Ruff/YAML/TOML/JSON 因无适用文件跳过。仅在检查子进程设置临时 GIT_CONFIG_COUNT=0，原 renv 经 hooks 暂存/恢复后的 SHA-256 仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。
 

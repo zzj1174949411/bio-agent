@@ -1,4 +1,7 @@
 const messages: Record<string, string> = {
+  HARNESS_PROTOCOL_UNSUPPORTED: "当前模型连接无法保留完整工具记录。请为新工具循环选择 DeepSeek 或兼容的模型连接。",
+  MODEL_REQUEST_BUDGET_EXCEEDED: "已达到本轮模型请求上限，后续请求已停止。请查看已有结果后再继续。",
+  TURN_BUDGET_EXCEEDED: "已达到本轮工具次数或活动时间上限，请查看已记录的状态后再继续。",
   CONTEXT_BUDGET_EXCEEDED: "本次上下文超过输入预算，未向供应商发送请求。请减少待发送内容或另开聊天；自动压缩尚未启用。",
   CONTEXT_HISTORY_TOO_LARGE: "聊天历史超过本次读取上限，已保留原文且未静默截断。请另开聊天继续。",
   MODEL_AUTH_FAILED: "认证或访问权限失败，请检查已保存凭据和该模型的访问权限。",

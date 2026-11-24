@@ -1,11 +1,13 @@
 """Provider differences and an explicit, bounded, non-user-data probe."""
 
 import asyncio
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 from uuid import UUID
 
 import httpx
+from langchain_core.language_models import LanguageModelInput
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.outputs import ChatGenerationChunk
 from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
 from ollama import ResponseError
@@ -29,6 +31,13 @@ def structured_options(provider: str, method: str) -> dict[str, object]:
     if provider == "ollama":
         return {"method": "function_calling"}
     return {"method": method}
+
+
+def ensure_harness_protocol(provider: str, *, has_tools: bool) -> None:
+    # The installed Ollama SDK's Message/ToolCall models discard call IDs.
+    # Text-only requests and the legacy engine remain available.
+    if has_tools and provider not in {"deepseek", "openai_compatible"}:
+        raise ModelError("HARNESS_PROTOCOL_UNSUPPORTED")
 
 
 class ProbeOK(BaseModel):
@@ -87,6 +96,40 @@ class _OpenAIOptions(TypedDict, total=False):
     extra_body: dict[str, object]
 
 
+class DeepSeekProtocolChat(ChatOpenAI):
+    """Preserve DeepSeek's documented continuation field across ChatOpenAI conversion.
+
+    These two adapter seams are pinned by local wire-level regression tests.
+    No provider state is copied into public text or usage logs.
+    """
+
+    def _get_request_payload(
+        self, input_: LanguageModelInput, *, stop: list[str] | None = None, **kwargs: Any,
+    ) -> dict[str, Any]:
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        for original, wire in zip(self._convert_input(input_).to_messages(),
+                                  payload.get("messages", []), strict=True):
+            if original.type == "ai" and "reasoning_content" in original.additional_kwargs:
+                wire["reasoning_content"] = original.additional_kwargs["reasoning_content"]
+        if "max_completion_tokens" in payload:
+            payload["max_tokens"] = payload.pop("max_completion_tokens")
+        return payload
+
+    def _convert_chunk_to_generation_chunk(
+        self, chunk: dict[str, Any], default_chunk_class: type,
+        base_generation_info: dict[str, Any] | None,
+    ) -> ChatGenerationChunk | None:
+        result = super()._convert_chunk_to_generation_chunk(
+            chunk, default_chunk_class, base_generation_info,
+        )
+        choices = chunk.get("choices", [])
+        if result is not None and choices:
+            state = (choices[0].get("delta") or {}).get("reasoning_content")
+            if state is not None:
+                result.message.additional_kwargs["reasoning_content"] = state
+        return result
+
+
 class ModelAdapter:
     def __init__(self, store: ModelProfileStore, usage: UsageStore | None = None) -> None:
         self._store = store
@@ -100,7 +143,7 @@ class ModelAdapter:
         return model, str(options["method"])
 
     def prepare(
-        self, identity: UUID, fixed: ModelSnapshot | None = None
+        self, identity: UUID, fixed: ModelSnapshot | None = None, *, protocol: bool = False,
     ) -> tuple[BaseChatModel, ModelSnapshot]:
         current, secret = self._store.request_config(identity, fixed)
         profile = fixed or current.snapshot()
@@ -112,7 +155,10 @@ class ModelAdapter:
             extra: _OpenAIOptions = (
                 {"extra_body": deepseek_body()} if profile.provider == "deepseek" else {}
             )
-            model = ChatOpenAI(
+            cls = (
+                DeepSeekProtocolChat if profile.provider == "deepseek" and protocol else ChatOpenAI
+            )
+            model = cls(
                 api_key=secret,
                 base_url=profile.base_url,
                 model=profile.model,

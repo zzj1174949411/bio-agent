@@ -23,6 +23,26 @@ function apiFixture() {
 }
 const profiles = [{ id: "model", label: "Mock", provider: "ollama", model: "mock", base_url: "http://localhost", credential_configured: false }];
 
+test("instruction editor uses the server feature flag and revision", async () => {
+  const api = apiFixture(); api.harnessV2Enabled = true;
+  const save = vi.spyOn(api, "updateConversation").mockResolvedValue({
+    ...chat("a"), agent_instructions: "中文回答", instructions_revision: 1,
+  });
+  render(<Harness api={api} />);
+  fireEvent.click(await screen.findByText("Agent 指令", { selector: "summary" }));
+  fireEvent.change(screen.getByLabelText("Agent 指令"), { target: { value: "中文回答" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存指令" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("a", {
+    agent_instructions: "中文回答", expected_instructions_revision: 0,
+  }));
+});
+
+test("legacy mode does not expose an ineffective instruction editor", async () => {
+  render(<Harness api={apiFixture()} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "分析流程" })).not.toBeDisabled());
+  expect(screen.queryByLabelText("Agent 指令")).not.toBeInTheDocument();
+});
+
 test("shows the persisted routing stage after a live decision event", async () => {
   const api = apiFixture();
   let decide!: () => void;

@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 from bioagent.knowledge.snapshots import WikiSnapshot
 from bioagent.models.diagnostics import ModelDiagnostic
 from bioagent.workbench.compaction_store import CompactionStore
+from bioagent.workbench.harness.store import HarnessStore
 from bioagent.workbench.models import (
     Conversation,
     Event,
@@ -79,6 +80,22 @@ _MIGRATIONS = (
         """CREATE UNIQUE INDEX one_compaction ON context_compaction_attempts(conversation_id)
             WHERE status='RUNNING'""",
     ),
+    (
+        """CREATE TABLE harness_steps (
+            id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+            seq INTEGER NOT NULL, status TEXT NOT NULL, record TEXT,
+            FOREIGN KEY(conversation_id, turn_id) REFERENCES turns(conversation_id,id)
+                ON DELETE CASCADE, UNIQUE(conversation_id,seq))""",
+        """CREATE TABLE harness_attempts (
+            id TEXT PRIMARY KEY REFERENCES harness_steps(id) ON DELETE CASCADE,
+            turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+            snapshot TEXT NOT NULL)""",
+        """CREATE TABLE harness_calls (
+            step_id TEXT NOT NULL REFERENCES harness_steps(id) ON DELETE CASCADE,
+            call_id TEXT NOT NULL, position INTEGER NOT NULL, status TEXT NOT NULL,
+            call_record TEXT NOT NULL, action TEXT NOT NULL, observation TEXT,
+            PRIMARY KEY(step_id,call_id))""",
+    ),
 )
 _TRANSITIONS = {
     TurnStatus.QUEUED: {TurnStatus.RUNNING, TurnStatus.FAILED, TurnStatus.CANCELLED},
@@ -114,7 +131,8 @@ def _limit(limit: int) -> None:
 
 
 class WorkbenchStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, harness_v2: bool = False) -> None:
+        self.harness_v2 = harness_v2
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
         self._db = sqlite3.connect(path, timeout=10, check_same_thread=False, isolation_level=None)
@@ -123,6 +141,7 @@ class WorkbenchStore:
             self._db.execute("PRAGMA foreign_keys = ON")
             self._migrate()
             self.compactions = CompactionStore(self)
+            self.harness = HarnessStore(self)
         except BaseException:
             self._db.close()
             raise
@@ -187,6 +206,7 @@ class WorkbenchStore:
                 "chat_summaries",
                 "context_compaction_attempts",
                 "one_compaction",
+                "harness_steps", "harness_attempts", "harness_calls",
             }
             objects = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
             if not required <= objects:
@@ -311,7 +331,21 @@ class WorkbenchStore:
         archived: bool | None = None,
         selected_profile_id: UUID | None = None,
         select_profile: bool = False,
+        agent_instructions: str | None = None,
+        expected_instructions_revision: int | None = None,
     ) -> Conversation:
+        if agent_instructions is not None:
+            with self._transaction() as db:
+                chat = self._get(db, "conversations", conversation_id, Conversation,
+                                 "CONVERSATION_NOT_FOUND")
+                if expected_instructions_revision != chat.instructions_revision:
+                    raise WorkbenchError("INSTRUCTIONS_REVISION_CONFLICT")
+                changed = Conversation.model_validate(chat.model_dump() | {
+                    "agent_instructions": agent_instructions,
+                    "instructions_revision": chat.instructions_revision + 1,
+                })
+                db.execute("UPDATE conversations SET record=? WHERE id=?",
+                           (changed.model_dump_json(), str(chat.id)))
         return self._update(
             "conversations",
             conversation_id,
@@ -449,6 +483,11 @@ class WorkbenchStore:
                 if duplicate["request_hash"] != fingerprint:
                     raise ValueError("REQUEST_ID_CONFLICT")
                 return Turn.model_validate_json(duplicate["record"])
+            turn = turn.model_copy(update={
+                "harness_version": "v2" if self.harness_v2 else "legacy",
+                "agent_instructions": chat.agent_instructions if self.harness_v2 else "",
+                "instructions_revision": chat.instructions_revision if self.harness_v2 else 0,
+            })
             if db.execute(
                 "SELECT 1 FROM context_compaction_attempts WHERE conversation_id=? "
                 "AND status='RUNNING'", (_id(conversation_id),),
@@ -718,6 +757,10 @@ class WorkbenchStore:
                 })
         data.update(status=status, updated_at=datetime.now(UTC))
         turn = Turn.model_validate(data)
+        if status in {TurnStatus.FAILED, TurnStatus.CANCELLED} and (
+            original.harness_version == "v2"
+        ):
+            self.harness._close_pending(db, original)
         db.execute(
             "UPDATE turns SET status=?, record=? WHERE id=?",
             (status.value, turn.model_dump_json(), str(turn.id)),

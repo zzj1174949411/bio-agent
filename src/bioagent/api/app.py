@@ -376,6 +376,9 @@ def create_app(
             raise error
         codes = {
             "TURN_BUSY": 409,
+            "INSTRUCTIONS_REVISION_CONFLICT": 409,
+            "TOOL_RESULTS_PENDING": 409,
+            "HARNESS_COMPACTION_UNAVAILABLE": 409,
             "DELETE_ACTIVE_TURN": 409,
             "WORKBENCH_DELETED": 409,
             "KNOWLEDGE_TURN_MISMATCH": 403,
