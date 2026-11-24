@@ -149,6 +149,8 @@ class Turn(TimedRecord):
     requested_profile_id: UUID | None = None
     cancel_requested: bool = False
     input_revision: int = 0
+    recovery_revision: int = 0
+    resumable: bool = False
     pending_input: PendingInput | None = None
     action_count: int = Field(default=0, ge=0, le=8)
     active_seconds: float = Field(default=0.0, ge=0.0, le=120.0)

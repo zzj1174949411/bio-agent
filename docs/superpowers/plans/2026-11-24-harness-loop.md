@@ -8,7 +8,7 @@
 
 **技术栈：** 现有 Python 3.12、Pydantic、SQLite、LangChain/ModelAdapter、FastAPI REST/SSE、React/TypeScript、pytest、Vitest、Playwright；不增加框架依赖。
 
-**依据：** [设计规格](../specs/2026-11-24-harness-loop-design.md) · [官方资料对照研究](../../research/2026-11-24-harness-comparison.md)。用户已同意原设计并授权改进计划。本文件描述预期实现和验收，Task80.7 已完成；Task80.8–80.9 的实现复选框尚未完成。
+**依据：** [设计规格](../specs/2026-11-24-harness-loop-design.md) · [官方资料对照研究](../../research/2026-11-24-harness-comparison.md)。用户已同意原设计并授权改进计划。本文件描述预期实现和验收，Task80.7–80.8 已完成本轮实现及自动验收；Task80.9 的实现复选框尚未完成。
 
 ## 执行环境与共同约束
 
@@ -124,7 +124,7 @@ npm --prefix frontend run build
 
 **修改文件：** `harness/store.py`、`budget.py`、`projection.py`、`workbench/store.py`、`turns.py`、`compaction.py`、`compaction_store.py`、`tool_loop.py`、`routing.py`、`knowledge.py`、`api/workbench_routes.py`、`models/usage.py`、`models/jev.py`、`models/adapters.py`、`knowledge/answers.py`、`services/research.py`；若既有业务服务无需改变，仅通过调用边界注入预算，不为凑清单修改。扩展 `tests/unit/workbench/test_compaction.py`、`test_jev_routing.py`。
 
-- [ ] 先新增预算红例并运行。`HarnessLimitError` 继承 ValueError；`ProgressGuard(limit)` 的相同指纹连续计数在持久化账本中存取，以下单元测试验证纯规则。
+- [x] 先新增预算红例并运行。`HarnessLimitError` 继承 ValueError；`ProgressGuard(limit)` 的相同指纹连续计数在持久化账本中存取，以下单元测试验证纯规则。
 
 ```python
 import pytest
@@ -152,25 +152,25 @@ uv run --offline --no-sync pytest tests/unit/workbench/test_harness_budget.py -q
 
 预期新增规则未实现导致失败。崩溃回归另用 fixture 驱动持久化服务，不能只测试内存字典。
 
-- [ ] 任务记忆包含目标、约束、用户确认、未完成项、已完成且可验证项与证据引用，全部带 message/event ID 和 revision。`memory.py` 只管理当前聊天；从实际原记录校验引用，不允许模型摘要覆盖审批或统计。工具结果保存完整原文引用，模型可见摘要保持合法 JSON、标注已读范围与未读内容。
+- [x] 任务记忆包含目标、约束、用户确认、未完成项、已完成且可验证项与证据引用，全部带 message/event ID 和 revision。`memory.py` 只管理当前聊天；从实际原记录校验引用，不允许模型摘要覆盖审批或统计。工具结果保存完整原文引用，模型可见摘要保持合法 JSON、标注已读范围与未读内容。
 
-- [ ] 扩展 read_context 为受控 ID、字段与有界分页读取，不接受任意本机路径或 URL。读取跨聊天、不存在、已删除、hash 变化的证据稳定拒绝；限制每次返回 16 KiB，并以完整 JSON 页及 continuation token 表达余项。压缩不丢未配对调用，旧调用/结果闭合组可替换为带引用摘要；重建后必须通过 validate_history。供应商连续性字段不能由普通文本摘要重写；压缩整组协议历史时须按适配器合同创建新上下文，并用 Mock 实际发送载荷验证，不能只删 reasoning_content 而保留要求该字段的消息。
+- [x] 扩展 read_context 为受控 ID、字段与有界分页读取，不接受任意本机路径或 URL。读取跨聊天、不存在、已删除、hash 变化的证据稳定拒绝；限制每次返回 16 KiB，并以完整 JSON 页及 continuation token 表达余项。压缩不丢未配对调用，旧调用/结果闭合组可替换为带引用摘要；重建后必须通过 validate_history。供应商连续性字段不能由普通文本摘要重写；压缩整组协议历史时须按适配器合同创建新上下文，并用 Mock 实际发送载荷验证，不能只删 reasoning_content 而保留要求该字段的消息。
 
-- [ ] 预算账本为每次调用保存 purpose（route/chat/compact/plan/knowledge/repair）、预留序号、attempt ID、结果状态和用量引用。`models/call_budget.py` 提供可选上下文传递，既有非聊天评测保持原控制。模型回调与 Jev HTTP 请求在真正请求前原子预留；如果重启前已预留但响应未落库，仍占用额度。异步知识任务显式绑定父 turn 的预算，不依赖碰巧继承 contextvar。
+- [x] 预算账本为每次调用保存 purpose（route/chat/compact/plan/knowledge/repair）、预留序号、attempt ID、结果状态和用量引用。`models/call_budget.py` 提供可选上下文传递，既有非聊天评测保持原控制。模型回调与 Jev HTTP 请求在真正请求前原子预留；如果重启前已预留但响应未落库，仍占用额度。异步知识任务显式绑定父 turn 的预算，不依赖碰巧继承 contextvar。
 
-- [ ] 针对所有入口验证实际模型/HTTP 调用次数：第 13 次在网络前拒绝；重试、压缩失败与最终修订同样计数。SDK max_retries=0，禁止隐含请求绕开账本。路由失败回退也消耗一次；自动压缩最多一次触发且必须减少估算占用。工具次数与模型次数独立，错误观察和模型文本不能重置预算。用单调时钟记录当前进程活动，定期持久化消耗；未知中断时间保守计入，不以重建 deadline 清零。
+- [x] 针对所有入口验证实际模型/HTTP 调用次数：第 13 次在网络前拒绝；重试、压缩失败与最终修订同样计数。SDK max_retries=0，禁止隐含请求绕开账本。路由失败回退也消耗一次；自动压缩最多一次触发且必须减少估算占用。工具次数与模型次数独立，错误观察和模型文本不能重置预算。用单调时钟记录当前进程活动，定期持久化消耗；未知中断时间保守计入，不以重建 deadline 清零。
 
-- [ ] 实现 ProgressGuard，把规范参数与当前证据 revision 作为状态指纹。连续三次相同观察触发 NO_PROGRESS，终止后额外模型请求为零。相同调用从持久化结果复用时不重新执行副作用；新 ID 仍写独立结果。真正状态刷新可继续，但不能绕过硬上限。
+- [x] 实现 ProgressGuard，把规范参数与当前证据 revision 作为状态指纹。连续三次相同观察触发 NO_PROGRESS，终止后额外模型请求为零。相同调用从持久化结果复用时不重新执行副作用；新 ID 仍写独立结果。真正状态刷新可继续，但不能绕过硬上限。
 
-- [ ] 调用开始前持久化执行意图、稳定幂等键与 read_only/idempotent/external_write 分类。恢复时原子补齐 NOT_STARTED、OUTCOME_UNKNOWN、ABORTED_BEFORE_DISPATCH；已经结算的结果不得覆盖。没有外部幂等保证的未知写入不重试。并发取消和迟到结果都使用 compare-and-set，确保不会把 CANCELLED 改成成功。
+- [x] 调用开始前持久化执行意图、稳定幂等键与 read_only/idempotent/external_write 分类。恢复时原子补齐 NOT_STARTED、OUTCOME_UNKNOWN、ABORTED_BEFORE_DISPATCH；已经结算的结果不得覆盖。没有外部幂等保证的未知写入不重试。并发取消和迟到结果都使用 compare-and-set，确保不会把 CANCELLED 改成成功。
 
-- [ ] 调整 interrupt_unfinished 的新版本 turn 路径：保存等待批准者；正在执行者结算未知调用并保留可继续标记，不在启动时自动调用模型。提供 `POST /api/v1/workbench/turns/{id}/resume`，请求仅允许 expected_revision 与 client_request_id。服务重读 turn、审批、工具 revision、run/job 状态和预算；重复 resume 幂等；未知副作用需先核实，不能由 resume 参数宣称成功。旧版本继续原恢复策略。
+- [x] 调整 interrupt_unfinished 的新版本 turn 路径：保存等待批准者；正在执行者结算未知调用并保留可继续标记，不在启动时自动调用模型。提供 `POST /api/v1/workbench/turns/{id}/resume`，请求仅允许 expected_revision 与 client_request_id。服务重读 turn、审批、工具 revision、run/job 状态和预算；重复 resume 幂等；未知副作用需先核实，不能由 resume 参数宣称成功。旧版本继续原恢复策略。
 
-- [ ] 科研长任务继续使用原 job/run ID；聊天超时不重复提交或谎称统计取消。取消聊天和取消科研 job 分别按原接口确认状态。审批前统计次数零，审批过期、原文件或包版本变化仍拒绝执行。恢复不生成新的科研 manifest 或复制出第二份权威运行记录。
+- [x] 科研长任务继续使用原 job/run ID；聊天超时不重复提交或谎称统计取消。取消聊天和取消科研 job 分别按原接口确认状态。审批前统计次数零，审批过期、原文件或包版本变化仍拒绝执行。恢复不生成新的科研 manifest 或复制出第二份权威运行记录。
 
-- [ ] 崩溃注入测试分别停在请求预留后、工具意图提交前、外部副作用后但结果落库前、结果落库后、审批暂停、最终回答写入前。关闭并重新打开同一个 SQLite 再恢复，检查预算不清零、结果配对完整、已完成操作执行次数不增加、未知写入未重试、过期审批未提交。
+- [x] 崩溃注入测试分别停在请求预留后、工具意图提交前、外部副作用后但结果落库前、结果落库后、审批暂停、最终回答写入前。关闭并重新打开同一个 SQLite 再恢复，检查预算不清零、结果配对完整、已完成操作执行次数不增加、未知写入未重试、过期审批未提交。
 
-- [ ] 运行验收，更新计划/进度并提交 `feat(Task80.8): 补齐任务记忆与受控恢复预算`。默认仍关闭，不提前宣称完整 harness 完成。
+- [x] 运行验收，更新计划/进度并提交 `feat(Task80.8): 补齐任务记忆与受控恢复预算`。默认仍关闭，不提前宣称完整 harness 完成。
 
 ```powershell
 uv run --offline --no-sync pytest --import-mode=importlib tests/unit/workbench tests/unit/models tests/integration/api/test_harness_chat.py tests/integration/api/test_harness_recovery.py tests/integration/api/test_context_meter.py tests/integration/api/test_jev_routing.py tests/integration/api/test_workbench_knowledge.py tests/integration/api/test_research_workbench.py tests/e2e/test_extensions_workflow.py -q --tb=short -p no:cacheprovider
@@ -273,3 +273,13 @@ Get-FileHash renv/activate.R -Algorithm SHA256
 验证：完整后端定向回归 298 passed / 2 skipped；两项跳过为需显式开启的公网 GEO 用例。前端 183 passed / 50 files，TypeScript 与 build 通过，Playwright 工作台/上下文桌面及窄屏 4 passed，Ruff 与 mypy 178 源文件通过。额外压缩与协议聚焦 60 passed；最终正常 API 账本/实际 SDK 载荷核对见进度。没有真实供应商请求或发布。
 
 兼容修复：容量预览的临时 turn 不要求已入库；压缩验收按新 turn 的事件游标读取实际发送计量，避免误取最早 50 条中的旧压缩进度。浏览器旧文案断言的“时/后”差异改为语义匹配，截图归本轮 ignored data。相同冻结状态才比较请求 hash，运行事实变化必须改变 hash。
+
+## Task80.8 实施记录
+
+完成同聊天任务索引、原文受控分页、协议整组压缩、共享持久化模型预算和安全恢复，默认仍关闭。压缩确定性执行，不另调模型；实际 SDK 载荷变小，原文及连续性字段留账，发布 CAS 覆盖 harness 步骤/调用及既有状态。read_only 每次刷新真实观察，不永久缓存；已完成写调用按同 turn、规范参数、能力 revision 和原结果复用。无幂等保证的内置准备登记 external_write，普通异常与崩溃均不重试未知创建。
+
+实际边界扩展：gateway/store 审批重核和错误原文、llm/planner 的父 turn 剩余时限、actions/context/models/API 合同，以及 test_tool_policy、test_workbench_analysis、test_workbench_knowledge、test_harness_prompt；未为清单修改无需变动的科研服务。知识异步任务和 GEO prepare_mapping 回调显式绑定父 turn；GEO 单次意图与 run 发布同步核对取消，仍等待原科学审批。受控服务回调的完成推迟到协议观察落库；已保存最终答复唯一发布。原 job/run/ask 仅重核，不再次提交统计。
+
+红例覆盖预算模块缺失、六崩溃窗口、证据缺失、审批错配；独立审查指出的内置写入非幂等、提前终态、GEO 回调预算、首个大结果 hash 漂移均确认复现并修复，另验证普通异常、取消和压缩期间快照变化。正常服务/API 与真实 SDK MockTransport 验证第 13 次网络前停止、异步父预算、Jev、审批重启重核、重复 resume、原文跨聊天/hash 拒绝、大 JSON 分页及旧回归。
+
+最终扩展后端 428 passed in 178.31s；之后增强知识回调的同 SQLite 重开恢复断言，1 passed in 8.83s。Ruff 通过；mypy 181 源文件通过。完整实际命令与范围见 current-state，日志为 ignored data/task80-8/backend-final.txt。旧工作台方案绑定测试补齐 Task80.7 新增 DeepSeek 适配器的 Mock，未降低原断言。无真实供应商/账户请求或发布，不复用旧真实联调额度；用户 renv 与 screenshots 保留。Task80.9 仍未开始，由原聊天独立验收后分派。

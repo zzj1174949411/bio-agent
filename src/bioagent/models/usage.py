@@ -14,6 +14,7 @@ from langchain_core.messages import BaseMessage
 from langchain_core.outputs import LLMResult
 
 from bioagent.control_center.usage import Source, UsageStore
+from bioagent.models.call_budget import purpose_scope
 
 _context: ContextVar[dict[str, Any] | None] = ContextVar("usage_context", default=None)
 
@@ -22,7 +23,10 @@ _context: ContextVar[dict[str, Any] | None] = ContextVar("usage_context", defaul
 def usage_scope(source: Source, **identities: str | None) -> Iterator[None]:
     token = _context.set({**(_context.get() or {}), "source": source, **identities})
     try:
-        yield
+        purposes = {"agent_chat": "chat", "agent_planner": "plan", "rag_ask": "knowledge",
+                    "agent_route": "route"}
+        with purpose_scope(purposes.get(source, "plan")):
+            yield
     finally:
         _context.reset(token)
 

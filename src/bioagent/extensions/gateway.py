@@ -25,6 +25,12 @@ from bioagent.extensions.store import SkillStore
 from bioagent.workbench.store import WorkbenchStore
 
 
+class ToolResultError(ExtensionError):
+    def __init__(self, code: str, result: McpCallResult) -> None:
+        super().__init__(code)
+        self.evidence = result.model_dump(mode="json")
+
+
 class ApprovalRequired(ExtensionError):
     def __init__(self, approval: Mapping[str, object]) -> None:
         self.approval = dict(approval)
@@ -185,8 +191,8 @@ class ToolGateway:
     def revoke_turn(self, turn_id: str) -> int:
         return self.store.revoke_turn(turn_id)
 
-    def revoke_pending_approvals(self) -> int:
-        return self.store.revoke_pending_approvals()
+    def revoke_pending_approvals(self, preserved_turns: tuple[str, ...] = ()) -> int:
+        return self.store.revoke_pending_approvals(preserved_turns)
 
     async def call(
         self,
@@ -214,14 +220,15 @@ class ToolGateway:
                         arguments=arguments,
                     )
                 )
+            saved = self.store.get_approval(approval["call_id"])
+            if saved["conversation_id"] != conversation_id or saved["turn_id"] != turn_id:
+                raise ExtensionError("APPROVAL_CONFLICT")
             self.consume_approval(
                 call_id=approval["call_id"],
                 approval_id=approval["approval_id"],
                 qualified_tool_name=qualified_tool_name,
-                capability_revision_value=approval.get(
-                    "capability_revision", descriptor.capability_revision
-                ),
-                arguments_hash_value=approval.get("arguments_hash", arg_hash),
+                capability_revision_value=descriptor.capability_revision,
+                arguments_hash_value=arg_hash,
             )
         if turn_remaining_seconds is not None and turn_remaining_seconds <= 0:
             raise ExtensionError("TOOL_BUDGET_EXCEEDED")
@@ -294,7 +301,7 @@ class ToolGateway:
             self._audit(
                 conversation_id, turn_id, qualified_tool_name, descriptor, arg_hash, "TOOL_IS_ERROR"
             )
-            raise ExtensionError("TOOL_IS_ERROR")
+            raise ToolResultError("TOOL_IS_ERROR", result)
         if descriptor.output_schema is not None and result.structured_content is not None:
             try:
                 validate_instance(descriptor.output_schema, result.structured_content, output=True)
@@ -307,7 +314,7 @@ class ToolGateway:
                     arg_hash,
                     exc.code,
                 )
-                raise
+                raise ToolResultError(exc.code, result) from exc
         self._audit(conversation_id, turn_id, qualified_tool_name, descriptor, arg_hash, None)
         return result
 

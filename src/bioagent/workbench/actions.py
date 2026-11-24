@@ -1,9 +1,9 @@
 """Strict, non-executable actions emitted by the conversation model."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from bioagent.services.research import ResearchPlan
 from bioagent.workbench.workflow_actions import PlanWorkflowAction
@@ -90,7 +90,16 @@ class LoadSkillAction(_Action):
 
 class ReadContextAction(_Action):
     kind: Literal["read_context_record"]
-    message_id: UUID
+    message_id: UUID | None = None
+    evidence_id: UUID | None = None
+    field: Literal["content", "tool_calls", "observations"] = "content"
+    continuation: str | None = Field(default=None, max_length=1024)
+
+    @model_validator(mode="after")
+    def one_reference(self) -> Self:
+        if (self.message_id is None) == (self.evidence_id is None):
+            raise ValueError("CONTEXT_REFERENCE_REQUIRED")
+        return self
 
 
 AssistantAction = Annotated[

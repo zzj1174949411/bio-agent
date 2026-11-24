@@ -36,7 +36,9 @@ from bioagent.workbench.actions import (
     parse_action,
 )
 from bioagent.workbench.compaction import safe_summary_text
+from bioagent.workbench.harness.budget import HarnessLimitError
 from bioagent.workbench.harness.contracts import AssistantStep, Observation
+from bioagent.workbench.harness.memory import TaskMemory, digest
 from bioagent.workbench.models import Message, WorkbenchError
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.workflow_actions import PlanWorkflowAction
@@ -103,11 +105,11 @@ class TurnBudget:
         if not math.isfinite(float(active_seconds)) or active_seconds < 0:
             raise ValueError("INVALID_DURATION")
         measured = self.active_seconds + float(active_seconds)
+        self.active_seconds = min(measured, self.max_active_seconds)
         if measured >= self.max_active_seconds or (
             self._paused_at is None and time.monotonic() >= self._deadline
         ):
             raise TurnBudgetExceeded(TurnBudgetExceeded.code)
-        self.active_seconds = measured
 
     def check(self) -> None:
         if self.actions > self.max_actions or self.active_seconds >= self.max_active_seconds:
@@ -365,6 +367,8 @@ class ToolLoop:
                         if isinstance(action, ReadContextAction):
                             if self.workbench is None:
                                 raise ValueError("TOOL_NOT_AVAILABLE")
+                            if action.message_id is None:
+                                raise ValueError("CONTEXT_RECORD_NOT_FOUND")
                             record = self.workbench.compactions.read_record(
                                 UUID(conversation_id), action.message_id
                             )
@@ -459,7 +463,7 @@ class ToolLoop:
         loaded: list[SkillSnapshot] = []
         # Only our own observation envelope can contribute provenance. An MCP
         # result's nested text cannot impersonate the enabled_skill source.
-        for message in ledger.history(identity):
+        for message in ledger.history(identity, raw=True):
             if message.role != "tool":
                 continue
             envelope = json.loads(message.content)
@@ -518,11 +522,41 @@ class ToolLoop:
                             continue
                         if saved["status"] == "PENDING":
                             budget.reserve_action()
+                        # No built-in preparation service currently guarantees atomic
+                        # run creation plus turn binding. Unknown writes must stop.
+                        effect = (
+                            "read_only"
+                            if isinstance(action, (ReadContextAction, LoadSkillAction))
+                            else "external_write"
+                        )
+                        descriptor = (
+                            allowed.get(action.tool_name)
+                            if isinstance(action, McpCallAction)
+                            else None
+                        )
+                        if descriptor and descriptor.policy == ToolPolicy.ALLOW_READ:
+                            effect = "read_only"
+                        revision = getattr(descriptor, "capability_revision", None)
+                        original_revision = json.loads(saved["call_record"]).get(
+                            "capability_revision"
+                        )
+                        if saved["status"] == "WAITING" and original_revision != revision:
+                            raise WorkbenchError("APPROVAL_CONFLICT")
                         ledger.start_call(step_id, call.id, capability_revision=getattr(
                             allowed.get(action.tool_name), "capability_revision", None)
-                            if isinstance(action, McpCallAction) else None)
+                            if isinstance(action, McpCallAction) else None, effect=effect)
                         stopped = False
+                        completion = {"requested": False}
                         try:
+                            reused = ledger.reusable(identity, step_id, call.id, revision) if (
+                                effect != "read_only") else None
+                            if reused is not None:
+                                ledger.observe(step_id, call.id, reused)
+                                ledger.progress(
+                                    identity, call.name, call.arguments_json,
+                                    digest(json.loads(reused.content)),
+                                )
+                                continue
                             if isinstance(action, McpCallAction):
                                 result = await self.gateway.call(
                                     conversation_id=conversation_id, turn_id=turn_id,
@@ -543,10 +577,16 @@ class ToolLoop:
                                 data = {"source": "enabled_skill", "snapshot": skill.model_dump(
                                     mode="json"), "instruction_authority": False}
                             elif isinstance(action, ReadContextAction):
-                                record = store.compactions.read_record(
-                                    UUID(conversation_id), action.message_id)
-                                data = {"source": "original_record", "untrusted": True,
-                                        "id": str(record.id), "content": record.content}
+                                memory = TaskMemory(store)
+                                reference = str(action.evidence_id) if action.evidence_id else (
+                                    memory.message(UUID(conversation_id), action.message_id)
+                                    if action.message_id else "")
+                                data = memory.read(
+                                    UUID(conversation_id),
+                                    reference,
+                                    field=action.field,
+                                    continuation=action.continuation,
+                                )
                             elif isinstance(action, (DatasetSearchAction, GeoLookupAction,
                                                      GeoImportAction)) and on_geo:
                                 stopped = not await on_geo(action)
@@ -555,7 +595,8 @@ class ToolLoop:
                                     current.geo_source_id), "search_id": str(current.geo_search_id),
                                     "turn_status": store.get_turn(identity).status.value}
                             elif isinstance(action, terminal) and on_action:
-                                await on_action(action)
+                                with store.defer_completion(identity) as completion:
+                                    await on_action(action)
                                 current_turn = store.get_turn(identity)
                                 data = {"source": "controlled_service", "turn_status":
                                     current_turn.status.value, "run_id": str(current_turn.run_id),
@@ -569,20 +610,48 @@ class ToolLoop:
                             budget.pause()
                             return ToolLoopResult((), approval=required.approval, budget=budget,
                                                   loaded_skills=tuple(loaded))
+                        except (HarnessLimitError, TurnBudgetExceeded):
+                            raise
                         except Exception as error:
                             data = {"source": "tool_error", "code": error.code if isinstance(
                                 error, (ExtensionError, WorkbenchError)) else type(error).__name__}
-                            ledger.observe(step_id, call.id, Observation(status="FAILED",
+                            raw = getattr(error, "evidence", None)
+                            if raw is not None:
+                                data["raw_result"] = raw
+                            unknown = (
+                                (
+                                    effect == "external_write"
+                                    and not isinstance(action, McpCallAction)
+                                )
+                                or isinstance(error, ExtensionError)
+                                and error.code
+                                in {
+                                    "TOOL_OUTCOME_UNKNOWN",
+                                    "TOOL_CANCELLED",
+                                    "MCP_CALL_TIMEOUT",
+                                    "MCP_CALL_CANCELLED",
+                                    "MCP_CALL_FAILED",
+                                    "MCP_RESULT_TOO_LARGE",
+                                }
+                            )
+                            ledger.observe(step_id, call.id, Observation(status=(
+                                "OUTCOME_UNKNOWN" if unknown else "FAILED"),
                                 content=json.dumps(data, ensure_ascii=False)))
+                            if unknown:
+                                raise WorkbenchError("OUTCOME_UNKNOWN") from error
+                            ledger.progress(identity, call.name, call.arguments_json, digest(data))
                             continue
                         ledger.observe(step_id, call.id, Observation(status="SUCCEEDED",
                             content=json.dumps(data, ensure_ascii=False, allow_nan=False)))
+                        ledger.progress(identity, call.name, call.arguments_json, digest(data))
                         if stopped:
                             # Controlled preparation has its own terminal/approval lifecycle.
                             for rest in step.tool_calls:
                                 if ledger.call(step_id, rest.id)["observation"] is None:
                                     ledger.observe(step_id, rest.id, Observation(
                                         status="NOT_STARTED", content="Controlled service paused."))
+                            if completion["requested"]:
+                                store.complete_output(identity)
                             return ToolLoopResult((), stopped=True, budget=budget,
                                                   loaded_skills=tuple(loaded))
             finally:

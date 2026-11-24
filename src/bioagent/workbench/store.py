@@ -5,6 +5,7 @@ import json
 import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from hashlib import sha256
 from hmac import compare_digest
@@ -32,6 +33,9 @@ from bioagent.workbench.models import (
     TurnStatus,
     WorkbenchError,
 )
+
+_completion: ContextVar[tuple[UUID, dict[str, bool]] | None] = ContextVar(
+    "deferred_harness_completion", default=None)
 
 _UNSET = object()
 
@@ -96,6 +100,27 @@ _MIGRATIONS = (
             call_record TEXT NOT NULL, action TEXT NOT NULL, observation TEXT,
             PRIMARY KEY(step_id,call_id))""",
     ),
+    (
+        "ALTER TABLE harness_attempts ADD COLUMN purpose TEXT NOT NULL DEFAULT 'chat'",
+        "ALTER TABLE harness_attempts ADD COLUMN ordinal INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE harness_attempts ADD COLUMN outcome TEXT NOT NULL DEFAULT 'RESERVED'",
+        "ALTER TABLE harness_attempts ADD COLUMN usage_ref TEXT",
+        """CREATE TABLE IF NOT EXISTS harness_runtime (
+            turn_id TEXT PRIMARY KEY REFERENCES turns(id) ON DELETE CASCADE,
+            fingerprint TEXT NOT NULL DEFAULT '', repeats INTEGER NOT NULL DEFAULT 0,
+            active_at REAL, compacted INTEGER NOT NULL DEFAULT 0, background_intent TEXT)""",
+        """CREATE TABLE IF NOT EXISTS harness_resumes (
+            turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+            request_id TEXT NOT NULL, revision INTEGER NOT NULL,
+            PRIMARY KEY(turn_id, request_id))""",
+        """CREATE TABLE IF NOT EXISTS harness_evidence (
+            id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id)
+            ON DELETE CASCADE, source_kind TEXT NOT NULL, source_id TEXT NOT NULL,
+            revision TEXT NOT NULL, digest TEXT NOT NULL, record TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS harness_compactions (
+            conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL, record TEXT NOT NULL)""",
+    ),
 )
 _TRANSITIONS = {
     TurnStatus.QUEUED: {TurnStatus.RUNNING, TurnStatus.FAILED, TurnStatus.CANCELLED},
@@ -142,6 +167,7 @@ class WorkbenchStore:
             self._migrate()
             self.compactions = CompactionStore(self)
             self.harness = HarnessStore(self)
+            self.harness.index_evidence()
         except BaseException:
             self._db.close()
             raise
@@ -207,6 +233,7 @@ class WorkbenchStore:
                 "context_compaction_attempts",
                 "one_compaction",
                 "harness_steps", "harness_attempts", "harness_calls",
+                "harness_runtime", "harness_resumes", "harness_evidence", "harness_compactions",
             }
             objects = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
             if not required <= objects:
@@ -760,7 +787,7 @@ class WorkbenchStore:
         if status in {TurnStatus.FAILED, TurnStatus.CANCELLED} and (
             original.harness_version == "v2"
         ):
-            self.harness._close_pending(db, original)
+            self.harness._close_pending(db, original, cancelled=status == TurnStatus.CANCELLED)
         db.execute(
             "UPDATE turns SET status=?, record=? WHERE id=?",
             (status.value, turn.model_dump_json(), str(turn.id)),
@@ -899,7 +926,20 @@ class WorkbenchStore:
             },
         )
 
+    @contextmanager
+    def defer_completion(self, turn_id: UUID) -> Iterator[dict[str, bool]]:
+        state = {"requested": False}
+        token = _completion.set((turn_id, state))
+        try:
+            yield state
+        finally:
+            _completion.reset(token)
+
     def complete_output(self, turn_id: UUID) -> Turn:
+        deferred = _completion.get()
+        if deferred is not None and deferred[0] == turn_id:
+            deferred[1]["requested"] = True
+            return self.get_turn(turn_id)
         with self._transaction() as db:
             turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
             if turn.status != TurnStatus.RUNNING:
@@ -939,9 +979,26 @@ class WorkbenchStore:
             ).fetchall()
             for row in rows:
                 turn = Turn.model_validate_json(row[0])
+                if turn.harness_version == "v2":
+                    from bioagent.workbench.harness.recovery import interrupt
+
+                    interrupt(self, db, turn)
+                    continue
                 self._change_turn(
                     db, turn, TurnStatus.FAILED, error_code="TURN_INTERRUPTED", pending_input=None
                 )
+            # Also reconcile old v2 records whose controlled callback completed
+            # the public turn before its tool observation was durable.
+            terminals = db.execute(
+                "SELECT record FROM turns WHERE status IN "
+                "('COMPLETED','FAILED','CANCELLED') "
+                "AND json_extract(record,'$.harness_version')='v2' "
+                "AND EXISTS (SELECT 1 FROM harness_steps s JOIN harness_calls c ON c.step_id=s.id "
+                "WHERE s.turn_id=turns.id AND c.observation IS NULL)"
+            ).fetchall()
+            for row in terminals:
+                turn = Turn.model_validate_json(row[0])
+                self.harness._close_pending(db, turn, cancelled=turn.status == TurnStatus.CANCELLED)
 
     def require_input(self, turn_id: UUID, question: str) -> Turn:
         with self._transaction() as db:

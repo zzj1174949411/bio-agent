@@ -7,7 +7,7 @@ import pytest
 
 from bioagent.extensions.gateway import ApprovalRequired
 from bioagent.extensions.models import McpCallResult
-from bioagent.extensions.policy import ToolPolicy
+from bioagent.extensions.policy import ExtensionError, ToolPolicy
 from bioagent.workbench.harness.contracts import AssistantStep, Observation, ToolCall
 from bioagent.workbench.models import TurnModelSnapshot, TurnStatus, WorkbenchError
 from bioagent.workbench.store import WorkbenchStore
@@ -16,6 +16,102 @@ from bioagent.workbench.turns import ConfiguredChatFactory
 
 SNAPSHOT = TurnModelSnapshot(provider="ollama", model="fixture", base_url="http://localhost",
                              revision=1, structured_method="function_calling", thinking="default")
+
+
+@pytest.mark.parametrize("mode", ["stalled", "unknown", "unknown_timeout", "failed"])
+def test_native_loop_stops_without_further_model_requests(tmp_path, mode):
+    with WorkbenchStore(tmp_path / "w.sqlite", harness_v2=True) as store:
+        chat = store.create_conversation(store.create_project("p").id, "c")
+        turn = store.begin_turn(chat.id, uuid4(), "goal", SNAPSHOT)
+        store.update_turn(turn.id, TurnStatus.RUNNING)
+        requests, executions = [], []
+        descriptor = SimpleNamespace(qualified_name="fixture.echo", policy=ToolPolicy.ALLOW_READ)
+
+        async def call(**kwargs):
+            executions.append(kwargs)
+            if mode.startswith("unknown"):
+                raise ExtensionError(
+                    "MCP_CALL_TIMEOUT" if mode == "unknown_timeout" else "TOOL_OUTCOME_UNKNOWN"
+                )
+            if mode == "failed":
+                raise ExtensionError("TOOL_IS_ERROR")
+            return McpCallResult(content=("unchanged",))
+
+        async def stream(messages):
+            requests.append(messages)
+            identity = store.harness.reserve_request(turn.id, {})
+            step = AssistantStep(
+                step_id=identity,
+                tool_calls=(
+                    ToolCall(
+                        id=str(len(requests)),
+                        name="mcp_call",
+                        arguments_json='{"tool_name":"fixture.echo","arguments":{}}',
+                    ),
+                ),
+                actions_json=('{"kind":"mcp_call","tool_name":"fixture.echo","arguments":{}}',),
+            )
+            store.harness.settle_step(identity, step)
+            yield step
+
+        loop = ToolLoop(SimpleNamespace(available_tools=lambda: (descriptor,), call=call),
+                        SimpleNamespace(enabled_directory=lambda: ()), workbench=store)
+        with pytest.raises(
+            ValueError, match="OUTCOME_UNKNOWN" if mode.startswith("unknown") else "NO_PROGRESS"
+        ):
+            asyncio.run(
+                loop.run(
+                    stream,
+                    store.context_messages(chat.id),
+                    conversation_id=str(chat.id),
+                    turn_id=str(turn.id),
+                )
+            )
+        assert len(requests) == len(executions) == (1 if mode.startswith("unknown") else 3)
+        if mode.startswith("unknown"):
+            assert "OUTCOME_UNKNOWN" in store.harness.history(turn.id)[1].content
+
+
+def test_readonly_refresh_observes_new_source_revision(tmp_path):
+    with WorkbenchStore(tmp_path / "w.sqlite", harness_v2=True) as store:
+        chat = store.create_conversation(store.create_project("p").id, "c")
+        turn = store.begin_turn(chat.id, uuid4(), "goal", SNAPSHOT)
+        store.update_turn(turn.id, TurnStatus.RUNNING)
+        calls = []
+        descriptor = SimpleNamespace(qualified_name="fixture.status", policy=ToolPolicy.ALLOW_READ)
+
+        async def call(**kwargs):
+            calls.append(kwargs)
+            return McpCallResult(structured_content={"source_revision": len(calls)})
+
+        async def stream(messages):
+            identity = store.harness.reserve_request(turn.id, {})
+            step = (
+                AssistantStep(content="done", step_id=identity)
+                if len(calls) == 4
+                else AssistantStep(
+                    step_id=identity,
+                    tool_calls=(
+                        ToolCall(
+                            id=str(len(calls)),
+                            name="mcp_call",
+                            arguments_json='{"tool_name":"fixture.status","arguments":{}}',
+                        ),
+                    ),
+                    actions_json=(
+                        '{"kind":"mcp_call","tool_name":"fixture.status","arguments":{}}',
+                    ),
+                )
+            )
+            store.harness.settle_step(identity, step)
+            yield step
+
+        loop = ToolLoop(SimpleNamespace(available_tools=lambda: (descriptor,), call=call),
+                        SimpleNamespace(enabled_directory=lambda: ()), workbench=store)
+        result = asyncio.run(loop.run(stream, store.context_messages(chat.id),
+            conversation_id=str(chat.id), turn_id=str(turn.id)))
+        assert result.outputs == ("done",)
+        assert len(calls) == 4
 
 
 def test_frozen_instructions_and_native_history_share_request_meter(tmp_path):
@@ -41,6 +137,31 @@ def test_frozen_instructions_and_native_history_share_request_meter(tmp_path):
         assert prompt[-1].type == "tool" and prompt[-1].tool_call_id == "a"
         assert prompt[-2].tool_calls[0]["id"] == "a"
         assert request.measurement()["breakdown"]["protocol"] > 0
+
+
+def test_first_large_result_projection_has_stable_hash(tmp_path):
+    with WorkbenchStore(tmp_path / "w.sqlite", harness_v2=True) as store:
+        chat = store.create_conversation(store.create_project("p").id, "c")
+        turn = store.begin_turn(chat.id, uuid4(), "goal", SNAPSHOT)
+        store.update_turn(turn.id, TurnStatus.RUNNING)
+        identity = store.harness.reserve_request(turn.id, {})
+        store.harness.settle_step(
+            identity,
+            AssistantStep(
+                tool_calls=(ToolCall(id="a", name="lookup", arguments_json="{}"),),
+                actions_json=('{"kind":"lookup"}',),
+            ),
+        )
+        store.harness.start_call(identity, "a", effect="read_only")
+        store.harness.observe(
+            identity,
+            "a",
+            Observation(status="SUCCEEDED", content=json.dumps({"rows": "x" * 20000})),
+        )
+        factory = ConfiguredChatFactory(SimpleNamespace(), workbench=store)
+        first = factory._request(SNAPSHOT, {}, store.context_messages(chat.id), [], [], [])
+        second = factory._request(SNAPSHOT, {}, store.context_messages(chat.id), [], [], [])
+        assert first.measurement()["request_hash"] == second.measurement()["request_hash"]
 
 
 def test_native_loop_keeps_batch_and_tool_feedback_without_publishing_preamble(tmp_path):
@@ -215,12 +336,14 @@ def test_scientific_preparation_stops_at_existing_approval_boundary(tmp_path):
         assert '"status": "NOT_STARTED"' in store.harness.history(turn.id)[-1].content
 
 
-def test_native_compaction_is_not_advertised_before_protocol_support(tmp_path):
+def test_native_compaction_is_advertised_after_protocol_support(tmp_path):
     with WorkbenchStore(tmp_path / "w.sqlite", harness_v2=True) as store:
         chat = store.create_conversation(store.create_project("p").id, "c")
         store.begin_turn(chat.id, uuid4(), "goal", SNAPSHOT)
         factory = ConfiguredChatFactory(SimpleNamespace(), workbench=store)
         request = factory._request(SNAPSHOT, {}, store.context_messages(chat.id), [], [], [])
-        assert request.measurement()["compression_enabled"] is False
-        with pytest.raises(WorkbenchError, match="HARNESS_COMPACTION_UNAVAILABLE"):
-            asyncio.run(factory.compact_context(uuid4(), store.context_messages(chat.id)))
+        assert request.measurement()["compression_enabled"] is True
+        from bioagent.workbench.harness.memory import TaskMemory
+
+        with pytest.raises(WorkbenchError, match="COMPACTION_CANNOT_REDUCE"):
+            TaskMemory(store).compact(chat.id, request)

@@ -87,7 +87,8 @@ class AssistantStep(Frozen):
 
 
 class Observation(Frozen):
-    status: Literal["SUCCEEDED", "FAILED", "NOT_STARTED", "OUTCOME_UNKNOWN", "CANCELLED"]
+    status: Literal["SUCCEEDED", "FAILED", "NOT_STARTED", "OUTCOME_UNKNOWN", "CANCELLED",
+                    "ABORTED_BEFORE_DISPATCH"]
     content: str
 
 

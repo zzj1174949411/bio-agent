@@ -166,6 +166,12 @@ class InputResponse(BaseModel):
     dataset_ids: tuple[UUID, ...] = Field(default=(), max_length=20)
 
 
+class ResumeTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: int = Field(ge=0, strict=True)
+    client_request_id: UUID
+
+
 class ContextPreview(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(default="", max_length=16384)
@@ -467,6 +473,16 @@ def get_turn(identity: UUID, deps: Deps) -> Turn:
 @router.post("/turns/{identity}/cancel", status_code=202)
 async def cancel_turn(identity: UUID, deps: Deps) -> Turn:
     return await deps.turn_service.cancel(identity)
+
+
+@router.post("/turns/{identity}/resume", status_code=202)
+async def resume_turn(identity: UUID, payload: ResumeTurn, request: Request,
+                      response: Response, deps: Deps) -> Turn:
+    turn = deps.workbench.get_turn(identity)
+    _prepare_local_access(turn.conversation_id, request, response, deps)
+    return await deps.turn_service.resume(
+        identity, payload.expected_revision, payload.client_request_id
+    )
 
 
 @router.post("/turns/{identity}/responses", status_code=202)

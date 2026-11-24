@@ -2,6 +2,38 @@
 
 **最后更新：** 2026-11-24
 
+## Task80.8 任务记忆、恢复与共享预算
+
+按用户授权继续已批准计划中的单个编号任务。工作区 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，起点 `b78f024`。实现及本轮自动验收完成，**新 harness 仍默认关闭，未发布；下一任务为 Task80.9，须由原聊天独立验收后分派**。没有开始最终科学事实校验、前端进度展示或新默认切换。
+
+当前聊天任务记忆保存目标/约束/确认的原消息索引、操作状态、事件与 revision、证据引用及权威审批/运行状态，不把模型摘要当批准或统计结果。受控证据 ID 绑定聊天、原始记录和 SHA-256；跨聊天、删除、原文变化及非法字段/分页令牌拒绝读取。UTF-8 JSON 页及其工具消息封装均有界，最大 16 KiB，带已读范围、未读标记和 continuation；完整原文保存在同库。MCP 错误/结构校验失败的有界原结果也可追溯，原传输上限不变。
+
+原生压缩按完整 assistant/tool 闭合组替换为带引用的非权威摘要，真正改变发送的 protocol_messages、正文与计量；DeepSeek 实际 SDK/Mock HTTP 验证移除整组而不产生缺 reasoning_content 的残留消息。原始连续性字段留在受限账本，不进入摘要。摘要发布前核对消息、turn、步骤、调用及权威状态快照；并发新增请求的红例已修正。大结果索引在观察落库或启动回填时创建，投影读取不再写索引；同一冻结状态的首次、再次构建 hash 一致。压缩是确定性操作，不另调模型，自动最多尝试一次，无法减少占用时明确拒绝。
+
+同一持久化账本覆盖 route/chat/compact/plan/knowledge/repair 模型请求，SDK 回调及 Jev 实际 HTTP 在网络前预留，主循环限额仍为 **12 次模型请求 / 8 个工具动作 / 120 秒活动时间**。失败、显式重试和重启不清零，SDK 自动重试为 0。异步知识任务显式传入父 turn 预算；GEO 映射准备回调也显式绑定父 turn，仅允许未取消的 WAITING_USER，并持久化单次准备意图、活动时间和 run 发布事务。主循环用单调时钟、每秒持久化活动消耗；异常退出期间未知消耗保守计入。第 13 次真实 Mock HTTP 请求前拒绝，包括 Jev 及知识/GEO 后台入口。
+
+ProgressGuard 连续三次相同规范参数和结果 revision/hash 停止，停止后不额外调用模型。read_only 只表示权限/副作用分类，不表示数据不可变：每次重新读取真实状态，revision 改变可继续；已完成写调用仅在同 turn、同规范参数、同能力 revision 下复用其持久化结果，新调用 ID 仍保留独立结果。内置科研准备没有原子幂等保证，按 external_write 登记；create_run 后绑定失败，无论普通异常还是进程崩溃，都保留 OUTCOME_UNKNOWN 并停止，不再次创建 run。没有新增任意代码执行或包安装。
+
+新增 `POST /api/v1/workbench/turns/{id}/resume`，只接受 expected_revision 与 client_request_id；服务核验所属、修订、取消、预算及原后台状态，重复请求幂等。等待审批者跨重启保留；gateway 使用当前能力 revision、实际参数 hash、conversation/turn 绑定重新消费权威审批行，过期或变化审批零执行。resume 不等于批准科学计划。未开始、未知结果及完成结果分类保留，已保存无工具最终答复在单一事务中唯一发布，不再采样。受控回调先保存观察并补齐同批余项，再终结聊天；启动还会修复已有终态中的未配对记录。后台科研/知识恢复只读取原 run/job/ask，不重复提交统计，聊天取消不伪称科研已取消。
+
+TDD 先运行预算缺失、六个崩溃窗口、证据模块缺失、审批四种错配等红例；独立 WIP 审查补充的非幂等创建、提前终态、GEO 预算绕行、大结果首次投影漂移均复现后修复。另补普通异常未知写入、GEO 取消和重复回调、压缩并发快照红例。正常 API 重开同一 SQLite 覆盖六窗口、重复 resume、有效/过期/变化审批；真实知识服务回调注入后重开恢复，验证原 ask、完整协议且零重采样。扩展回归发现旧方案绑定测试遗漏 Task80.7 的 DeepSeek 独立适配器 Mock，补齐该构造器 Mock，保留全部原断言；不以真实模型验收替代 Mock。
+
+最终验证：**428 passed in 178.31s**（无跳过）；随后增强知识回调重开恢复断言，单项 **1 passed in 8.83s**。Ruff 通过，mypy **181 源文件**通过。没有修改前端，本任务计划未要求重跑前端门禁；Task80.7 的前端记录仍为历史结果。完整后端命令如下，包含计划原集合及实际受影响的 gateway、planner、GEO、工作台分析回归：
+
+```powershell
+$env:R_LIBS='C:/Users/zake/Desktop/ai_study/bio_agent/.worktrees/bio-agent-mvp/renv/library/windows/R-4.5/x86_64-w64-mingw32'
+uv run --offline --no-sync pytest --import-mode=importlib tests/unit/workbench tests/unit/models tests/unit/extensions/test_tool_policy.py tests/unit/llm tests/unit/geo/test_geo_service.py tests/integration/api/test_workbench_analysis.py tests/integration/api/test_harness_chat.py tests/integration/api/test_harness_recovery.py tests/integration/api/test_context_meter.py tests/integration/api/test_jev_routing.py tests/integration/api/test_workbench_knowledge.py tests/integration/api/test_research_workbench.py tests/e2e/test_extensions_workflow.py -q --tb=short -p no:cacheprovider
+uv run --offline --no-sync pytest tests/integration/api/test_workbench_knowledge.py -k native_knowledge_completion -q --tb=short -p no:cacheprovider
+uv run --offline --no-sync ruff check src tests
+uv run --offline --no-sync mypy src
+```
+
+原聊天独立复跑核心预算/记忆/恢复单元与恢复 API 四文件，报告 **30 passed in 15.21s**，并独立核验 renv SHA-256 一致；此为原聊天回传的独立核对结果。
+
+日志在 ignored `data/task80-8/backend-final.txt`。本轮未使用真实 Key、供应商或外部账户额度，未安装包、push、merge 或替换生产服务。未知外部写入仍需人工核实，不能靠 resume 自动重试；Ollama v2 工具协议限制沿用 Task80.7。用户 renv 原哈希 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A` 和未跟踪 screenshots 保留，不纳入提交。
+
+收尾门禁：精确暂存 33 个 Task80.8 文件，cached diff 空白检查通过；Ruff、合并标记、大小写、文件大小和私钥扫描 5 项 hooks 通过，YAML/TOML/JSON 无适用文件而跳过。hooks 暂存/恢复用户 renv 后哈希仍一致；仅在检查子进程设置 GIT_CONFIG_COUNT=0，未改全局配置。工作区保留用户 renv 修改与未跟踪 screenshots。
+
 ## Task80.7 输入快照与原生工具反馈闭环
 
 按用户“ok”执行已批准计划中的单个编号任务。工作区为 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，实现起点 `9bb67b1`。本任务已实现并验收，**新流程仍默认关闭，未发布；下一编号任务为 Task80.8**。不进入 Task80.8–80.9 的完整恢复、全入口预算或最终科学事实审查。

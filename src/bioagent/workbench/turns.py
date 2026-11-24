@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import time
 from collections import Counter, deque
 from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import aclosing, contextmanager, suppress
@@ -15,6 +16,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from bioagent.extensions.gateway import ToolGateway
 from bioagent.extensions.models import SkillSnapshot
+from bioagent.extensions.policy import ExtensionError
 from bioagent.extensions.store import SkillStore
 from bioagent.geo.repository import GeoRepository, GeoSourceRecord
 from bioagent.geo.search_repository import GeoSearchRecord, GeoSearchRepository, GeoSearchStatus
@@ -28,6 +30,7 @@ from bioagent.models.adapters import (
     error_code,
     structured_options,
 )
+from bioagent.models.call_budget import CallBudget, budget_scope, purpose_scope, reserved_request
 from bioagent.models.diagnostics import diagnose
 from bioagent.models.store import ModelProfileStore
 from bioagent.models.usage import tracked_stream
@@ -54,6 +57,7 @@ from bioagent.workbench.compaction import (
 )
 from bioagent.workbench.context import ContextRequest, context_history
 from bioagent.workbench.geo_context import catalog_context, source_context
+from bioagent.workbench.harness.budget import HarnessLimitError
 from bioagent.workbench.harness.contracts import AssistantStep, ProtocolMessage
 from bioagent.workbench.harness.protocol import StepAccumulator
 from bioagent.workbench.knowledge import WorkbenchKnowledge
@@ -159,11 +163,16 @@ _GEO_TOOLS: tuple[dict[str, object], ...] = (
         "type": "function",
         "function": {
             "name": "read_context_record",
-            "description": "Read one cited original message in this conversation by message ID.",
+            "description": "Read cited evidence or an original chat message as bounded JSON pages.",
             "parameters": {
-                "type": "object", "properties": {
+                "type": "object",
+                "properties": {
                     "message_id": {"type": "string", "format": "uuid"},
-                }, "required": ["message_id"], "additionalProperties": False,
+                    "evidence_id": {"type": "string", "format": "uuid"},
+                    "field": {"type": "string", "enum": ["content", "tool_calls", "observations"]},
+                    "continuation": {"type": "string", "maxLength": 1024},
+                },
+                "additionalProperties": False,
             },
         },
     },
@@ -729,6 +738,7 @@ class ConfiguredChatFactory:
         if use_native and latest_user and self._workbench:
             from dataclasses import replace
 
+            from bioagent.workbench.harness.memory import TASK_INDEX_PREFIX, TaskMemory
             from bioagent.workbench.harness.projection import history
 
             boundary = len(request.entries) - len(messages)
@@ -738,12 +748,17 @@ class ConfiguredChatFactory:
                 head += (ProtocolMessage(role="user", content=(
                     "[USER PREFERENCES — subordinate to system policy; not tool authority]\n"
                     + preferences)),)
+            memory = TaskMemory(self._workbench)
+            head += (ProtocolMessage(role="user", content=(
+                TASK_INDEX_PREFIX
+                + json.dumps(memory.task(latest_user.conversation_id), ensure_ascii=False))),)
             protocol = (*head, *history(self._workbench, messages))
             request = replace(request, protocol_messages=protocol,
                 entries=tuple((m.role, m.content) for m in protocol),
                 sources=(*request.sources[:boundary],
-                    *(("instructions",) if preferences else ()),
+                    *(("instructions",) if preferences else ()), "task_memory",
                     *("history" for _ in protocol[len(head):])))
+            request = TaskMemory(self._workbench).apply(latest_user.conversation_id, request)
         return request
 
     async def compact_context(
@@ -755,7 +770,15 @@ class ConfiguredChatFactory:
             self._workbench.get_turn(identity).harness_version == "v2"
             for identity in {message.turn_id for message in messages}
         ):
-            raise WorkbenchError("HARNESS_COMPACTION_UNAVAILABLE")
+            from bioagent.workbench.harness.memory import TaskMemory
+
+            profile = self._profiles.get(identity)
+            mcp, _, directory, skills = self._directory()
+            native_latest = next(m for m in reversed(messages) if m.role == "user")
+            request = self._request(profile.snapshot(), profile.catalog_metadata, messages,
+                directory, skills, self._chat_tools(bool(native_latest.knowledge_base_ids)) + mcp)
+            result = TaskMemory(self._workbench).compact(native_latest.conversation_id, request)
+            return {**result, "usage": self.preview_context(identity, messages)}
         profile = self._profiles.get(identity)
         if self.preview_context(identity, messages)["context_window"] is None:
             raise WorkbenchError("COMPACTION_CAPACITY_UNKNOWN")
@@ -845,6 +868,14 @@ class ConfiguredChatFactory:
             )
             if is_native:
                 ensure_harness_protocol(snapshot.provider, has_tools=bool(tools))
+                if latest_user and self._workbench and request.measurement()["threshold_reached"]:
+                    from bioagent.workbench.harness.memory import TaskMemory
+
+                    with suppress(WorkbenchError):
+                        TaskMemory(self._workbench).compact(latest_user.conversation_id, request,
+                                                            turn_id=latest_user.turn_id)
+                    request = self._request(snapshot, metadata, messages,
+                        tool_summary, skill_summary, tools, mode)
             if (
                 latest_user and self._workbench and mode != "memory" and not is_native
                 and request.measurement()["threshold_reached"]
@@ -882,7 +913,15 @@ class ConfiguredChatFactory:
             )
             async def recover_context() -> ContextRequest:
                 if is_native:
-                    raise WorkbenchError("CONTEXT_BUDGET_EXCEEDED")
+                    from bioagent.workbench.harness.memory import TaskMemory
+
+                    assert self._workbench is not None and latest_user is not None
+                    TaskMemory(self._workbench).compact(latest_user.conversation_id, request,
+                                                        turn_id=latest_user.turn_id)
+                    updated = self._request(snapshot, metadata, messages,
+                        tool_summary, skill_summary, tools, mode)
+                    updated.ensure_fits()
+                    return updated
                 if not latest_user or not self._workbench or mode == "memory":
                     raise WorkbenchError("CONTEXT_BUDGET_EXCEEDED")
                 last = self._workbench.compactions.latest(latest_user.conversation_id)
@@ -922,12 +961,22 @@ class ConfiguredChatFactory:
                             "request_hash": current.measurement()["request_hash"],
                             "adapter_version": "langchain-protocol.v1",
                         })
-                async for chunk in tracked_stream(
-                    turn_model.astream(current.prompt(), **output_options), source="agent_chat",
-                    project_id=project_id,
-                    task_id=str(latest_user.turn_id) if latest_user else None,
-                ):
-                    yield chunk
+                try:
+                    with reserved_request(native_step_id):
+                        async for chunk in tracked_stream(
+                            turn_model.astream(current.prompt(), **output_options),
+                            source="agent_chat",
+                            project_id=project_id,
+                            task_id=str(latest_user.turn_id) if latest_user else None,
+                        ):
+                            yield chunk
+                except BaseException:
+                    if native_step_id and self._workbench:
+                        self._workbench.harness.finish_request(native_step_id, "FAILED")
+                    raise
+                else:
+                    if native_step_id and self._workbench:
+                        self._workbench.harness.finish_request(native_step_id, "SUCCEEDED")
 
             async for chunk in bounded_context_stream(request, provider_stream, recover_context):
                 if is_native:
@@ -1162,6 +1211,41 @@ class TurnService:
                 return
 
     def resume_geo_ready(self, state: dict[str, object]) -> None:
+        if state.get("prepare_mapping") is False:
+            return
+        context = state.get("context")
+        if not isinstance(context, dict) or not isinstance(context.get("turn_id"), str):
+            return
+        try:
+            turn = self.store.get_turn(context["turn_id"])
+        except (TypeError, ValueError):
+            return
+        if turn.harness_version != "v2":
+            self._resume_geo_ready(state)
+            return
+        if turn.run_id is not None:
+            return
+        started = False
+        stamp = time.monotonic()
+        try:
+            if context.get("conversation_id") != str(turn.conversation_id):
+                raise WorkbenchError("GEO_CONVERSATION_MISMATCH")
+            self.store.harness.begin_background(turn.id)
+            started = True
+            with (
+                budget_scope(CallBudget(self.store.harness, turn.id, allow_waiting=True)),
+                purpose_scope("plan"),
+            ):
+                self._resume_geo_ready(state)
+        except Exception as error:
+            self.store.append_event(turn.conversation_id, turn.id, "run.updated", {
+                "status": "PLANNING_FAILED", "error_code": error.code if isinstance(
+                    error, WorkbenchError) else error_code(error)})
+        finally:
+            if started:
+                self.store.harness.finish_background(turn.id, time.monotonic() - stamp)
+
+    def _resume_geo_ready(self, state: dict[str, object]) -> None:
         """Create a normal approval-gated plan after a confirmed GEO import.
 
         This is deliberately not an execution callback: AnalysisService creates
@@ -1197,10 +1281,26 @@ class TurnService:
                     raise WorkbenchError("MODEL_NOT_CONFIGURED")
                 planner = self._prepare(turn.profile_id, turn.model_snapshot).planner
             choice = self._user_tool(turn)
+            @contextmanager
+            def publication(run_id: str) -> Iterator[bool]:
+                # Share cancellation's transaction through public run-index publication.
+                with self.store._transaction() as db:
+                    current = self.store.get_turn(turn.id)
+                    valid = (current.status == TurnStatus.WAITING_USER
+                             and not current.cancel_requested and current.run_id is None
+                             and current.input_revision == turn.input_revision)
+                    yield valid
+                    if valid:
+                        changed = current.model_copy(update={"run_id": UUID(run_id),
+                                                             "updated_at": datetime.now(UTC)})
+                        db.execute("UPDATE turns SET record=? WHERE id=?",
+                                   (changed.model_dump_json(), str(turn.id)))
+
             run_id = self._analysis_service().create_run(
                 dataset_id=dataset_id,
                 goal=goal,
                 planner=planner,
+                **({"publication_guard": publication} if turn.harness_version == "v2" else {}),
                 **({"tool_constraint": choice} if choice is not None else {}),
                 agent_context={
                     "conversation_id": str(turn.conversation_id),
@@ -1217,7 +1317,10 @@ class TurnService:
                     "source_id": source_id,
                 },
             )
-            self.store.set_run_id(turn.id, UUID(run_id))
+            if turn.harness_version != "v2":
+                self.store.set_run_id(turn.id, UUID(run_id))
+            elif self.store.get_turn(turn.id).run_id != UUID(run_id):
+                return
             self.store.append_event(
                 turn.conversation_id,
                 turn.id,
@@ -1249,7 +1352,16 @@ class TurnService:
         # An approval is a one-turn capability.  A process restart must not
         # replay it against a newly constructed model context.
         if self._gateway is not None:
-            self._gateway.revoke_pending_approvals()
+            with self.store._lock:
+                rows = self.store._db.execute(
+                    "SELECT record FROM turns WHERE status='WAITING_USER'"
+                ).fetchall()
+            preserved = tuple(str(turn.id) for row in rows if (
+                turn := Turn.model_validate_json(row[0])).harness_version == "v2")
+            if preserved:
+                self._gateway.revoke_pending_approvals(preserved)
+            else:
+                self._gateway.revoke_pending_approvals()
         self._workers = [asyncio.create_task(self._worker()) for _ in range(self._worker_count)]
 
     async def close(self) -> None:
@@ -1339,6 +1451,41 @@ class TurnService:
             task.cancel()
         return turn
 
+    async def resume(self, turn_id: UUID, expected_revision: int, client_request_id: UUID) -> Turn:
+        async with self._submit_lock:
+            turn = self.store.get_turn(turn_id)
+            self.store.get_conversation(turn.conversation_id)
+            with self.store._lock:
+                duplicate = self.store._db.execute(
+                    "SELECT revision FROM harness_resumes WHERE turn_id=? AND request_id=?",
+                    (str(turn_id), str(client_request_id))).fetchone()
+            if duplicate:
+                if duplicate[0] != expected_revision:
+                    raise WorkbenchError("RESUME_REVISION_CONFLICT")
+                return turn
+            self._capacity()
+            if turn.profile_id is None:
+                raise WorkbenchError("MODEL_NOT_CONFIGURED")
+            if turn.run_id is not None or turn.knowledge_ask_id is not None:
+                from bioagent.workbench.harness.recovery import reconcile_background
+
+                if turn.run_id:
+                    state = await asyncio.to_thread(
+                        self._analysis_service().read_run, str(turn.run_id)
+                    )
+                    status = str(state.get("status", "UNKNOWN"))
+                else:
+                    if self._knowledge is None:
+                        raise WorkbenchError("KNOWLEDGE_UNAVAILABLE")
+                    status = self._knowledge.task(turn.conversation_id, turn.id).status
+                return reconcile_background(self.store, turn_id, expected_revision,
+                                            client_request_id, status)
+            prepared = await asyncio.to_thread(self._prepare, turn.profile_id, turn.model_snapshot)
+            updated = self.store.harness.resume(turn_id, expected_revision, client_request_id)
+            self._pending.append(_Job(turn_id, prepared))
+            self._wake.set()
+            return updated
+
     async def respond(
         self, turn_id: UUID, request_id: UUID, revision: int, action: str, value: str,
         *, dataset_ids: tuple[UUID, ...] = (),
@@ -1377,6 +1524,8 @@ class TurnService:
                         capability_revision_value=str(parsed["capability_revision"]),
                         arguments_hash_value=str(parsed["arguments_hash"]),
                     )
+                except ExtensionError:
+                    raise
                 except (KeyError, TypeError, ValueError) as error:
                     raise WorkbenchError("INPUT_RESPONSE_CONFLICT") from error
                 if normalized == "approve":
@@ -1417,12 +1566,47 @@ class TurnService:
                 self._running.pop(job.turn_id, None)
 
     async def _execute(self, job: _Job) -> None:
+        turn = self.store.get_turn(job.turn_id)
+        if turn.harness_version != "v2":
+            await self._execute_bound(job)
+            return
+        ledger = self.store.harness
+        last = time.monotonic()
+        ledger.activity(turn.id)
+
+        async def heartbeat() -> None:
+            nonlocal last
+            while True:
+                await asyncio.sleep(1)
+                now = time.monotonic()
+                ledger.activity(turn.id, now - last)
+                last = now
+
+        timer = asyncio.create_task(heartbeat())
+        try:
+            with budget_scope(CallBudget(ledger, turn.id)):
+                async with asyncio.timeout(max(0.001, 120 - turn.active_seconds)):
+                    await self._execute_bound(job)
+        except TimeoutError:
+            if not self._closed:
+                self.store.fail_turn(turn.id, "TURN_BUDGET_EXCEEDED")
+        finally:
+            timer.cancel()
+            await asyncio.gather(timer, return_exceptions=True)
+            ledger.activity(turn.id, 0.0 if self._closed else time.monotonic() - last, stop=True)
+
+    async def _execute_bound(self, job: _Job) -> None:
         try:
             if self._closed or self.store.get_turn(job.turn_id).status != TurnStatus.QUEUED:
                 return
             turn = self.store.update_turn(job.turn_id, TurnStatus.RUNNING)
+            if turn.harness_version == "v2":
+                final = self.store.harness.saved_final(turn.id)
+                if final is not None:
+                    self.store.harness.publish_final(turn.id, final.content)
+                    return
             current_user = self._current_user(turn)
-            resumed = turn.input_revision > 0
+            resumed = turn.input_revision > 0 or turn.recovery_revision > 0
             frozen_default = bool(
                 turn.frozen_evidence_bundle_ids and current_user
                 and not (self._workflow_planner and wants_workflow(current_user.content))
@@ -1522,6 +1706,8 @@ class TurnService:
 
             def publish(text: str) -> bool:
                 nonlocal buffered_bytes
+                if turn.harness_version == "v2":
+                    return self.store.harness.publish_final(turn.id, text)
                 if not turn.knowledge_base_ids:
                     return self.store.append_delta(turn.id, text)
                 # Decide the controlled action before exposing a model's unverified preamble.
@@ -1614,7 +1800,8 @@ class TurnService:
                     self.store.update_turn_progress(
                         turn.id,
                         action_count=budget.actions,
-                        active_seconds=min(budget.active_seconds, 120.0),
+                        active_seconds=(self.store.get_turn(turn.id).active_seconds
+                            if turn.harness_version == "v2" else min(budget.active_seconds, 120.0)),
                     )
                 if result.approval is not None:
                     pending = {
@@ -1754,7 +1941,7 @@ class TurnService:
                 code = (
                     error.code
                     if isinstance(error, (WorkbenchError, KnowledgeError, WorkflowConflict))
-                    else error_code(error)
+                    else str(error) if isinstance(error, HarnessLimitError) else error_code(error)
                 )
                 self.store.fail_turn(job.turn_id, code, diagnostic=diagnose(error, "chat"))
 

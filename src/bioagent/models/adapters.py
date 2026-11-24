@@ -15,6 +15,7 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from bioagent.control_center.usage import UsageStore
+from bioagent.models.call_budget import BudgetCallback
 from bioagent.models.diagnostics import ModelDiagnostic, diagnose
 from bioagent.models.profiles import ModelError, ModelSnapshot
 from bioagent.models.store import ModelProfileStore
@@ -54,6 +55,11 @@ class ProbeResult(BaseModel):
 
 
 def error_code(error: Exception) -> str:
+    if isinstance(error, ValueError) and str(error) in {
+        "MODEL_REQUEST_BUDGET_EXCEEDED", "TURN_BUDGET_EXCEEDED", "NO_PROGRESS",
+        "HARNESS_TURN_NOT_RUNNING",
+    }:
+        return str(error)
     if type(error) is ValueError and error.args in (
         ("MODEL_ACTION_INVALID",),
         ("MODEL_OUTPUT_INVALID",),
@@ -167,8 +173,9 @@ class ModelAdapter:
                 stream_usage=True,
                 **extra,
             )
+        model.callbacks = [BudgetCallback()]
         if self._usage is not None:
-            model.callbacks = [
+            model.callbacks += [
                 UsageCallback(
                     self._usage, {**profile.model_dump(mode="json"), "profile_id": str(identity)}
                 )

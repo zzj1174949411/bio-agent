@@ -18,6 +18,47 @@ from bioagent.extensions.policy import (
 from bioagent.extensions.store import SkillStore
 
 
+@pytest.mark.parametrize("change", ["arguments", "capability", "conversation", "turn"])
+def test_gateway_dispatch_rechecks_current_approval_binding(tmp_path, change):
+    calls = []
+
+    class Adapter:
+        async def call_tool(self, *args, **kwargs):
+            calls.append(args)
+            return McpCallResult()
+
+    with SkillStore(tmp_path / "x.sqlite") as store:
+        gateway = ToolGateway(store, Adapter())
+        server = McpServerConfig(id="00000000-0000-0000-0000-000000000001", label="fixture",
+            transport="http", http=HttpConfig(endpoint="https://fixture.invalid/mcp"))
+        descriptor = gateway.register_tools(
+            server, (McpTool(name="echo", input_schema={"type": "object"}),)
+        )[0]
+        approval = gateway.request_approval(conversation_id="c", turn_id="t",
+            qualified_tool_name=descriptor.qualified_name, arguments={})
+        gateway.decide_approval(
+            call_id=str(approval["call_id"]),
+            approval_id=str(approval["approval_id"]),
+            decision="approve",
+            capability_revision_value=descriptor.capability_revision,
+            arguments_hash_value=arguments_hash({}),
+        )
+        if change == "capability":
+            gateway.register_tools(server.model_copy(update={"revision": server.revision + 1}),
+                                   (McpTool(name="echo", input_schema={"type": "object"}),))
+        with pytest.raises(ExtensionError, match="APPROVAL_CONFLICT"):
+            asyncio.run(
+                gateway.call(
+                    conversation_id="other" if change == "conversation" else "c",
+                    turn_id="other" if change == "turn" else "t",
+                    qualified_tool_name=descriptor.qualified_name,
+                    arguments={"x": 1} if change == "arguments" else {},
+                    approval={key: str(value) for key, value in approval.items()},
+                )
+            )
+        assert not calls
+
+
 @pytest.mark.parametrize(
     "annotations", [{"readOnlyHint": True}, {"destructiveHint": False}, {"readOnlyHint": False}]
 )

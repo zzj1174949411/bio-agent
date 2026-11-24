@@ -268,6 +268,8 @@ def test_page_profile_binds_chat_and_upload_and_geo_planning_without_environment
     # Only the shared adapter is patched; no network or system keyring is used.
     monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Model)
     monkeypatch.setattr("bioagent.models.adapters.ChatOpenAI", Model)
+    # Task80.7 introduced a distinct DeepSeek adapter; patch its constructor too.
+    monkeypatch.setattr("bioagent.models.adapters.DeepSeekProtocolChat", Model)
     app = create_app(
         Settings(
             _env_file=None,

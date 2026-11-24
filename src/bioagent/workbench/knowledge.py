@@ -9,6 +9,7 @@ from uuid import UUID
 from bioagent.knowledge.answers import TERMINAL, AnswerService
 from bioagent.knowledge.retrieval_models import AskRequest, AskTask, SearchHit, WikiSnapshot
 from bioagent.knowledge.store import KnowledgeError
+from bioagent.models.call_budget import CallBudget
 from bioagent.models.profiles import ModelSnapshot
 from bioagent.workbench.actions import KnowledgeAskAction
 from bioagent.workbench.models import Turn, WorkbenchError
@@ -107,6 +108,9 @@ class WorkbenchKnowledge:
             if turn.frozen_evidence_bundle_ids
             else None,
             evidence_bundle_ids=turn.frozen_evidence_bundle_ids,
+            parent_budget=CallBudget(self.store.harness, turn.id)
+            if turn.harness_version == "v2"
+            else None,
         )
         # Durable chat messages/events contain only this capability ID, never revoked answer text.
         if not self.store.attach_knowledge_ask(turn.id, task.id):

@@ -140,6 +140,14 @@ class JevClient:
     async def evaluate(
         self, model: JevModel, credential: SecretStr, state: Mapping[str, str | bool],
     ) -> JevResult:
+        from bioagent.models.call_budget import model_request
+
+        with model_request("route"):
+            return await self._evaluate(model, credential, state)
+
+    async def _evaluate(
+        self, model: JevModel, credential: SecretStr, state: Mapping[str, str | bool],
+    ) -> JevResult:
         body = json.dumps(
             {"model": model, "state": dict(state), "questions": QUESTIONS},
             ensure_ascii=False, separators=(",", ":"),

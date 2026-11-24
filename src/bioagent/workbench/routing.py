@@ -202,7 +202,10 @@ class IntentRouter:
         status: Status = "FAILED"
         usage = None
         try:
-            result = await self._client.evaluate(settings.model, settings.credential, state)
+            from bioagent.models.call_budget import usage_reference
+
+            with usage_reference(identity):
+                result = await self._client.evaluate(settings.model, settings.credential, state)
             usage = result.usage
             task = asyncio.current_task()
             if task is not None and task.cancelling():

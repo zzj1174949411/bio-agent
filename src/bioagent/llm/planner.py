@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from bioagent.domain.plans import AnalysisPlan
+from bioagent.models.call_budget import request_options
 from bioagent.models.usage import usage_scope
 
 _FACTOR_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*$")
@@ -132,7 +133,7 @@ class AnalysisPlanner:
         messages: list[BaseMessage],
     ) -> AnalysisPlan:
         with usage_scope("agent_planner"):
-            raw_plan = structured_model.invoke(messages)
+            raw_plan = structured_model.invoke(messages, **request_options())
         payload = (
             raw_plan.model_dump(mode="python", round_trip=True)
             if isinstance(raw_plan, BaseModel)

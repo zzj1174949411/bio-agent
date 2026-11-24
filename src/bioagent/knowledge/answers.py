@@ -28,6 +28,7 @@ from bioagent.knowledge.retrieval_models import (
 )
 from bioagent.knowledge.store import KnowledgeError, _now
 from bioagent.models.adapters import ModelAdapter, error_code
+from bioagent.models.call_budget import CallBudget, budget_scope, model_request
 from bioagent.models.diagnostics import diagnose
 from bioagent.models.evaluation_limits import bind_evaluation, validate_snapshot
 from bioagent.models.profiles import ModelSnapshot
@@ -268,6 +269,7 @@ class AnswerService:
         wiki_fixed: tuple[WikiSnapshot, ...] | None = None,
         evidence_conversation_id: UUID | None = None,
         evidence_bundle_ids: tuple[UUID, ...] = (),
+        parent_budget: CallBudget | None = None,
     ) -> AskTask:
         if len(self._tasks) >= 16:
             raise KnowledgeError("ASK_QUEUE_FULL")
@@ -320,7 +322,7 @@ class AnswerService:
                 (str(identity), request.model_dump_json(), task.model_dump_json()),
             )
         self._event(str(identity), "status", {"status": "QUEUED"})
-        running = asyncio.create_task(self._run(str(identity), request, model))
+        running = asyncio.create_task(self._run_bound(str(identity), request, model, parent_budget))
         self._tasks[str(identity)] = running
         running.add_done_callback(lambda _: self._tasks.pop(str(identity), None))
         return task
@@ -382,6 +384,12 @@ class AnswerService:
             None,
             audit,
         )
+
+    async def _run_bound(self, identity: str, request: AskRequest, model: Any,
+                         parent_budget: CallBudget | None) -> None:
+        # Explicit argument replaces any accidentally inherited context from submit().
+        with budget_scope(parent_budget):
+            await self._run(identity, request, model)
 
     async def _run(self, identity: str, request: AskRequest, prepared_model: Any = None) -> None:
         stage = "retrieving"
@@ -456,7 +464,7 @@ class AnswerService:
 
                 with usage_scope(
                     "evaluation" if request.evaluation else "rag_ask", task_id=identity,
-                ):
+                ), model_request("knowledge"):
                     response = await model.ainvoke(messages)
                 usage = getattr(response, "usage_metadata", None)
                 if isinstance(usage, dict) and all(
