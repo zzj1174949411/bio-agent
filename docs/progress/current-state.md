@@ -44,6 +44,16 @@ API 回归保留有效/过期/变更审批原断言，增加普通澄清的未�
 
 修复提交门禁：精确暂存 5 个文件，cached diff 检查与 5 项适用 hooks 通过，3 项格式文件检查无适用文件跳过；用户 renv 经 hooks 暂存/恢复后 SHA-256 一致，未改全局 Git 配置。
 
+### Task80.8 增量复审修复：响应与后台准备原子互斥
+
+`1844e07` 增量复审确认最后一次外部接续检查与 `accept_response` 写事务之间有 GEO 线程抢占窗口。先新增真实 `/responses` API 的线程 Event 屏障测试，确定性让外部检查返回后、事务开始前后台 `begin_background` 提交 STARTED；红例返回 202/QUEUED（1 failed / 1 passed），确认原检查不具备原子性。现仅在 `WorkbenchStore.accept_response` 同一写事务内、插入用户消息/消费问题/转为 QUEUED 前，对 v2 调用已有共同门禁。与后台 claim 共用 SQLite 事务及实例锁：后台先提交则响应返回 OUTCOME_UNKNOWN、原 pending_input 和消息完整保留、零接续采样；响应先提交则后台因 turn 非 WAITING_USER 拒绝启动。legacy 路径保持原合同。
+
+新增测试同时覆盖两种确定交错，不以预设未知状态代替并发。原科研崩溃窗口 fixture 调整为用户确认入队后再保存写意图，随后调用真实科研准备回调，避免 fixture 自身先触发新门禁；其未知结果及不重执行断言保持。聚焦恢复/工具回归 31 passed in 21.22s，Ruff 和 mypy 181 源文件通过；完整回归和提交门禁结果见补记。
+
+增量修复验证：按本节相同完整后端命令重跑，**439 passed in 184.73s**，日志为 ignored `data/task80-8/backend-response-race-fix.txt`；最终格式整理后 `uv run --offline --no-sync pytest tests/integration/api/test_harness_recovery.py -k serialized -q --tb=short -p no:cacheprovider`，**2 passed in 8.19s**。`uv run --offline --no-sync ruff check src tests` 与 `uv run --offline --no-sync mypy src`（181 源文件）通过。未发布、未推进 Task80.9，用户 renv 哈希与 screenshots 保留。
+
+增量修复提交门禁：精确暂存 4 个文件，cached diff 与 5 项适用 hooks 通过，3 项无适用格式文件跳过；用户 renv 经 hooks 暂存/恢复后原 SHA-256 一致，仅在该子进程设置 GIT_CONFIG_COUNT=0。
+
 ## Task80.7 输入快照与原生工具反馈闭环
 
 按用户“ok”执行已批准计划中的单个编号任务。工作区为 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，实现起点 `9bb67b1`。本任务已实现并验收，**新流程仍默认关闭，未发布；下一编号任务为 Task80.8**。不进入 Task80.8–80.9 的完整恢复、全入口预算或最终科学事实审查。

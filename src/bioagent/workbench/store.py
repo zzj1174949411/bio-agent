@@ -1097,6 +1097,11 @@ class WorkbenchStore:
                 or pending.revision != revision
             ):
                 raise WorkbenchError("INPUT_RESPONSE_CONFLICT")
+            if turn.harness_version == "v2":
+                from bioagent.workbench.harness.recovery import check_continuation
+
+                # Serialize with GEO's background claim before consuming input.
+                check_continuation(self, turn.id)
             now = datetime.now(UTC)
             if not value.strip():
                 raise WorkbenchError("MESSAGE_REQUIRED")

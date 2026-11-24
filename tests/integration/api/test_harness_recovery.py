@@ -19,6 +19,88 @@ from bioagent.workbench.models import TurnModelSnapshot, TurnStatus
 from bioagent.workbench.turns import PreparedChat
 
 
+@pytest.mark.parametrize("background_first", [True, False])
+def test_response_and_geo_background_claim_are_serialized(tmp_path, monkeypatch, background_first):
+    from threading import Event, Thread
+
+    from bioagent.workbench.models import WorkbenchError
+
+    snapshot = TurnModelSnapshot(provider="openai_compatible", model="fixture", revision=1,
+        base_url="https://fixture.invalid/v1", thinking="disabled",
+        structured_method="function_calling")
+    samples = []
+
+    async def stream(messages):
+        samples.append(1)
+        store = app.state.dependencies.workbench
+        identity = store.harness.reserve_request(turn.id, {})
+        step = AssistantStep(step_id=identity, content="continued")
+        store.harness.settle_step(identity, step)
+        yield step
+
+    app = create_app(Settings(_env_file=None, harness_v2=True, data_dir=tmp_path / "data",
+        runs_dir=tmp_path / "runs", checkpoint_db=tmp_path / "cp.sqlite",
+        workbench_db=tmp_path / "w.sqlite"), {
+            "graph": object(), "planner": object(), "executor": object(),
+            "chat_model_factory": lambda *_: PreparedChat(snapshot, stream),
+            "readiness": lambda: True})
+    with TestClient(app, base_url="http://127.0.0.1:8000") as api:
+        api.headers["X-CSRF-Token"] = api.get("/api/v1/workbench/bootstrap").json()["csrf_token"]
+        store = app.state.dependencies.workbench
+        chat = store.create_conversation(store.create_project("p").id, "c")
+        turn = store.begin_turn(chat.id, uuid4(), "goal", snapshot, profile_id=uuid4())
+        store.update_turn(turn.id, TurnStatus.RUNNING)
+        waiting = store.require_input(turn.id, "confirm mapping")
+        pending = waiting.pending_input
+        before = store.list_messages(chat.id).items
+        checked, claimed = Event(), Event()
+        outcomes = []
+        original = store.accept_response
+
+        def accept(*args, **kwargs):
+            # TurnService has returned from its final outside-transaction check.
+            if not background_first:
+                accepted = original(*args, **kwargs)
+            checked.set()
+            assert claimed.wait(5), "background thread did not reach its claim"
+            return original(*args, **kwargs) if background_first else accepted
+
+        def background():
+            try:
+                assert checked.wait(5), "response did not reach the transaction boundary"
+                store.harness.begin_background(turn.id)
+                outcomes.append("STARTED")
+            except WorkbenchError as error:
+                outcomes.append(error.code)
+            finally:
+                claimed.set()
+
+        monkeypatch.setattr(store, "accept_response", accept)
+        thread = Thread(target=background)
+        thread.start()
+        response = api.post(f"/api/v1/workbench/turns/{turn.id}/responses", json={
+            "request_id": str(pending.request_id), "revision": pending.revision,
+            "action": "clarify", "value": "confirmed"})
+        thread.join(5)
+        assert not thread.is_alive()
+        if background_first:
+            assert outcomes == ["STARTED"]
+            assert response.status_code == 409, response.text
+            assert response.json()["detail"]["code"] == "OUTCOME_UNKNOWN"
+            saved = store.get_turn(turn.id)
+            assert saved.status == TurnStatus.WAITING_USER and saved.pending_input == pending
+            assert store.list_messages(chat.id).items == before
+            assert samples == []
+        else:
+            assert outcomes == ["HARNESS_TURN_NOT_WAITING"]
+            assert response.status_code == 202, response.text
+            with store._lock:
+                runtime = store._db.execute(
+                    "SELECT background_intent FROM harness_runtime WHERE turn_id=?",
+                    (str(turn.id),)).fetchone()
+            assert runtime is None or runtime[0] is None
+
+
 @pytest.mark.parametrize("mode", ["valid", "expired", "changed", "unknown", "budget", "deny",
                                   "clarify_unknown", "time", "no_progress", "background_started",
                                   "background_unknown", "plan_unknown"])
@@ -109,7 +191,10 @@ def test_mcp_approval_survives_restart_but_stale_authority_never_executes(tmp_pa
             actions_json=(json.dumps(action),),
         )
         store.harness.settle_step(identity, step)
-        store.harness.start_call(identity, "a", capability_revision=descriptor.capability_revision)
+        if mode != "plan_unknown":
+            store.harness.start_call(
+                identity, "a", capability_revision=descriptor.capability_revision
+            )
         approval = gateway.request_approval(
             conversation_id=str(chat.id),
             turn_id=str(turn.id),
@@ -149,6 +234,9 @@ def test_mcp_approval_survives_restart_but_stale_authority_never_executes(tmp_pa
             store.accept_response(turn.id, waiting.pending_input.request_id,
                                   waiting.pending_input.revision, "compare groups")
             store.update_turn(turn.id, TurnStatus.RUNNING)
+            store.harness.start_call(
+                identity, "a", capability_revision=descriptor.capability_revision
+            )
             created = []
 
             def create_run(**kwargs):
