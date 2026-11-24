@@ -2,6 +2,20 @@
 
 **最后更新：** 2026-11-24
 
+## Harness 对照研究与 Task80.7–80.9 计划
+
+用户已同意 harness 原设计，并明确要求继续学习其他优秀 harness 改进计划。本次完成官方资料对照、设计修订与书面实施计划；**尚未修改实现代码，Task80.7–80.9 均未完成，也未发布**。使用既有 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，起点 `f790b40`。仅修改本节与三份任务文档，保留原 renv 和 screenshots。
+
+研究覆盖 DeepSeek Harness 的步骤/工具协议与失败恢复、Codex App Server 的类型化生命周期、Anthropic 的按需上下文和长任务验收、OpenHands 的单一状态来源与未结算 action，以及 LangGraph 的重执行/副作用边界。结论落实为八项设计改进：确定性上下文组装、完整原生工具配对、可追溯事件、执行状态分类恢复、共享模型请求预算、无进展停止、证据绑定事实展示和失败轨迹评测。不引入这些框架的新依赖或多 Agent，不把框架文档当作本项目性能验证。
+
+材料见[对照研究](../research/2026-11-24-harness-comparison.md)、[修订设计](../superpowers/specs/2026-11-24-harness-loop-design.md)和[实施计划](../superpowers/plans/2026-11-24-harness-loop.md)。分为三个可分别验收的编号任务：**80.7 输入快照与原生工具闭环 → 80.8 任务记忆、恢复与共享预算 → 80.9 回答校验与端到端评测**。前两项用服务端 flag 显式验收，第三项全部门禁通过后才切换新建 turn 默认流程；既有 turn 固定执行版本。三项结束整体复盘。
+
+文档自检：三份新文档的 **6 个本地相对链接**存在，**3 段 Python 示例**通过 AST 解析，**7 段 PowerShell 命令**通过原生 Parser；无 TODO/TBD/FIXME，任务编号恰为 80.7/80.8/80.9，实现复选框均未勾选。示例只做语法检查，未执行其未来代码；没有运行实现测试、调用真实模型或安装包。验证记录位于 ignored `data/task80-7/plan-validation.json`。提交门禁以收尾补记为准。
+
+**下一编号任务是 Task80.7**，先运行计划指定的新失败测试，再实现输入快照和原生工具反馈闭环。本次不重新申请相同设计批准；新的付费真实模型验收仍需单独预算。Task80.6 的十次模型尝试额度已经用完。
+
+计划收尾：精确暂存四份文档，`git diff --cached --check` 通过；pre-commit 的合并标记、大小写、文件大小和私钥扫描 **4 项通过**，Ruff/YAML/TOML/JSON 因无适用文件跳过。仅在检查子进程设置临时 GIT_CONFIG_COUNT=0，原 renv 经 hooks 暂存/恢复后的 SHA-256 仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。
+
 ## Task80.6 真实模型论文复现与缺包安装
 
 用户授权真实模型最多 10 次请求、10 元，并在看到九样本、三 lane、limma-voom/CAMERA 与 16 项对照的具体方案后批准统计。使用已保存的 `deepseek-flash` 配置和系统凭据，通过正常聊天 API 完成论文评估、论文准备动作及真实结果解释。来源由外部文献检索核实并提供给 Agent，使用已登记的 Law 正式 v2，DOI `10.12688/f1000research.9005.2`。这是固定论文执行适配器的真实联调。检索第一轮 GEO 目录返回零条，模型随后依据提供的来源评估论文。现有文献搜索和任意论文方法适配的完整自主能力仍需后续独立建设。[论文 v2](https://f1000research.com/articles/5-1408/v2) · [作者补充资料](https://bioinf.wehi.edu.au/folders/limmaWorkflow/)
