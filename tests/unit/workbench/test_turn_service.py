@@ -574,6 +574,71 @@ def test_chat_prompt_separates_general_bioinformatics_from_executable_tools(monk
     assert "never use the bulk plan for single-cell" in system.lower()
 
 
+def test_research_capabilities_visible_before_any_geo_selection(monkeypatch):
+    from bioagent.models.profiles import ModelProfile
+
+    profile = ModelProfile(
+        id=uuid4(), label="test", credential_ref="internal", **snapshot().model_dump()
+    )
+    profiles = Mock()
+    profiles.request_config.return_value = (profile, None)
+    captured = []
+
+    class Model:
+        def bind_tools(self, _tools):
+            return self
+
+        async def astream(self, messages, **kwargs):
+            captured.extend(messages)
+            yield SimpleNamespace(content="可准备论文方案", tool_calls=[])
+
+    monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Mock(return_value=Model()))
+    factory = ConfiguredChatFactory(profiles)
+    research = Mock()
+    research.capabilities.return_value = {
+        "registered": [{"method": "paper"}, {"method": "limma-voom"}],
+        "r_version": "4.5.2",
+    }
+    research.latest.return_value = None
+    result = SimpleNamespace(
+        id=uuid4(), status="COMPLETED", error=None, artifacts=(),
+        plan=SimpleNamespace(model_dump=lambda: {"kind": "paper"}),
+        summary={
+            "clu": [8.8579, -5.4429, 0.0000027],
+            "figure_comparisons": [{
+                "id": str(index), "status": "matched", "reference": "long source " * 500,
+                "method": "long method " * 500, "checks": [
+                    {"metric": "final_check", "observed": index, "expected": index,
+                     "matches": True, "range": None},
+                ],
+            } for index in range(16)],
+        },
+    )
+    research.latest.return_value = result
+    factory._research = research
+    prepared = factory(profile.id, None)
+    now = datetime.now(UTC)
+    question = Message(
+        id=uuid4(), conversation_id=uuid4(), turn_id=uuid4(), role="user",
+        content="找一篇可以复现的文献", created_at=now, updated_at=now,
+    )
+
+    async def collect():
+        return [item async for item in prepared.stream((question,))]
+
+    assert asyncio.run(collect()) == ["可准备论文方案"]
+    systems = "\n".join(message.content for message in captured if message.type == "system")
+    assert '"method": "paper"' in systems
+    assert '"method": "limma-voom"' in systems
+    assert "4.5.2" in systems
+    result_text = next(message.content.split("\n", 1)[1] for message in captured
+                       if message.content.startswith("Current conversation research run."))
+    evidence = json.loads(result_text)
+    assert len(evidence["summary"]["figure_comparisons"]) == 16
+    assert evidence["summary"]["clu_named"]["log2_fold_change"] == -5.4429
+    assert evidence["summary"]["clu_named"]["average_log_cpm"] == 8.8579
+
+
 def test_uploaded_inspection_is_visible_to_the_model_in_its_own_chat(tmp_path):
     from bioagent.services.matrices import MatrixService
 

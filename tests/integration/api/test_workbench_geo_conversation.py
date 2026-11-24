@@ -119,8 +119,13 @@ def test_conversation_selects_metadata_and_can_discuss_discovered_file(
                 }])
                 return
             if text == "报告中的变异还剩几条？":
-                context = "\n".join(m.content for m in messages if m.type == "system")
-                assert '"retained_records": 1' in context
+                result_text = next(
+                    m.content.split("\n", 1)[1] for m in messages
+                    if m.type == "system" and m.content.startswith(
+                        "Current conversation research run."
+                    )
+                )
+                assert json.loads(result_text)["summary"]["retained_records"] == 1
                 yield SimpleNamespace(content="质控报告保留 1 条。")
                 return
             if acquiring and text in {selection, "再下载一次这个数据集"}:

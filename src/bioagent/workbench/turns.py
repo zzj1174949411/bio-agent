@@ -577,29 +577,47 @@ class ConfiguredChatFactory:
                     "the validated data and analysis approval.\n"
                     + json.dumps(source, ensure_ascii=False, sort_keys=True)
                 )))
-            if self._research is not None:
-                research_run = self._research.latest(latest_user.conversation_id)
-                if research_run is not None:
-                    result = {
-                        "id": str(research_run.id), "status": research_run.status,
-                        "plan": research_run.plan.model_dump(),
-                        "error": research_run.error, "summary": research_run.summary,
-                        "artifacts": [item.name for item in research_run.artifacts],
-                    }
-                    rendered = json.dumps(result, ensure_ascii=False, sort_keys=True)
-                    prompt.append(SystemMessage(content=(
-                        "Current conversation research run. Only use these actual results; "
-                        "describe limitations and do not claim results for a pending plan.\n"
-                        + rendered[:12_000]
-                    )))
-                if source is not None and source.get("imports"):
-                    prompt.append(SystemMessage(content=(
-                        "Observed runtime and registered local methods. Check every required "
-                        "input against actual file inspection before proposing a method.\n"
-                        + json.dumps(
-                            self._research.capabilities(), ensure_ascii=False, sort_keys=True,
-                        )[:18_000]
-                    )))
+        if mode != "memory" and latest_user and self._research is not None:
+            research_run = self._research.latest(latest_user.conversation_id)
+            if research_run is not None:
+                summary = dict(research_run.summary or {})
+                comparisons = summary.get("figure_comparisons")
+                if isinstance(comparisons, list):
+                    summary["figure_comparisons"] = [
+                        {key: row[key] for key in ("id", "status", "checks") if key in row}
+                        for row in comparisons if isinstance(row, dict)
+                    ]
+                clu = summary.get("clu")
+                if research_run.plan.model_dump().get("kind") == "paper" and (
+                    isinstance(clu, list) and len(clu) == 3
+                ):
+                    summary["clu_named"] = dict(zip(
+                        ("average_log_cpm", "log2_fold_change", "adjusted_pvalue"), clu,
+                        strict=True,
+                    ))
+                result = {
+                    "id": str(research_run.id), "status": research_run.status,
+                    "plan": research_run.plan.model_dump(),
+                    "error": research_run.error, "summary": summary,
+                    "artifacts": [item.name for item in research_run.artifacts],
+                }
+                rendered = json.dumps(
+                    result, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                )
+                prompt.append(SystemMessage(content=(
+                    "Current conversation research run. Only use these actual results; "
+                    "describe limitations and do not claim results for a pending plan.\n"
+                    + rendered
+                )))
+            prompt.append(SystemMessage(content=(
+                "Observed runtime and registered local methods. Check every required "
+                "input against actual file inspection before proposing a method. "
+                "If a required package is missing, explain the dependency and request its "
+                "installation. A package installation must be rechecked before execution.\n"
+                + json.dumps(
+                    self._research.capabilities(), ensure_ascii=False, sort_keys=True,
+                )[:18_000]
+            )))
         if mode != "memory" and latest_user and self._workflow_planner is not None:
             workflow = self._workflow_planner.context(latest_user.conversation_id)
             workflow_reference: dict[str, object] = {"workflow": workflow}
@@ -755,10 +773,8 @@ class ConfiguredChatFactory:
             latest_user = next(
                 (message for message in reversed(messages) if message.role == "user"), None
             )
-            if mode != "memory" and latest_user and self._research and self._workbench:
-                chat = self._workbench.get_conversation(latest_user.conversation_id)
-                if chat.geo_source_id:
-                    await asyncio.to_thread(self._research.refresh_capabilities)
+            if mode != "memory" and self._research is not None:
+                await asyncio.to_thread(self._research.refresh_capabilities)
             selected_bases = latest_user.knowledge_base_ids if latest_user else ()
             turn_model = action_model
             tools = self._chat_tools() + mcp_tools if native_tools else []
@@ -1853,7 +1869,7 @@ class TurnService:
         except ResearchError as error:
             details = {
                 "RESEARCH_PACKAGE_MISSING": (
-                    f"运行环境缺少 {error.detail}。请选择已接通的适用方法。"
+                    f"运行环境缺少 {error.detail}。需要安装兼容版本后重新检查环境并准备方案。"
                 ),
                 "RESEARCH_UPLOADS_INVALID": "文件与所选方法的必需输入不匹配。请确认文件和用途。",
                 "GEO_SAMPLE_MAPPING_REQUIRED": "请先确认计数表的样本映射和分组。",
