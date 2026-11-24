@@ -1516,6 +1516,13 @@ class TurnService:
                 if decision not in {"approve", "approved", "deny", "denied", "拒绝", "批准"}:
                     raise WorkbenchError("APPROVAL_DECISION_INVALID")
                 normalized = "approve" if decision in {"approve", "approved", "批准"} else "deny"
+                if turn.harness_version == "v2":
+                    if normalized == "deny":
+                        self._revoke_turn_approvals(turn.id)
+                        return self.store.cancel_turn(turn.id)
+                    from bioagent.workbench.harness.recovery import check_continuation
+
+                    check_continuation(self.store, turn.id)
                 try:
                     self._gateway.decide_approval(
                         call_id=str(parsed["call_id"]),
@@ -1532,11 +1539,17 @@ class TurnService:
                     approval_payload = parsed
                 else:
                     denied = True
+            elif turn.harness_version == "v2":
+                from bioagent.workbench.harness.recovery import check_continuation
+
+                check_continuation(self.store, turn.id)
             self._capacity()
             if turn.profile_id is None:
                 raise WorkbenchError("MODEL_NOT_CONFIGURED")
             prepared = await asyncio.to_thread(self._prepare, turn.profile_id, turn.model_snapshot)
             self._capacity()
+            if turn.harness_version == "v2":
+                check_continuation(self.store, turn.id)
             updated = self.store.accept_response(
                 turn_id, request_id, revision, value, dataset_ids=dataset_ids
             )

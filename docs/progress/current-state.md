@@ -34,6 +34,16 @@ uv run --offline --no-sync mypy src
 
 收尾门禁：精确暂存 33 个 Task80.8 文件，cached diff 空白检查通过；Ruff、合并标记、大小写、文件大小和私钥扫描 5 项 hooks 通过，YAML/TOML/JSON 无适用文件而跳过。hooks 暂存/恢复用户 renv 后哈希仍一致；仅在检查子进程设置 GIT_CONFIG_COUNT=0，未改全局配置。工作区保留用户 renv 修改与未跟踪 screenshots。
 
+### Task80.8 正式复审修复：统一接续门禁
+
+原聊天正式复审发现 `09f0526` 的 `/resume` 已阻断未知写入，但 `/responses` 仍可绕过。新增同一 SQLite 关闭/重开的正常 API 红例，真实复现未知写入、模型预算耗尽仍返回 QUEUED，以及拒绝审批仍排队的 3 项失败。现由 `recovery.check_continuation` 统一核对等待状态、取消/删除、未知外部写入及后台准备意图、活动时限/无进展和持久化请求预算；`/resume` 与 `/responses` 共用。`/responses` 在修改审批决策前检查，并在模型准备异步返回后再次检查才接收用户输入。合法未派发的 WAITING 审批可以接续；v2 拒绝审批会撤销该 turn 能力并取消聊天，不再发模型或工具请求。
+
+API 回归保留有效/过期/变更审批原断言，增加普通澄清的未知写入、预算/时间/无进展耗尽、GEO STARTED/OUTCOME_UNKNOWN，以及实际 `_run_plan_action` 已 create_run、绑定 run 和保存科学问题、观察未落库的恢复窗口。检查冲突前审批仍 PENDING、原 pending_input 未消费、零采样/工具调用和无第二次 create_run；拒绝后能力已撤销、CANCELLED。精确结果及提交门禁见下方补记。
+
+修复验证：按上文相同完整后端命令重跑，**437 passed in 183.21s**，日志为 ignored `data/task80-8/backend-responses-fix.txt`；随后追加原问题保留及拒绝能力撤销断言，运行 `uv run --offline --no-sync pytest tests/integration/api/test_harness_recovery.py -k approval_survives -q --tb=short -p no:cacheprovider`，**12 passed in 15.72s**。`uv run --offline --no-sync ruff check src tests` 通过，`uv run --offline --no-sync mypy src` 181 源文件通过。用户 renv 原哈希一致，screenshots 保留；未发布、不推进 Task80.9。
+
+修复提交门禁：精确暂存 5 个文件，cached diff 检查与 5 项适用 hooks 通过，3 项格式文件检查无适用文件跳过；用户 renv 经 hooks 暂存/恢复后 SHA-256 一致，未改全局 Git 配置。
+
 ## Task80.7 输入快照与原生工具反馈闭环
 
 按用户“ok”执行已批准计划中的单个编号任务。工作区为 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，实现起点 `9bb67b1`。本任务已实现并验收，**新流程仍默认关闭，未发布；下一编号任务为 Task80.8**。不进入 Task80.8–80.9 的完整恢复、全入口预算或最终科学事实审查。

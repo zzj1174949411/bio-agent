@@ -19,11 +19,14 @@ from bioagent.workbench.models import TurnModelSnapshot, TurnStatus
 from bioagent.workbench.turns import PreparedChat
 
 
-@pytest.mark.parametrize("mode", ["valid", "expired", "changed"])
+@pytest.mark.parametrize("mode", ["valid", "expired", "changed", "unknown", "budget", "deny",
+                                  "clarify_unknown", "time", "no_progress", "background_started",
+                                  "background_unknown", "plan_unknown"])
 def test_mcp_approval_survives_restart_but_stale_authority_never_executes(tmp_path, mode):
     from datetime import UTC, datetime, timedelta
 
     calls = []
+    samples = []
     current = {}
     snapshot = TurnModelSnapshot(
         provider="openai_compatible",
@@ -43,6 +46,7 @@ def test_mcp_approval_survives_restart_but_stale_authority_never_executes(tmp_pa
             pass
 
     async def stream(messages):
+        samples.append(1)
         store = current["app"].state.dependencies.workbench
         identity = store.harness.reserve_request(turn.id, {})
         step = AssistantStep(step_id=identity, content="approved tool completed")
@@ -77,7 +81,9 @@ def test_mcp_approval_survives_restart_but_stale_authority_never_executes(tmp_pa
         store = first.state.dependencies.workbench
         gateway = first.state.dependencies.gateway
         chat = store.create_conversation(store.create_project("p").id, "c")
-        turn = store.begin_turn(chat.id, uuid4(), "goal", snapshot, profile_id=uuid4())
+        dataset = uuid4()
+        turn = store.begin_turn(chat.id, uuid4(), "goal", snapshot, profile_id=uuid4(),
+                                dataset_ids=(dataset,))
         store.update_turn(turn.id, TurnStatus.RUNNING)
         server = McpServerConfig(
             id=uuid4(),
@@ -121,9 +127,57 @@ def test_mcp_approval_survives_restart_but_stale_authority_never_executes(tmp_pa
                 "arguments_hash",
             )
         }
-        store.harness.wait_call(identity, "a")
+        if mode not in {"unknown", "deny", "clarify_unknown", "plan_unknown"}:
+            store.harness.wait_call(identity, "a")
+        if mode == "budget":
+            for _ in range(11):
+                store.harness.reserve_request(turn.id, {})
         store.update_turn_progress(turn.id, pending_tool_call=payload)
-        waiting = store.require_input(turn.id, "TOOL_APPROVAL:" + json.dumps(payload))
+        waiting = store.require_input(turn.id, "clarify this" if mode == "clarify_unknown"
+                                      else "TOOL_APPROVAL:" + json.dumps(payload))
+        if mode.startswith("background_"):
+            with store._transaction() as db:
+                db.execute(
+                    "INSERT INTO harness_runtime(turn_id,background_intent) VALUES (?,?)",
+                    (str(turn.id), "STARTED" if mode.endswith("started") else "OUTCOME_UNKNOWN"),
+                )
+        if mode == "plan_unknown":
+            import asyncio
+
+            from bioagent.workbench.actions import PlanAnalysisAction
+
+            store.accept_response(turn.id, waiting.pending_input.request_id,
+                                  waiting.pending_input.revision, "compare groups")
+            store.update_turn(turn.id, TurnStatus.RUNNING)
+            created = []
+
+            def create_run(**kwargs):
+                created.append(str(uuid4()))
+                return created[-1]
+
+            first.state.dependencies.turn_service.bind_analysis(
+                SimpleNamespace(create_run=create_run)
+            )
+            asyncio.run(
+                first.state.dependencies.turn_service._run_plan_action(
+                    store.get_turn(turn.id),
+                    PlanAnalysisAction(
+                        kind="plan_analysis", dataset_id=dataset, goal="compare groups"
+                    ),
+                )
+            )
+            waiting = store.get_turn(turn.id)
+            assert len(created) == 1 and str(waiting.run_id) == created[0]
+            assert waiting.pending_input is not None
+        if mode == "time":
+            store.update_turn_progress(turn.id, active_seconds=120)
+        if mode == "no_progress":
+            from bioagent.workbench.harness.budget import HarnessLimitError
+
+            for _ in range(2):
+                store.harness.progress(turn.id, "lookup", "{}", "unchanged")
+            with pytest.raises(HarnessLimitError):
+                store.harness.progress(turn.id, "lookup", "{}", "unchanged")
         if mode == "changed":
             gateway.register_tools(
                 server.model_copy(update={"revision": 2}),
@@ -142,10 +196,34 @@ def test_mcp_approval_survives_restart_but_stale_authority_never_executes(tmp_pa
                 "request_id": str(pending.request_id),
                 "revision": pending.revision,
                 "action": "clarify",
-                "value": "approve",
+                "value": "deny" if mode == "deny" else "approve",
             },
         )
-        if mode == "expired":
+        if mode in {"unknown", "budget", "clarify_unknown", "time", "no_progress",
+                    "background_started", "background_unknown", "plan_unknown"}:
+            assert response.status_code == 409, response.text
+            assert response.json()["detail"]["code"] == {
+                "unknown": "OUTCOME_UNKNOWN", "clarify_unknown": "OUTCOME_UNKNOWN",
+                "budget": "MODEL_REQUEST_BUDGET_EXCEEDED", "time": "TURN_BUDGET_EXCEEDED",
+                "no_progress": "NO_PROGRESS", "background_started": "OUTCOME_UNKNOWN",
+                "background_unknown": "OUTCOME_UNKNOWN", "plan_unknown": "OUTCOME_UNKNOWN"}[mode]
+            assert second.state.dependencies.extension_store.get_approval(
+                str(approval["call_id"]))["decision"] == "PENDING"
+            assert samples == []
+            if mode == "plan_unknown":
+                assert len(created) == 1
+            saved = second.state.dependencies.workbench.get_turn(turn.id)
+            assert saved.status == TurnStatus.WAITING_USER
+            assert saved.pending_input == pending
+        elif mode == "deny":
+            assert response.status_code == 202, response.text
+            assert response.json()["status"] == "CANCELLED"
+            assert samples == []
+            denied = second.state.dependencies.extension_store.get_approval(
+                str(approval["call_id"])
+            )
+            assert denied["revoked_at"] is not None and denied["decision"] == "PENDING"
+        elif mode == "expired":
             assert response.status_code == 410, response.text
         else:
             assert response.status_code == 202, response.text

@@ -283,3 +283,5 @@ Get-FileHash renv/activate.R -Algorithm SHA256
 红例覆盖预算模块缺失、六崩溃窗口、证据缺失、审批错配；独立审查指出的内置写入非幂等、提前终态、GEO 回调预算、首个大结果 hash 漂移均确认复现并修复，另验证普通异常、取消和压缩期间快照变化。正常服务/API 与真实 SDK MockTransport 验证第 13 次网络前停止、异步父预算、Jev、审批重启重核、重复 resume、原文跨聊天/hash 拒绝、大 JSON 分页及旧回归。
 
 最终扩展后端 428 passed in 178.31s；之后增强知识回调的同 SQLite 重开恢复断言，1 passed in 8.83s。Ruff 通过；mypy 181 源文件通过。完整实际命令与范围见 current-state，日志为 ignored data/task80-8/backend-final.txt。旧工作台方案绑定测试补齐 Task80.7 新增 DeepSeek 适配器的 Mock，未降低原断言。无真实供应商/账户请求或发布，不复用旧真实联调额度；用户 renv 与 screenshots 保留。Task80.9 仍未开始，由原聊天独立验收后分派。
+
+正式复审修复：新增正常 `/responses` 重开同库红例，复现未知写入及预算绕过、拒绝仍排队的 3 项失败。`/resume` 和 `/responses` 现共用持久化接续门禁，审批决策前检查，异步准备返回后再次核验；普通澄清、科研 run 已绑定但观察缺失、GEO 未知准备意图均不能绕过。合法 WAITING 审批继续，拒绝撤销能力并取消聊天，零新请求。完整扩展回归 437 passed in 183.21s；增强状态断言后审批恢复 API 12 passed in 15.72s；Ruff 与 mypy 181 源文件通过。详见 current-state 的正式复审修复记录；Task80.9 仍未开始。

@@ -45,6 +45,41 @@ def interrupt(store: "WorkbenchStore", db: sqlite3.Connection, turn: Turn) -> No
     )
 
 
+def check_continuation(store: "WorkbenchStore", identity: UUID) -> Turn:
+    """Shared pre-decision gate for every path that can enqueue more work."""
+    with store._lock:
+        turn = store.get_turn(identity)
+        chat = store.get_conversation(turn.conversation_id)
+        if chat.deleted or store.get_project(chat.project_id).deleted:
+            raise WorkbenchError("WORKBENCH_DELETED")
+        if turn.status != TurnStatus.WAITING_USER or turn.cancel_requested:
+            raise WorkbenchError("TURN_NOT_RESUMABLE")
+        background = store._db.execute(
+            "SELECT background_intent FROM harness_runtime WHERE turn_id=?", (str(identity),)
+        ).fetchone()
+        if background and background[0] in {"STARTED", "OUTCOME_UNKNOWN"}:
+            raise WorkbenchError("OUTCOME_UNKNOWN")
+        rows = store._db.execute(
+            "SELECT c.call_record,c.status FROM harness_calls c JOIN harness_steps s "
+            "ON s.id=c.step_id WHERE s.turn_id=?", (str(identity),)
+        ).fetchall()
+        if any(row[1] in {"STARTED", "OUTCOME_UNKNOWN"}
+               and json.loads(row[0]).get("effect", "external_write") == "external_write"
+               for row in rows):
+            raise WorkbenchError("OUTCOME_UNKNOWN")
+        if store.harness.saved_final(identity) is None:
+            store.harness.check_time(identity)
+            count = store._db.execute(
+                "SELECT count(*) FROM harness_attempts WHERE turn_id=?", (str(identity),)
+            ).fetchone()[0]
+            if count >= 12:
+                raise WorkbenchError("MODEL_REQUEST_BUDGET_EXCEEDED")
+        other = store.active_turn(turn.conversation_id)
+        if other and other.id != identity:
+            raise WorkbenchError("TURN_BUSY")
+        return turn
+
+
 def resume(store: "WorkbenchStore", identity: UUID, revision: int, request: UUID) -> Turn:
     with store._transaction() as db:
         turn = store.get_turn(identity)
@@ -66,33 +101,7 @@ def resume(store: "WorkbenchStore", identity: UUID, revision: int, request: UUID
         # Scientific or tool approval must go through its original approval endpoint.
         if turn.pending_input is not None:
             raise WorkbenchError("APPROVAL_REQUIRED")
-        background = db.execute(
-            "SELECT background_intent FROM harness_runtime WHERE turn_id=?", (str(identity),)
-        ).fetchone()
-        if background and background[0] in {"STARTED", "OUTCOME_UNKNOWN"}:
-            raise WorkbenchError("OUTCOME_UNKNOWN")
-        rows = db.execute(
-            "SELECT c.call_record,c.status FROM harness_calls c JOIN harness_steps s "
-            "ON s.id=c.step_id WHERE s.turn_id=?",
-            (str(identity),),
-        ).fetchall()
-        if any(
-            row[1] == "OUTCOME_UNKNOWN"
-            and json.loads(row[0]).get("effect", "external_write") == "external_write"
-            for row in rows
-        ):
-            raise WorkbenchError("OUTCOME_UNKNOWN")
-        if store.harness.saved_final(identity) is None:
-            store.harness.check_time(identity)
-        # A saved final requires no additional model request, including at the hard limit.
-        count = db.execute(
-            "SELECT count(*) FROM harness_attempts WHERE turn_id=?", (str(identity),)
-        ).fetchone()[0]
-        if count >= 12 and store.harness.saved_final(identity) is None:
-            raise WorkbenchError("MODEL_REQUEST_BUDGET_EXCEEDED")
-        other = store.active_turn(turn.conversation_id)
-        if other and other.id != identity:
-            raise WorkbenchError("TURN_BUSY")
+        check_continuation(store, identity)
         changed = store._change_turn(
             db,
             turn,
