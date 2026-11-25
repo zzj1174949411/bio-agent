@@ -142,7 +142,16 @@ def test_explicit_old_run_is_not_displaced_by_catalog_limit(evidence):
 
 
 @pytest.mark.parametrize(
-    "window", ["reserved", "returned", "returned_other_run", "reviewed", "before_publish"]
+    "window",
+    [
+        "reserved",
+        "returned",
+        "returned_other_run",
+        "returned_plain_repair",
+        "reviewed_plain_repair",
+        "reviewed",
+        "before_publish",
+    ],
 )
 def test_repair_crash_windows_keep_one_reservation_and_one_final(evidence, tmp_path, window):
     import asyncio
@@ -172,7 +181,14 @@ def test_repair_crash_windows_keep_one_reservation_and_one_final(evidence, tmp_p
     with WorkbenchStore(path, harness_v2=True) as store:
         chat = store.create_conversation(store.create_project("p").id, "c")
         run = fixture.install_run(evidence.service, chat.id)
-        turn = store.begin_turn(chat.id, uuid4(), "Clu 结果", None)
+        turn = store.begin_turn(
+            chat.id,
+            uuid4(),
+            "continue"
+            if window in {"returned_plain_repair", "reviewed_plain_repair"}
+            else "Clu 结果",
+            None,
+        )
         store.update_turn(turn.id, TurnStatus.RUNNING)
         ref = reference(
             run, field="logFC", unit="log2", value="-5.44287688411243", direction="higher"
@@ -201,16 +217,21 @@ def test_repair_crash_windows_keep_one_reservation_and_one_final(evidence, tmp_p
                     limitations=[],
                 )
             )
+        if window in {"returned_plain_repair", "reviewed_plain_repair"}:
+            correct = "WRONG_PLAIN_REPAIR: Basal expression is absolutely higher."
         original_review, original_save = finalizer.review, finalizer.save_review
 
         def review(identity, candidate, **kwargs):
-            if window in {"returned", "returned_other_run"} and candidate.step_id != step_id:
+            if (
+                window in {"returned", "returned_other_run", "returned_plain_repair"}
+                and candidate.step_id != step_id
+            ):
                 raise Crash()
             return original_review(identity, candidate, **kwargs)
 
         def save(identity, result):
             original_save(identity, result)
-            if window == "reviewed" and result["step_id"] != step_id:
+            if window in {"reviewed", "reviewed_plain_repair"} and result["step_id"] != step_id:
                 raise Crash()
 
         def publish(*args):
@@ -233,6 +254,22 @@ def test_repair_crash_windows_keep_one_reservation_and_one_final(evidence, tmp_p
         with pytest.raises(Crash):
             asyncio.run(finalizer.finish(turn.id, step, prepared))
     with WorkbenchStore(path, harness_v2=False) as store:
+        if window == "reviewed_plain_repair":
+            # Reproduce an unpublished review saved by 856c820 before the fix.
+            from hashlib import sha256
+
+            with store._transaction() as db:
+                row = db.execute(
+                    "SELECT step_id,record FROM harness_reviews WHERE step_id!=?", (step_id,)
+                ).fetchone()
+                legacy = json.loads(row["record"])
+                legacy.update(
+                    scientific=False, errors=[], facts=[], interpretation="", display=correct
+                )
+                db.execute(
+                    "UPDATE harness_reviews SET record=?,final_hash=? WHERE step_id=?",
+                    (json.dumps(legacy), sha256(correct.encode()).hexdigest(), row["step_id"]),
+                )
         store.interrupt_unfinished()
         interrupted = store.get_turn(turn.id)
         store.harness.resume(turn.id, interrupted.recovery_revision, uuid4())
@@ -257,6 +294,15 @@ def test_repair_crash_windows_keep_one_reservation_and_one_final(evidence, tmp_p
         visible = store.context_messages(chat.id)
         assert len([m for m in visible if m.role == "assistant"]) == 1
         assert "FAILED_RAW" not in str(history(store, visible))
+        if window in {"returned_plain_repair", "reviewed_plain_repair"}:
+            text = next(m.content for m in visible if m.role == "assistant")
+            assert "WRONG_PLAIN_REPAIR" not in text
+            assert "ANSWER_SCHEMA_INVALID" in text and "checked_facts" in text
+            assert "-5.44287688411243" in text
+            assert "WRONG_PLAIN_REPAIR" not in str(history(store, visible))
+            assert "WRONG_PLAIN_REPAIR" not in str(store.list_events(chat.id, limit=100))
+            reviews = store._db.execute("SELECT record FROM harness_reviews").fetchall()
+            assert all(json.loads(r[0])["scientific"] for r in reviews)
         if window == "returned_other_run":
             text = next(m.content for m in visible if m.role == "assistant")
             assert str(other.run.id) not in text

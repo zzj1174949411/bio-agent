@@ -181,6 +181,7 @@ class Finalizer:
         step: AssistantStep,
         *,
         targets: tuple[UUID, ...] | None = None,
+        scientific: bool | None = None,
     ) -> dict[str, Any]:
         turn = self.store.get_turn(turn_id)
         user = next(
@@ -191,11 +192,14 @@ class Finalizer:
             ),
             "",
         )
-        try:
-            shape = strict_object(step.content, 32768)
-        except ValueError:
-            shape = {}
-        scientific = needs_facts(user) or {"facts", "interpretation", "limitations"} <= shape.keys()
+        if scientific is None:
+            try:
+                shape = strict_object(step.content, 32768)
+            except ValueError:
+                shape = {}
+            scientific = (
+                needs_facts(user) or {"facts", "interpretation", "limitations"} <= shape.keys()
+            )
         resolver = EvidenceResolver(self.research, turn.conversation_id) if self.research else None
         fixed_targets = targets
         targets = targets if targets is not None else target_runs(user)
@@ -447,18 +451,30 @@ class Finalizer:
                 "WHERE r.turn_id=? ORDER BY s.seq LIMIT 1",
                 (str(turn_id),),
             ).fetchone()
+        root = json.loads(initial[0]) if initial else None
         targets = (
-            tuple(UUID(value) for value in json.loads(initial[0])["target_run_ids"])
-            if (initial and json.loads(initial[0])["step_id"] != step.step_id)
+            tuple(UUID(value) for value in root["target_run_ids"])
+            if (root and root["step_id"] != step.step_id)
             else None
         )
-        review = json.loads(prior[0]) if prior else self.review(turn_id, step, targets=targets)
+        # The first durable review owns both scope and review mode. A repair
+        # cannot escape scientific validation by dropping its JSON structure.
+        scientific = root["scientific"] if root else None
+        cached = json.loads(prior[0]) if prior else None
+        review = (
+            cached
+            if cached and (scientific is None or cached["scientific"] == scientific)
+            else self.review(turn_id, step, targets=targets, scientific=scientific)
+        )
         self.save_review(turn_id, review)
         if review["scientific"] and review["errors"] and not repaired:
             try:
                 step = await self.repair(turn_id, review, prepared)
                 review = self.review(
-                    turn_id, step, targets=tuple(UUID(value) for value in review["target_run_ids"])
+                    turn_id,
+                    step,
+                    targets=tuple(UUID(value) for value in review["target_run_ids"]),
+                    scientific=review["scientific"],
                 )
                 self.save_review(turn_id, review)
             except (ValueError, TimeoutError, APIError, HTTPError) as error:
@@ -487,6 +503,13 @@ class Finalizer:
             ).fetchone()
             if row is None or row["published"]:
                 return False
+            root = db.execute(
+                "SELECT r.record FROM harness_reviews r JOIN harness_steps s ON s.id=r.step_id "
+                "WHERE r.turn_id=? ORDER BY s.seq LIMIT 1",
+                (str(turn_id),),
+            ).fetchone()
+            if review["scientific"] != json.loads(root[0])["scientific"]:
+                raise WorkbenchError("REVIEW_MODE_MISMATCH")
             step_row = db.execute(
                 "SELECT record FROM harness_steps WHERE id=?", (review["step_id"],)
             ).fetchone()

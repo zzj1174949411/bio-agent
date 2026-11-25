@@ -18,7 +18,7 @@
 
 本任务 TDD 从缺少 claims/finalize 模块的收集红例开始，随后复现反向 Clu、错 FDR/数组次序、极端 Decimal、跨运行 fallback、repair HTTP 故障、终审 SSE 漂移、系统指令丢失、概念讨论额外修订、初审错误展示及恢复入口缺失。切换前完整后端 **568 passed / 2 个显式公网测试跳过**；16 轨迹全部通过，前端及静态门禁通过后才将 Settings 的新轮默认设为 true。旧文本/dict 适配器、旧中断/拒绝和旧压缩语义的夹具显式固定 legacy；新默认 API、legacy 进行中接续及 flag=false 后 v2 恢复仍通过真实 SDK/Mock HTTP 验证。
 
-最终完整后端为 **648 passed / 2 skipped in 269.78s**，日志在 ignored `data/task80-9/backend-final.txt`；两个跳过均为需显式开启的公网 NCBI 用例。包含计划原集合和实际受影响的工作台/权限/规划回归。独立评测脚本 **16/16**：协议 7/7、恢复预算 5/5、证据展示 4/4，报告为 `data/task80-9/offline-evaluation.json`。前端 **51 files / 189 passed**，TypeScript 与 production build 退出 0；指定 Playwright **10 passed**，包含 1280/390px 的审批、初审/终审展示、刷新恢复和回滚后 v2 继续。Ruff 通过，mypy **183 源文件**通过。普通 JSON 和超限闲聊的一次请求边界另先确认红例再修复；科研问题的破损 JSON 仍需审查。
+初始提交 `856c820` 的完整后端为 **648 passed / 2 skipped in 269.78s**，日志在 ignored `data/task80-9/backend-final.txt`；两个跳过均为需显式开启的公网 NCBI 用例。包含计划原集合和实际受影响的工作台/权限/规划回归。独立评测脚本 **16/16**：协议 7/7、恢复预算 5/5、证据展示 4/4，报告为 `data/task80-9/offline-evaluation.json`。前端 **51 files / 189 passed**，TypeScript 与 production build 退出 0；指定 Playwright **10 passed**，包含 1280/390px 的审批、初审/终审展示、刷新恢复和回滚后 v2 继续。Ruff 通过，mypy **183 源文件**通过。普通 JSON 和超限闲聊的一次请求边界另先确认红例再修复；科研问题的破损 JSON 仍需审查。
 
 最终后端命令如下；所有 Python 命令使用 `uv run --offline --no-sync`，R 回归沿用现有 R_LIBS，没有安装依赖或修改用户 renv。
 
@@ -41,6 +41,23 @@ npm --prefix frontend run e2e -- harness.spec.ts context-meter.spec.ts research.
 主聊天 WIP 独立复跑 claims/evidence/finalize、answers/versions/recovery 为 **74 passed in 40.92s**；评测反例单元和真实 CLI 为 **5 passed in 35.14s**。另在 ignored `data/task80-9/parent-real-evidence` 复制历史真实 Law 产物后只读核验并再次复跑，回传 **11 项通过**、0 新统计 job/0 模型请求、原 56 文件哈希不变；Clu 三值与真实 16/16 两产物一致。这些为主聊天回传的额外核对，不替代本任务的可移植 committed 最小 fixture、规定门禁或提交后正式审查。用户 `renv/activate.R` 原 SHA-256 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A` 和 screenshots 保留。
 
 收尾：43 个 Task80.9 文件精确暂存，`git diff --cached --check` 退出 0。适用的 Ruff、JSON、合并标记、大小写、文件大小和私钥扫描 **6 项 hooks 全通过**，YAML/TOML 无适用文件跳过；hooks 暂存并恢复用户 renv 后原哈希一致。检查和提交子进程局部设置 GIT_CONFIG_COUNT=0，没有改全局配置。提交消息为 `feat(Task80.9): 校验科研回答并完成 harness 闭环验收`。工作区预期仅留用户 renv 改动与 screenshots，提交后由主聊天独立审查；不自动领取下一任务。
+
+### Task80.9 正式复审修复：冻结科研审查模式
+
+`856c820` 正式复审指出一个 Important：用户文本没有科研关键词，但首个可识别 AnswerCandidate 已进入科研审查；repair 改成普通错误文字后，旧实现重新分类为普通回答并公开。先补正常生产 SDK/Mock HTTP API 与同 SQLite 关闭重开的反例，真实得到 **2 failed**，两条失败均直接显示错误 plain repair 文本。
+
+首条持久化 review 的 `scientific` 现在与目标 run 集合共同作为根约束。正常 repair 和 saved_final 恢复都显式沿用根模式，不允许通过丢弃 JSON 结构退出科研审查。若旧版本已保存、尚未发布的缓存 review 模式与根模式不一致，会按根模式重新审查；发布事务也重新比较根模式，失配拒绝发布。没有新增 migration、工具权限、模型请求或统计动作。
+
+测试覆盖正常 API、repair 响应已保存后重开、旧版错误 review 已保存但尚未发布三条路径：只有一次 repair、唯一 final，错误 plain 文本不进入消息/SSE/后续历史；输出权威 Clu 摘要及 `ANSWER_SCHEMA_INVALID`。普通 JSON、闲聊及概念讨论的一次请求/零 repair 绿例保持。受影响回归 **404 passed in 86.36s**；独立固定评测 **16/16**（协议 7/7、恢复预算 5/5、证据展示 4/4），日志和报告为 ignored `data/task80-9/review-mode-fix-tests.txt` / `review-mode-fix-evaluation.json`。Ruff 通过，mypy **183 源文件**通过。
+
+```powershell
+uv run --offline --no-sync pytest --import-mode=importlib tests/unit/workbench tests/unit/models tests/integration/api/test_harness_chat.py tests/integration/api/test_harness_answers.py tests/integration/api/test_harness_versions.py tests/integration/api/test_harness_recovery.py tests/e2e/test_harness_workflow.py -q --tb=short -p no:cacheprovider
+uv run --offline --no-sync python scripts/evaluate_harness.py --cases evals/harness/cases.json --output data/task80-9/review-mode-fix-evaluation.json
+uv run --offline --no-sync ruff check src tests scripts
+uv run --offline --no-sync mypy src
+```
+
+此增量没有改前端，前端验证沿用上文 `856c820` 的既有结果；没有部署、push 或付费模型调用。精确暂存本边界的源码、两个测试文件及计划/进度 **5 个文件**，cached diff 检查退出 0，**5 项适用 hooks 通过**、YAML/TOML/JSON 无适用文件跳过。检查与提交仅在子进程设置 GIT_CONFIG_COUNT=0；hooks 恢复后原 renv 哈希一致，screenshots 保留。提交消息为 `fix(Task80.9): 冻结科研审查模式并阻止修订降级`，等待主聊天增量复审。
 
 ### Task80.7—80.9 整体复盘
 

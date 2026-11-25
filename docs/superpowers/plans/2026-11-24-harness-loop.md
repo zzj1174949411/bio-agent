@@ -303,3 +303,9 @@ Get-FileHash renv/activate.R -Algorithm SHA256
 切换前完整 568 passed / 2 显式公网跳过，评测/前端/静态门禁通过后才切换 Settings 新 turn 默认值。最终扩大后端 **648 passed / 2 skipped in 269.78s**，固定评测 **16/16**（协议 7/7、恢复预算 5/5、证据展示 4/4），Vitest **51 files / 189 passed**，TypeScript/build 与指定 Playwright **10 passed**，Ruff/mypy **183 源文件**通过。完整命令、主聊天 WIP 独立核对及 Task80.7–80.9 整体复盘见 current-state；日志位于 ignored data/task80-9。
 
 本轮实现路径为指定 worktree 的 src，构建在 frontend/dist；未部署、push 或复用付费模型额度。8000 只读探测未取得响应，本轮不声称验收了运行后台版本。保留用户 renv 原哈希和 screenshots；只提交 Task80.9 明确文件，最终暂存/hook 结果记于 current-state。
+
+### Task80.9 正式复审修复：科研模式不能由 repair 降级
+
+`856c820` 的正式复审发现：首个结构化候选已进入科研审查，但无科研关键词的用户文本加 plain repair 会让后续审查重判普通回答。正常 SDK/API 与重开同 SQLite 的红例均复现错误文本公开（2 failed）。现以首条持久化 review 的 scientific 模式为根约束，正常修订及恢复均强制沿用；旧版已保存未发布 review 与根模式失配时重审，发布事务再核对模式。目标 run、单次修订预算、唯一发布及原普通 JSON/闲聊路径不变。
+
+受影响回归 **404 passed in 86.36s**，独立固定轨迹 **16/16**，Ruff 与 mypy **183 源文件**通过。验证了 plain repair 不进入消息、SSE 或后续历史，显示权威摘要和 ANSWER_SCHEMA_INVALID；修订响应已保存、旧版错误 review 已保存两个恢复窗口均保持一次 repair/唯一 final。完整命令及收尾检查见 current-state。本增量只修模式冻结，不改前端、不发布或调用付费模型，待原聊天增量复审。
