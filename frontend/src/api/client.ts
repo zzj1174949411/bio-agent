@@ -167,6 +167,9 @@ export class ApiClient {
   }
   turn(turnId: string): Promise<Turn> { return this.request(`/workbench/turns/${turnId}`); }
   cancelTurn(turnId: string): Promise<Turn> { return this.request(`/workbench/turns/${turnId}/cancel`, { method: "POST", body: "{}" }); }
+  resumeTurn(turnId: string, expectedRevision: number, clientRequestId: string): Promise<Turn> {
+    return this.request(`/workbench/turns/${turnId}/resume`, { method: "POST", body: JSON.stringify({ expected_revision: expectedRevision, client_request_id: clientRequestId }) });
+  }
   respondToTurn(turnId: string, requestId: string, revision: number, value: string, datasetIds: string[] = []): Promise<Turn> {
     return this.request(`/workbench/turns/${turnId}/responses`, { method: "POST", body: JSON.stringify({ request_id: requestId, revision, action: "clarify", value, ...(datasetIds.length ? { dataset_ids: datasetIds } : {}) }) });
   }

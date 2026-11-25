@@ -3,13 +3,12 @@
 import json
 import sqlite3
 import time
-from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from bioagent.workbench.harness.contracts import AssistantStep, Observation, ProtocolMessage
-from bioagent.workbench.models import Message, Turn, TurnStatus, WorkbenchError
+from bioagent.workbench.models import Turn, TurnStatus, WorkbenchError
 
 if TYPE_CHECKING:
     from bioagent.workbench.store import WorkbenchStore
@@ -54,9 +53,19 @@ class HarnessStore:
                                (str(turn_id),)).fetchone()[0]
             if count >= 12:
                 raise WorkbenchError("MODEL_REQUEST_BUDGET_EXCEEDED")
+            if purpose == "repair" and db.execute(
+                "SELECT 1 FROM harness_attempts WHERE turn_id=? AND purpose='repair'",
+                (str(turn_id),),
+            ).fetchone():
+                raise WorkbenchError("REPAIR_ALREADY_RESERVED")
             identity = str(uuid4())
-            event = self.store._insert_event(db, turn.conversation_id, turn.id, "action.started",
-                                            {"stage": "model", "step_id": identity})
+            event = self.store._insert_event(
+                db,
+                turn.conversation_id,
+                turn.id,
+                "harness.step.started",
+                {"stage": "model", "step_id": identity},
+            )
             db.execute("INSERT INTO harness_steps VALUES (?,?,?,?,?,NULL)", (
                 identity, str(turn_id), str(turn.conversation_id), event.seq, "REQUESTED"))
             db.execute("INSERT INTO harness_attempts "
@@ -67,8 +76,14 @@ class HarnessStore:
 
     def finish_request(self, identity: str, outcome: str, usage_ref: str | None = None) -> None:
         with self.store._transaction() as db:
-            db.execute("UPDATE harness_attempts SET outcome=?,usage_ref=? "
+            changed = db.execute("UPDATE harness_attempts SET outcome=?,usage_ref=? "
                        "WHERE id=? AND outcome='RESERVED'", (outcome, usage_ref, identity))
+            if changed.rowcount and outcome == "FAILED":
+                row = db.execute("SELECT turn_id FROM harness_steps WHERE id=?",
+                                 (identity,)).fetchone()
+                turn = self.store.get_turn(row[0])
+                self.store._insert_event(db, turn.conversation_id, turn.id,
+                    "harness.step.completed", {"step_id": identity, "status": "FAILED"})
 
     def claim_request(self, identity: str, usage_ref: str) -> bool:
         with self.store._transaction() as db:
@@ -183,7 +198,7 @@ class HarnessStore:
                             call.arguments_json.encode()).hexdigest(),
                         "capability_revision": None}),
                     step.actions_json[index]))
-            self.store._insert_event(db, turn.conversation_id, turn.id, "action.completed",
+            self.store._insert_event(db, turn.conversation_id, turn.id, "harness.step.completed",
                                      {"stage": "model", "step_id": step_id,
                                       "tool_count": len(step.tool_calls)})
 
@@ -230,13 +245,32 @@ class HarnessStore:
             ).hexdigest()
             db.execute("UPDATE harness_calls SET call_record=? WHERE step_id=? AND call_id=?",
                        (json.dumps(metadata), step_id, call_id))
-            self.store._insert_event(db, turn.conversation_id, turn.id, "action.started",
-                                     {"stage": "tool", "step_id": step_id, "call_id": call_id})
+            self.store._insert_event(
+                db,
+                turn.conversation_id,
+                turn.id,
+                "harness.tool.started",
+                {
+                    "tool": metadata["call"]["name"],
+                    "stage": "tool",
+                    "step_id": step_id,
+                    "call_id": call_id,
+                },
+            )
 
     def wait_call(self, step_id: str, call_id: str) -> None:
         with self.store._transaction() as db:
-            db.execute("UPDATE harness_calls SET status='WAITING' WHERE step_id=? AND call_id=? "
+            changed = db.execute(
+                       "UPDATE harness_calls SET status='WAITING' WHERE step_id=? AND call_id=? "
                        "AND status='STARTED'", (step_id, call_id))
+            if changed.rowcount:
+                row = db.execute("SELECT turn_id FROM harness_steps WHERE id=?",
+                                 (step_id,)).fetchone()
+                turn = self.store.get_turn(row[0])
+                name = json.loads(self.call(step_id, call_id)["call_record"])["call"]["name"]
+                self.store._insert_event(db, turn.conversation_id, turn.id,
+                    "harness.tool.completed", {"step_id": step_id, "call_id": call_id,
+                                               "tool": name, "status": "WAITING"})
 
     def observe(self, step_id: str, call_id: str, observation: Observation) -> None:
         with self.store._transaction() as db:
@@ -251,9 +285,19 @@ class HarnessStore:
                        "WHERE step_id=? AND call_id=?", (
                            observation.status, observation.model_dump_json(), step_id, call_id))
             self.index_evidence(db)
-            self.store._insert_event(db, turn.conversation_id, turn.id, "action.completed",
-                                     {"stage": "tool", "step_id": step_id, "call_id": call_id,
-                                      "status": observation.status})
+            self.store._insert_event(
+                db,
+                turn.conversation_id,
+                turn.id,
+                "harness.tool.completed",
+                {
+                    "tool": json.loads(self.call(step_id, call_id)["call_record"])["call"]["name"],
+                    "stage": "tool",
+                    "step_id": step_id,
+                    "call_id": call_id,
+                    "status": observation.status,
+                },
+            )
 
     def pending_step(self, turn_id: UUID) -> tuple[str, AssistantStep] | None:
         with self.store._lock:
@@ -280,12 +324,12 @@ class HarnessStore:
 
     def saved_final(self, turn_id: UUID) -> AssistantStep | None:
         with self.store._lock:
-            row = self.store._db.execute("SELECT record FROM harness_steps WHERE turn_id=? "
+            row = self.store._db.execute("SELECT record,id FROM harness_steps WHERE turn_id=? "
                 "AND record IS NOT NULL ORDER BY seq DESC LIMIT 1", (str(turn_id),)).fetchone()
             if row:
                 step = AssistantStep.model_validate_json(row[0])
                 if not step.tool_calls:
-                    return step
+                    return step.model_copy(update={"step_id": row[1]})
             return None
 
     def resume(self, turn_id: UUID, revision: int, request_id: UUID) -> Turn:
@@ -294,20 +338,8 @@ class HarnessStore:
         return resume(self.store, turn_id, revision, request_id)
 
     def publish_final(self, turn_id: UUID, content: str) -> bool:
-        with self.store._transaction() as db:
-            turn = self.store.get_turn(turn_id)
-            if turn.status != TurnStatus.RUNNING or turn.cancel_requested:
-                return False
-            saved = self.saved_final(turn_id)
-            if saved is None or saved.content != content:
-                raise WorkbenchError("MODEL_FINAL_MISMATCH")
-            now = datetime.now(UTC)
-            message = Message(id=uuid4(), conversation_id=turn.conversation_id, turn_id=turn.id,
-                role="assistant", content=content, created_at=now, updated_at=now, partial=True)
-            self.store._insert_message(db, message)
-            self.store._finish_message(db, turn)
-            self.store._change_turn(db, turn, TurnStatus.COMPLETED)
-            return True
+        # The old candidate-equals-display shortcut is never an authorization.
+        raise WorkbenchError("REVIEW_REQUIRED")
 
     def history(self, turn_id: UUID, *, raw: bool = False) -> tuple[ProtocolMessage, ...]:
         return tuple(message for _, group in self.groups(turn_id, raw=raw) for message in group)
@@ -323,6 +355,8 @@ class HarnessStore:
             for row in rows:
                 messages: list[ProtocolMessage] = []
                 step = AssistantStep.model_validate_json(row["record"])
+                if not raw and not step.tool_calls:
+                    continue
                 messages.append(ProtocolMessage(role="assistant", content=step.content,
                     tool_calls=step.tool_calls, provider_state_json=step.provider_state_json))
                 for call in step.tool_calls:

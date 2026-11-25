@@ -13,6 +13,11 @@ from bioagent.models.jev import JevModel, JevProbabilities
 
 Title = Annotated[str, Field(min_length=1, max_length=200)]
 EventKind = Literal[
+    "harness.step.started",
+    "harness.step.completed",
+    "harness.tool.started",
+    "harness.tool.completed",
+    "harness.review.completed",
     "turn.started",
     "context.updated",
     "route.updated",

@@ -96,6 +96,7 @@ def make_app(tmp_path, outputs, *, executor=None, real=False):
     return create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # Legacy text/dict adapter fixture.
             deepseek_api_key=None,
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",
@@ -273,6 +274,7 @@ def test_page_profile_binds_chat_and_upload_and_geo_planning_without_environment
     app = create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # Legacy text/dict adapter fixture.
             deepseek_api_key=None,
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",

@@ -220,7 +220,8 @@ def test_conversation_selects_metadata_and_can_discuss_discovered_file(
     if not public:
         monkeypatch.setattr("bioagent.geo.download.GeoDownloader.download", downloader)
     app = create_app(Settings(
-        _env_file=None, deepseek_api_key=None, data_dir=tmp_path / "data",
+        _env_file=None, harness_v2=False,
+        deepseek_api_key=None, data_dir=tmp_path / "data",
         runs_dir=tmp_path / "runs", checkpoint_db=tmp_path / "cp.sqlite",
         workbench_db=tmp_path / "wb.sqlite",
     ))

@@ -872,6 +872,21 @@ class ResearchService:
             return code.group().strip()
         return error.code if isinstance(error, RRunnerError) else "RESEARCH_FAILED"
 
+    def verify_evidence(self, chat: UUID, identity: UUID) -> ResearchRun:
+        """Read-only provenance check; never approves, schedules or recomputes."""
+        with self._lock:
+            run = self.read(chat, identity)
+            if run.status != "COMPLETED":
+                raise ResearchError("EVIDENCE_RUN_NOT_COMPLETED", 409)
+            self._check_inputs(run, self._directory(chat, identity))
+            manifest = json.loads(self.artifact(chat, identity, "manifest.json").read_bytes())
+            if manifest.get("script_files") != self._script_files(run.plan) or (
+                manifest.get("inputs") != run.input_hashes
+                or manifest.get("script_sha256") != run.script_sha256
+            ):
+                raise ResearchError("EVIDENCE_VERSION_CHANGED", 409)
+            return run
+
     def artifact(self, chat: UUID, identity: UUID, name: str) -> Path:
         run = self.read(chat, identity)
         if run.status != "COMPLETED":

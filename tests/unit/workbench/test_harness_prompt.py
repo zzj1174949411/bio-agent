@@ -267,6 +267,12 @@ def test_approval_user_input_stays_before_later_model_answer(tmp_path):
         store.harness.observe(step_id, "a", Observation(status="SUCCEEDED", content="evidence"))
         final_id = store.harness.reserve_request(turn.id, {})
         store.harness.settle_step(final_id, AssistantStep(content="final"))
+        from bioagent.workbench.harness.finalize import Finalizer
+
+        finalizer = Finalizer(store, None)
+        saved = store.harness.saved_final(turn.id)
+        assert saved is not None
+        asyncio.run(finalizer.finish(turn.id, saved, None))
         projected = history(store, store.context_messages(chat.id))
         visible = [(m.role, m.content) for m in projected if not m.tool_calls and m.role != "tool"]
         assert visible == [

@@ -102,6 +102,7 @@ def test_manual_compaction_is_durable_and_sent_projection_matches_preview(tmp_pa
     app = create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # This fixture asserts the legacy compaction contract.
             deepseek_api_key=None,
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",

@@ -2,6 +2,7 @@
 
 import json
 import time
+from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ from langchain_openai import ChatOpenAI
 
 from bioagent.api.app import create_app
 from bioagent.config import Settings
+from bioagent.extensions.models import SkillRecord, SkillSnapshot
 from bioagent.workbench.models import TurnModelSnapshot
 
 
@@ -32,10 +34,16 @@ def test_normal_chat_uses_two_native_tools_then_final_answer(tmp_path, bad_batch
                 "id": f"call-{len(requests)}", "type": "function", "function": {
                     "name": "read_context_record", "arguments": json.dumps({
                         "message_id": str(record.id)})}}]}
+            if len(requests) == 2 and not bad_batch:
+                delta['tool_calls'][0]['function'] = {'name': 'load_skill',
+                    'arguments': json.dumps({'skill_id': saved['skill']})}
             if bad_batch:
                 delta["content"] = "must never publish this preamble"
                 delta["tool_calls"].append({"index": 1, "id": "bad", "type": "function",
                     "function": {"name": "unknown_tool", "arguments": "{}"}})
+            if bad_batch == "malformed":
+                delta["tool_calls"][-1]["function"] = {
+                    "name": "read_context_record", "arguments": '{"message_id":'}
             finish = "tool_calls"
         else:
             assert sum(m["role"] == "tool" for m in payload["messages"]) == 2
@@ -62,6 +70,18 @@ def test_normal_chat_uses_two_native_tools_then_final_answer(tmp_path, bad_batch
         chat = api.post("/api/v1/workbench/conversations", json={
             "title": "c", "project_id": project["id"]}).json()["id"]
         saved.update(chat=chat, deps=app.state.dependencies)
+        skill_id = uuid4()
+        content = 'fixture guidance: preserve source IDs and request approval for statistics.'
+        checksum = sha256(content.encode()).hexdigest()
+        record = SkillRecord(id=skill_id, name='fixture guidance', description='offline fixture',
+            root_id='fixture', relative_path='SKILL.md', sha256=checksum)
+        skills = app.state.dependencies.extension_store
+        skills.sync((record,))
+        skills.enable(skill_id, expected_hash=checksum, snapshot=SkillSnapshot(
+            skill_id=skill_id, name=record.name, description=record.description,
+            content=content, entry_hash=checksum, sha256=checksum, references=(),
+            granted_tools=frozenset()))
+        saved['skill'] = str(skill_id)
         profile = api.post("/api/v1/model-profiles", json={"label": "fixture",
             "provider": snapshot.provider, "model": snapshot.model,
             "base_url": snapshot.base_url, "thinking": "disabled"}).json()
@@ -89,6 +109,10 @@ def test_normal_chat_uses_two_native_tools_then_final_answer(tmp_path, bad_batch
             assert turn["action_count"] == 0
             assert not any("must never publish" in m["content"] for m in messages)
         else:
+            assert [r['messages'][-1]['role'] for r in requests] == ['user', 'tool', 'tool']
+            calls = [c['function']['name'] for m in requests[-1]['messages']
+                     for c in m.get('tool_calls', [])]
+            assert calls == ['read_context_record', 'load_skill']
             assert turn["action_count"] == 2
             assert any(m["content"] == "final evidence answer" for m in messages)
             wire = requests[1]["messages"]

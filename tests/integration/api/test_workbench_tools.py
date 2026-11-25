@@ -90,6 +90,7 @@ def test_workbench_turn_uses_controlled_action_loop(tmp_path):
     app = create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # Legacy text/dict adapter fixture.
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",
             checkpoint_db=tmp_path / "checkpoint.sqlite",
@@ -145,6 +146,7 @@ def test_workbench_dataset_search_waits_for_user_selection_and_recovers_search_s
     app = create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # Legacy text/dict adapter fixture.
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",
             checkpoint_db=tmp_path / "checkpoint.sqlite",

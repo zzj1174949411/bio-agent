@@ -8,7 +8,7 @@
 
 **技术栈：** 现有 Python 3.12、Pydantic、SQLite、LangChain/ModelAdapter、FastAPI REST/SSE、React/TypeScript、pytest、Vitest、Playwright；不增加框架依赖。
 
-**依据：** [设计规格](../specs/2026-11-24-harness-loop-design.md) · [官方资料对照研究](../../research/2026-11-24-harness-comparison.md)。用户已同意原设计并授权改进计划。本文件描述预期实现和验收，Task80.7–80.8 已完成本轮实现及自动验收；Task80.9 的实现复选框尚未完成。
+**依据：** [设计规格](../specs/2026-11-24-harness-loop-design.md) · [官方资料对照研究](../../research/2026-11-24-harness-comparison.md)。用户已同意原设计并授权改进计划。本文件描述预期实现和验收，Task80.7–80.9 已完成实现、自动验收和整体复盘；新建 turn 默认 v2，未部署后台服务。
 
 ## 执行环境与共同约束
 
@@ -186,19 +186,23 @@ uv run --offline --no-sync mypy src
 
 **修改文件：** `harness/contracts.py`、`store.py`、`projection.py`、`workbench/models.py`、`turns.py`、`tool_loop.py`、`events.py`、`api/workbench_routes.py`、`api/dependencies.py`、`config.py`、`frontend/src/api/types.ts`、`client.ts`、`events.ts`、`features/chat/ChatWorkspace.tsx`、`ChatTimeline.tsx`；扩展相应已有测试。权威科研结果通过已有 ResearchService 只读接口取得，不重算统计。
 
-- [ ] 先定义并运行 Clu 比较方向红例。`FactReference` 表达当前聊天可见的结果 ID、严格字段路径、展示值、单位、比较名称和方向。验证函数返回 `CheckResult(ok, errors)`，错误为稳定代码。
+- [x] 先定义并运行 Clu 比较方向红例。`FactReference` 表达当前聊天可见的结果 ID、严格字段路径、展示值、单位、比较名称和方向。验证函数返回 `CheckResult(ok, errors)`，错误为稳定代码。
 
 ```python
+from uuid import UUID
+
 from bioagent.workbench.harness.claims import FactReference, check_numeric_fact
 
 
 def test_negative_fold_change_cannot_be_labelled_higher():
     claim = FactReference(
-        evidence_id="clu-result", field="log2fc", value="-5.4428768841",
-        unit="log2", comparison="BasalvsLP", direction="higher",
+        chat_id=UUID(int=1), run_id=UUID(int=2), artifact="differential.csv",
+        artifact_sha256="a" * 64, row_key="12759", field="logFC",
+        value="-5.4428768841", unit="log2", comparison="BasalvsLP",
+        numerator="Basal", denominator="LP", direction="higher",
     )
     result = check_numeric_fact(claim, authoritative={
-        "log2fc": "-5.4428768841", "unit": "log2",
+        "value": "-5.44287688411243", "unit": "log2",
         "comparison": "BasalvsLP", "numerator": "Basal", "denominator": "LP",
     })
     assert result.ok is False
@@ -211,25 +215,25 @@ uv run --offline --no-sync pytest tests/unit/workbench/test_harness_claims.py -q
 
 预期因 claims 模块未实现失败。另加错误字段次序、错误 FDR、跨聊天引用、hash 变化和 WAITING_USER 却声称完成的失败用例。
 
-- [ ] `AnswerCandidate` 定义 `facts: tuple[FactReference, ...]`、`interpretation: str`、`limitations: tuple[str, ...]`，均有条数/字节限制。`FactReference` 的字段路径只允许从权威结果 schema 中选择，不接受表达式、文件路径或 eval。`CheckResult` 分别记录证据、数值、单位、比较、运行状态与引用的核对结果；容差来自方法登记合同，模型不能设置。
+- [x] `AnswerCandidate` 定义 `facts: tuple[FactReference, ...]`、`interpretation: str`、`limitations: tuple[str, ...]`，均有条数/字节限制。`FactReference` 的字段路径只允许从权威结果 schema 中选择，不接受表达式、文件路径或 eval。`CheckResult` 分别记录证据、数值、单位、比较、运行状态与引用的核对结果；容差来自方法登记合同，模型不能设置。
 
-- [ ] 权威证据解析先核对聊天归属、run 状态、输入/结果 hash、实际产物字段与版本。数值使用 Decimal 或适用的固定容差计算，拒绝非有限值；log2FC 必须带 numerator/denominator；显著性不用于推断绝对表达量。事实块由权威值渲染，模型填写错误字段触发修订；不能只校验其自报 checked=true。
+- [x] 权威证据解析先核对聊天归属、run 状态、输入/结果 hash、实际产物字段与版本。数值使用 Decimal 或适用的固定容差计算，拒绝非有限值；log2FC 必须带 numerator/denominator；显著性不用于推断绝对表达量。事实块由权威值渲染，模型填写错误字段触发修订；不能只校验其自报 checked=true。
 
-- [ ] 最终回答阶段复用最后一次无工具响应作为候选，不再无条件请求一个“总结模型”。科研候选执行确定性审查；失败只允许一次 repair 请求，携带具体错误和权威证据引用，使用同一被冻结配置并计入总预算。repair 不开放工具执行，不改变审批，也不放宽容差。普通闲聊不要求科研结构或 repair 请求。
+- [x] 最终回答阶段复用最后一次无工具响应作为候选，不再无条件请求一个“总结模型”。科研候选执行确定性审查；失败只允许一次 repair 请求，携带具体错误和权威证据引用，使用同一被冻结配置并计入总预算。repair 不开放工具执行，不改变审批，也不放宽容差。普通闲聊不要求科研结构或 repair 请求。
 
-- [ ] 二次失败或剩余预算不足时，输出确定性事实摘要和具体未验证项，不发布失败候选。模型自由解释以 unverified_interpretation 标明范围；不能声称校验了所有自然语言或全部生物学结论。保留原候选和审查记录，UI 只呈现最终事实块、解释与适当局限。审查通过后不再额外调用润色模型，确定性排版不改数值和方向。
+- [x] 二次失败或剩余预算不足时，输出确定性事实摘要和具体未验证项，不发布失败候选。模型自由解释以 unverified_interpretation 标明范围；不能声称校验了所有自然语言或全部生物学结论。保留原候选和审查记录，UI 只呈现最终事实块、解释与适当局限。审查通过后不再额外调用润色模型，确定性排版不改数值和方向。
 
-- [ ] 新增顺序 migration 的 harness_reviews 表，绑定 turn、候选步骤、证据 revision、审查版本、原候选与最终展示 hash。最终发布事务重新检查 turn 未取消、结果 hash 和证据 revision 未变，原子记录审查与唯一 final message；崩溃重试不能重复发布。最终聊天正文保持原 16 KiB 合同，较大内容使用完整事实摘要和报告引用，不截断 JSON 或数值。聊天 purge 一并清理审查记录。
+- [x] 新增顺序 migration 的 harness_reviews 表，绑定 turn、候选步骤、证据 revision、审查版本、原候选与最终展示 hash。最终发布事务重新检查 turn 未取消、结果 hash 和证据 revision 未变，原子记录审查与唯一 final message；崩溃重试不能重复发布。最终聊天正文保持原 16 KiB 合同，较大内容使用完整事实摘要和报告引用，不截断 JSON 或数值。聊天 purge 一并清理审查记录。
 
-- [ ] 增加 harness.step.started/completed、harness.tool.started/completed、harness.review.completed 的公开事件类型，沿用原 event seq。HarnessProgress 只显示阶段、工具名、等待或失败，不展示原始模型协议内容。候选回答校验前不进入 message.delta；最终展示提交一次后才发 message.completed。SSE 重连及页面刷新按 ID/revision 复原，不新增重复消息，也不把旧 GEO 卡移动到新轮次。
+- [x] 增加 harness.step.started/completed、harness.tool.started/completed、harness.review.completed 的公开事件类型，沿用原 event seq。HarnessProgress 只显示阶段、工具名、等待或失败，不展示原始模型协议内容。候选回答校验前不进入 message.delta；最终展示提交一次后才发 message.completed。SSE 重连及页面刷新按 ID/revision 复原，不新增重复消息，也不把旧 GEO 卡移动到新轮次。
 
-- [ ] 建立固定轨迹目录及评测脚本。每个 case 有 id、目标、用户输入、Mock 模型响应、Mock 工具观察、预期调用次数、预期终态和必要事实；脚本验证 schema 后执行本地隔离 app。输出各门禁的通过数、请求/动作次数、估算上下文变化、重启重执行次数、错误类型。测试不使用真实 Key，不因模型口头声称成功计为通过。
+- [x] 建立固定轨迹目录及评测脚本。每个 case 有 id、目标、用户输入、Mock 模型响应、Mock 工具观察、预期调用次数、预期终态和必要事实；脚本验证 schema 后执行本地隔离 app。输出各门禁的通过数、请求/动作次数、估算上下文变化、重启重执行次数、错误类型。测试不使用真实 Key，不因模型口头声称成功计为通过。
 
-- [ ] 至少覆盖 16 条轨迹：闲聊一次请求；两次不同工具接续；同参不同 ID；多工具审批暂停；损坏批次零执行；未知工具；恶意工具文本；大结果完整分页；压缩保留约束；过期审批；取消后迟到结果；崩溃未知写入；预算耗尽；三次无进展；Clu 一次修订成功；修订再次失败。旧实现仅比较其可适用轨迹；记录旧失败而非给不支持的功能虚构分数。正确配对、审批前零执行、停止后零请求、已结算调用恢复时零重执行为硬门禁。
+- [x] 至少覆盖 16 条轨迹：闲聊一次请求；两次不同工具接续；同参不同 ID；多工具审批暂停；损坏批次零执行；未知工具；恶意工具文本；大结果完整分页；压缩保留约束；过期审批；取消后迟到结果；崩溃未知写入；预算耗尽；三次无进展；Clu 一次修订成功；修订再次失败。旧实现仅比较其可适用轨迹；记录旧失败而非给不支持的功能虚构分数。正确配对、审批前零执行、停止后零请求、已结算调用恢复时零重执行为硬门禁。
 
-- [ ] 端到端从正常聊天 API 发送请求，用真实模型适配器加本地 Mock HTTP 检查实际消息，再核对最终用户可见输出。Playwright 通过 route fixtures 验证指令保存、工具进度、审批恢复、最终回答、刷新与历史顺序。已有 GEO/科研聊天测试保持通过。
+- [x] 端到端从正常聊天 API 发送请求，用真实模型适配器加本地 Mock HTTP 检查实际消息，再核对最终用户可见输出。Playwright 通过 route fixtures 验证指令保存、工具进度、审批恢复、最终回答、刷新与历史顺序。已有 GEO/科研聊天测试保持通过。
 
-- [ ] 跑全部门禁后才将新建 turn 的默认 flag 改为 true；补默认路由与 legacy 继续路径测试并重跑受影响集合。后台服务发布不在本任务自动进行；记录实测源码路径、构建路径与运行版本，不能把本地测试通过写成生产上线。
+- [x] 跑全部门禁后才将新建 turn 的默认 flag 改为 true；补默认路由与 legacy 继续路径测试并重跑受影响集合。后台服务发布不在本任务自动进行；记录实测源码路径、构建路径与运行版本，不能把本地测试通过写成生产上线。
 
 ```powershell
 uv run --offline --no-sync pytest --import-mode=importlib tests/unit/workbench tests/unit/models tests/unit/geo tests/unit/workflows tests/integration/api/test_harness_chat.py tests/integration/api/test_harness_recovery.py tests/integration/api/test_harness_answers.py tests/integration/api/test_workbench_geo_conversation.py tests/integration/api/test_research_workbench.py tests/integration/api/test_workbench_knowledge.py tests/integration/api/test_context_meter.py tests/integration/api/test_jev_routing.py tests/e2e/test_harness_workflow.py tests/e2e/test_extensions_workflow.py -q --tb=short -p no:cacheprovider
@@ -244,7 +248,7 @@ npm --prefix frontend run e2e -- harness.spec.ts context-meter.spec.ts research.
 
 若科研回归需要本地 R 包路径，在同一 PowerShell 进程先设置 `$env:R_LIBS` 为现有 `renv/library/windows/R-4.5/x86_64-w64-mingw32` 的绝对路径；R 调用仍统一走 Rscript。不改动用户 renv 文件。
 
-- [ ] 更新 current-state 与本计划的真实结果，完成 Task80.7–80.9 整体复盘：权限与统计边界、实际来源/结果、上下文与预算、恢复的已知限制、是否发布。只暂存本任务文件，适用 hooks 与 cached diff 检查通过后提交 `feat(Task80.9): 校验科研回答并完成 harness 闭环验收`；最后确认 Git 状态与原 renv hash。
+- [x] 更新 current-state 与本计划的真实结果，完成 Task80.7–80.9 整体复盘：权限与统计边界、实际来源/结果、上下文与预算、恢复的已知限制、是否发布。只暂存本任务文件，适用 hooks 与 cached diff 检查通过后提交 `feat(Task80.9): 校验科研回答并完成 harness 闭环验收`；最后确认 Git 状态与原 renv hash。
 
 ## 每项提交的共同检查
 
@@ -287,3 +291,15 @@ Get-FileHash renv/activate.R -Algorithm SHA256
 正式复审修复：新增正常 `/responses` 重开同库红例，复现未知写入及预算绕过、拒绝仍排队的 3 项失败。`/resume` 和 `/responses` 现共用持久化接续门禁，审批决策前检查，异步准备返回后再次核验；普通澄清、科研 run 已绑定但观察缺失、GEO 未知准备意图均不能绕过。合法 WAITING 审批继续，拒绝撤销能力并取消聊天，零新请求。完整扩展回归 437 passed in 183.21s；增强状态断言后审批恢复 API 12 passed in 15.72s；Ruff 与 mypy 181 源文件通过。详见 current-state 的正式复审修复记录；Task80.9 仍未开始。
 
 增量复审修复：线程屏障 API 红例确认外部最后检查之后、accept_response 写事务之前可被 GEO 后台抢占。共同接续门禁现位于 accept_response 同一事务内，输入消息、pending_input 消费及 QUEUED 切换与后台准备 claim 原子互斥；覆盖后台先赢和响应先赢两种交错。仅补该窗口，未扩大功能；真实结果记录于 current-state 的增量复审补记。
+
+## Task80.9 实施记录
+
+完成命名字段、明确 chat/run/产物 hash/行键的事实合同、只读来源核验、一次受共享预算控制的无工具修订、确定性事实展示和未验证解释标签。新增审查 migration，保存候选、证据 revision 与展示 hash，并在最终发布事务内重新核验取消/删除/证据漂移和唯一性。初始目标 run 随审查冻结，repair 及其响应已保存后的恢复都不能换用另一条运行。普通 JSON、概念讨论和超限闲聊不会触发科研修订；科研问题的破损 JSON 仍拒绝。
+
+正常 SDK/Mock HTTP 轨迹实际为 read_context → load_skill → 最终回答，不以同一种工具的两次调用冒充两种工具。固定 16 轨迹执行真实隔离 app/服务，输入、响应、观察、终态和必要事实与 trace 比对；改动这些预期会失败，CLI 复制清单反例证明子进程使用指定路径。实际 legacy 普通聊天基线为 1 次请求、0 repair、冻结 legacy；不支持的轨迹不虚构分数。
+
+公开 SSE 和聊天进度区分初审与终审、工具等待/失败及完成；候选在审查前无 message.delta。新增工作台恢复按钮，沿已有 /resume 合同发送 revision/幂等请求 ID，回滚新 turn flag 后原 v2 仍可继续；原审批继续使用原接口。无需为凑清单修改已有工具循环、SSE 编码器或后端审批路由，统计计算仍由原服务负责。
+
+切换前完整 568 passed / 2 显式公网跳过，评测/前端/静态门禁通过后才切换 Settings 新 turn 默认值。最终扩大后端 **648 passed / 2 skipped in 269.78s**，固定评测 **16/16**（协议 7/7、恢复预算 5/5、证据展示 4/4），Vitest **51 files / 189 passed**，TypeScript/build 与指定 Playwright **10 passed**，Ruff/mypy **183 源文件**通过。完整命令、主聊天 WIP 独立核对及 Task80.7–80.9 整体复盘见 current-state；日志位于 ignored data/task80-9。
+
+本轮实现路径为指定 worktree 的 src，构建在 frontend/dist；未部署、push 或复用付费模型额度。8000 只读探测未取得响应，本轮不声称验收了运行后台版本。保留用户 renv 原哈希和 screenshots；只提交 Task80.9 明确文件，最终暂存/hook 结果记于 current-state。

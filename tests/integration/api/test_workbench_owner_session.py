@@ -37,6 +37,7 @@ def client(tmp_path):
     app = create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # Legacy text/dict adapter fixture.
             deepseek_api_key=None,
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",

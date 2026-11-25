@@ -369,3 +369,24 @@ test("later ordinary messages do not hide an earlier run's published files on re
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "发送" })); });
   expect(screen.getByLabelText("消息")).toBeDisabled();
 });
+
+test('resumes an interrupted v2 turn after rollback and keeps errors retryable', async () => {
+  const api = apiFixture(); api.harnessV2Enabled = false;
+  const interrupted = { id: 'interrupted', status: 'WAITING_USER', run_id: null, input_revision: 0,
+    pending_input: null, harness_version: 'v2' as const, resumable: true, recovery_revision: 4 };
+  vi.mocked(api.messages).mockResolvedValue({items: [{id: 'u', turn_id: interrupted.id,
+    role: 'user', content: 'hello', partial: false, dataset_ids: []}]});
+  vi.spyOn(api, 'turn').mockResolvedValue(interrupted);
+  const resume = vi.spyOn(api, 'resumeTurn').mockRejectedValueOnce(new ApiError('OUTCOME_UNKNOWN', 409))
+    .mockResolvedValue({...interrupted, status: 'QUEUED', resumable: false});
+  render(<Harness api={api} />);
+  const button = await screen.findByRole('button', {name: '继续中断的回答'});
+  fireEvent.click(button);
+  await screen.findByRole('alert');
+  await waitFor(() => expect(button).not.toBeDisabled());
+  fireEvent.click(button);
+  await waitFor(() => expect(resume).toHaveBeenCalledTimes(2));
+  expect(resume.mock.calls[0]).toEqual(resume.mock.calls[1]);
+  expect(resume.mock.calls[0]).toEqual([interrupted.id, 4, expect.any(String)]);
+  expect(api.submitTurn).not.toHaveBeenCalled();
+});

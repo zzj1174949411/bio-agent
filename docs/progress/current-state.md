@@ -1,6 +1,52 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-11-24
+**最后更新：** 2026-11-25
+
+## Task80.9 证据绑定回答、公开进度与闭环验收
+
+在既有 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp` 实施本编号任务，起点 `321c40a`。Task80.8 的进入依据为主聊天验收的 `09f0526`、`1844e07`、`321c40a`：完整 439 passed，独立核心 30 passed、恢复 API 18 passed、并发 2 passed；这些数字是交接的既有验收记录。本任务没有重做前两编号任务。
+
+`FactReference` 使用明确的 chat/run/产物 SHA-256/命名字段/行键，拒绝表达式、模型容差和 `checked=true`。只读证据解析先核对 COMPLETED、归属、当前输入/登记脚本及版本，再经 ResearchService.artifact 核对登记文件、非 symlink 与 SHA。同一批操作按唯一 run/文件核验，发布前建立新解析器重新核验，缓存不跨操作或 revision。Clu 固定 `feature_id=12759`、`contrast=BasalvsLP`，从 CSV 命名字段读取，独立读取 contrasts 定义 Basal−LP；负 logFC 只解释为 Basal 相对 LP 更低。FDR 为登记 Law 方法的 TREAT BH，四位有效数字展示合同使用 Decimal，不套用图形比较的 0.005 绝对容差。16 项一致需要 figure-comparisons 和 analysis_summary 两产物的目标、状态与计数相符，不能由 COMPLETED 推出一致。
+
+最后一次无工具响应直接作为受限候选。数值事实由权威字段渲染，自由解释明确标为 `unverified_interpretation`。科研结果结构错误或事实失败最多一次无工具 repair，沿用冻结模型、系统规则与自定义指令，并计入 12 次/120 秒共享预算；HTTP 连接失败、429、无效响应、预算不足或二次失败均保留具体未解决项并显示可核验事实，不公开失败候选。普通闲聊及一般概念讨论保持一次请求；待审批 run 不产生完成事实。初始目标 run 集合随审查记录冻结，repair 和其响应落库后的恢复也不能用同聊天另一运行替换失效引用。
+
+顺序 migration 新增 harness_reviews 和唯一 repair/最终发布约束。审查绑定候选步骤/hash、证据 revision、审查版本与最终展示 hash；取消/删除/证据漂移在发布事务内重读，最终 message、审查及终态一起提交。候选、repair 原文和供应商连续性字段不进入公开 SSE；最终消息为 partial=false，重放中无候选 message.delta。原始候选留在受限账本，普通历史投影排除所有无工具候选，只使用最终公开回答。四个 repair 崩溃窗口及跨运行替换窗口重开同库，保持一次修订、唯一发布。迁移、purge 和双连接发布竞争均有回归。
+
+公开事件记录模型、工具和审查阶段，初审与终审明确区分；初审失败后修订成功不会显示最终 fallback。工具等待批准、失败与已完成状态可重放。工作台增加“继续中断的回答”：只对冻结 v2、WAITING_USER、resumable 且没有 pending_input 的 turn 显示，回滚新轮默认值后仍可使用；请求只带 recovery revision 与幂等请求 ID，错误保留状态可重试，文字输入不代替审批或恢复。原 GEO 卡和消息按原事件顺序保留。
+
+评测清单有 16 个固定轨迹。脚本先严格校验清单，再执行真实隔离 app/持久化服务；输入、Mock 响应、观察、必要事实、实际状态和请求/动作计数均与 trace 比对。修改输入、响应、必要事实或终态会失败；另通过 CLI 传入修改后的复制清单，证明子进程使用指定路径。报告分别给协议、恢复预算、证据展示门禁，记录压缩 12660→936 估算 tokens、重开后重复执行 0、实际错误类型和明确不适用项。legacy 基线实际经普通 API/生产 SDK 的 Mock HTTP 运行：1 次请求、0 repair、turn 版本仍为 legacy；不为不支持的原生协议/科研审查轨迹编造分数。
+
+本任务 TDD 从缺少 claims/finalize 模块的收集红例开始，随后复现反向 Clu、错 FDR/数组次序、极端 Decimal、跨运行 fallback、repair HTTP 故障、终审 SSE 漂移、系统指令丢失、概念讨论额外修订、初审错误展示及恢复入口缺失。切换前完整后端 **568 passed / 2 个显式公网测试跳过**；16 轨迹全部通过，前端及静态门禁通过后才将 Settings 的新轮默认设为 true。旧文本/dict 适配器、旧中断/拒绝和旧压缩语义的夹具显式固定 legacy；新默认 API、legacy 进行中接续及 flag=false 后 v2 恢复仍通过真实 SDK/Mock HTTP 验证。
+
+最终完整后端为 **648 passed / 2 skipped in 269.78s**，日志在 ignored `data/task80-9/backend-final.txt`；两个跳过均为需显式开启的公网 NCBI 用例。包含计划原集合和实际受影响的工作台/权限/规划回归。独立评测脚本 **16/16**：协议 7/7、恢复预算 5/5、证据展示 4/4，报告为 `data/task80-9/offline-evaluation.json`。前端 **51 files / 189 passed**，TypeScript 与 production build 退出 0；指定 Playwright **10 passed**，包含 1280/390px 的审批、初审/终审展示、刷新恢复和回滚后 v2 继续。Ruff 通过，mypy **183 源文件**通过。普通 JSON 和超限闲聊的一次请求边界另先确认红例再修复；科研问题的破损 JSON 仍需审查。
+
+最终后端命令如下；所有 Python 命令使用 `uv run --offline --no-sync`，R 回归沿用现有 R_LIBS，没有安装依赖或修改用户 renv。
+
+```powershell
+$env:R_LIBS='C:/Users/zake/Desktop/ai_study/bio_agent/.worktrees/bio-agent-mvp/renv/library/windows/R-4.5/x86_64-w64-mingw32'
+uv run --offline --no-sync pytest --import-mode=importlib tests/unit/workbench tests/unit/models tests/unit/geo tests/unit/workflows tests/unit/extensions/test_tool_policy.py tests/unit/llm tests/integration/api/test_harness_chat.py tests/integration/api/test_harness_recovery.py tests/integration/api/test_harness_answers.py tests/integration/api/test_harness_versions.py tests/integration/api/test_workbench_geo_conversation.py tests/integration/api/test_research_workbench.py tests/integration/api/test_workbench_knowledge.py tests/integration/api/test_context_meter.py tests/integration/api/test_jev_routing.py tests/integration/api/test_workbench.py tests/integration/api/test_workbench_tools.py tests/integration/api/test_workbench_analysis.py tests/integration/api/test_workbench_owner_session.py tests/e2e/test_harness_workflow.py tests/e2e/test_extensions_workflow.py -q --tb=short -p no:cacheprovider
+uv run --offline --no-sync python scripts/evaluate_harness.py --cases evals/harness/cases.json --output data/task80-9/offline-evaluation.json
+uv run --offline --no-sync ruff check src tests scripts
+uv run --offline --no-sync mypy src
+npm --prefix frontend run test -- --run
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+npm --prefix frontend run e2e -- harness.spec.ts context-meter.spec.ts research.spec.ts geo-search-restore.spec.ts
+```
+
+当前源代码路径为本 worktree 的 `src`，构建在 `frontend/dist`。**Settings 新建 turn 默认 v2；未发布后台服务**，没有 push 或部署。只读探测本机 8000 未取得响应，因此本轮不声称核验了正在运行的后台版本。此前登记的 Task75 组合快照仅作为历史信息。
+
+统计服务通知、方案准备 rationale 和既有文献回答不伪称通过本数值审查：前者只表达原 run/job 状态，方案文字仍需原审批；文献回答沿用独立引文校验，不能把引文核验解释为统计结论全对。所有自动模型调用为 Mock/MockTransport，不读真实 Key，不使用 Task80.6 的已耗尽额度，不重算统计、不开放任意代码或安装权限。
+
+主聊天 WIP 独立复跑 claims/evidence/finalize、answers/versions/recovery 为 **74 passed in 40.92s**；评测反例单元和真实 CLI 为 **5 passed in 35.14s**。另在 ignored `data/task80-9/parent-real-evidence` 复制历史真实 Law 产物后只读核验并再次复跑，回传 **11 项通过**、0 新统计 job/0 模型请求、原 56 文件哈希不变；Clu 三值与真实 16/16 两产物一致。这些为主聊天回传的额外核对，不替代本任务的可移植 committed 最小 fixture、规定门禁或提交后正式审查。用户 `renv/activate.R` 原 SHA-256 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A` 和 screenshots 保留。
+
+收尾：43 个 Task80.9 文件精确暂存，`git diff --cached --check` 退出 0。适用的 Ruff、JSON、合并标记、大小写、文件大小和私钥扫描 **6 项 hooks 全通过**，YAML/TOML 无适用文件跳过；hooks 暂存并恢复用户 renv 后原哈希一致。检查和提交子进程局部设置 GIT_CONFIG_COUNT=0，没有改全局配置。提交消息为 `feat(Task80.9): 校验科研回答并完成 harness 闭环验收`。工作区预期仅留用户 renv 改动与 screenshots，提交后由主聊天独立审查；不自动领取下一任务。
+
+### Task80.7—80.9 整体复盘
+
+三项形成一条持久化闭环：请求使用冻结指令及原生配对协议，工具结果和预算由同库账本约束，恢复核验原审批/副作用状态，最终回答再逐字段核对权威产物。压缩和界面都是原记录的派生投影，不把模型摘要、自由解释或聊天 COMPLETED 当统计真值。单次修订、活动时限、未知副作用停止和发布事务共同限制恢复后的额外动作。
+
+离线轨迹与真实 SDK 线载荷验证了工程合同；它们不证明真实供应商解释质量。Ollama 原生工具 ID 的已登记限制继续明确拒绝；知识回答的语义正确性、通用生物学解释和生产部署不在本轮验收结论中。下一步由主聊天独立审查最终提交，Task80.9 后没有自动领取的新编号任务。
 
 ## Task80.8 任务记忆、恢复与共享预算
 

@@ -94,7 +94,7 @@ def test_upgrade_previous_schema_preserves_chat_and_legacy_turn(tmp_path):
         store.complete_output(turn.id)
     # Recreate the immediately preceding schema using only this isolated database.
     with sqlite3.connect(path) as db:
-        for table in ("harness_calls", "harness_attempts", "harness_steps"):
+        for table in ("harness_reviews", "harness_calls", "harness_attempts", "harness_steps"):
             db.execute(f"DROP TABLE {table}")
         db.execute("UPDATE schema_version SET version=4")
     with WorkbenchStore(path, harness_v2=True) as store:
@@ -103,3 +103,20 @@ def test_upgrade_previous_schema_preserves_chat_and_legacy_turn(tmp_path):
         assert store.begin_turn(chat.id, uuid4(), "next", None).harness_version == "v2"
     with WorkbenchStore(path) as store:
         assert store.get_conversation(chat.id).instructions_revision == 0
+
+
+def test_failed_request_and_waiting_tool_have_public_phase_states(tmp_path):
+    with WorkbenchStore(tmp_path / 'progress.sqlite', harness_v2=True) as store:
+        chat, turn = setup_turn(store)
+        failed = store.harness.reserve_request(turn.id, {})
+        store.harness.finish_request(failed, 'FAILED')
+        step_id = store.harness.reserve_request(turn.id, {})
+        store.harness.settle_step(step_id, AssistantStep(tool_calls=(ToolCall(
+            id='a', name='lookup', arguments_json='{}'),), actions_json=('{"kind":"lookup"}',)))
+        store.harness.start_call(step_id, 'a')
+        store.harness.wait_call(step_id, 'a')
+        events = store.list_events(chat.id, limit=100)
+        assert any(e.kind == 'harness.step.completed' and e.payload.get('status') == 'FAILED'
+                   for e in events)
+        assert any(e.kind == 'harness.tool.completed' and e.payload.get('status') == 'WAITING'
+                   for e in events)

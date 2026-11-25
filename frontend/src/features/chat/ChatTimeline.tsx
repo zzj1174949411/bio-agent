@@ -1,3 +1,5 @@
+import { HarnessProgress } from "./HarnessProgress";
+import type { WorkbenchEvent } from "../../api/events";
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { GeoImportState, GeoSearchState, GeoSelection, GeoSourceState, Message, ToolApprovalRequest } from "../../api/types";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
@@ -21,7 +23,7 @@ function resourceAnchor(messages: Message[], turnId?: string | null) {
   return messages.map((message, index) => index < end ? message.turn_id : undefined).lastIndexOf(turnId);
 }
 
-export function ChatTimeline({ messages, geo, toolApproval, onToolDecision, api, conversationId, children, followRequest = 0 }: { followRequest?: number; children?: ReactNode; messages: Message[]; geo?: GeoWorkbench; toolApproval?: ToolApprovalRequest | null; onToolDecision?: (id: string, decision: "approve" | "deny", capabilityRevision: string, argumentsHash: string) => void; api?: ApiClient; conversationId?: string }) {
+export function ChatTimeline({ harnessEvents = [], messages, geo, toolApproval, onToolDecision, api, conversationId, children, followRequest = 0 }: { harnessEvents?: WorkbenchEvent[]; followRequest?: number; children?: ReactNode; messages: Message[]; geo?: GeoWorkbench; toolApproval?: ToolApprovalRequest | null; onToolDecision?: (id: string, decision: "approve" | "deny", capabilityRevision: string, argumentsHash: string) => void; api?: ApiClient; conversationId?: string }) {
   const source = geo?.source?.source;
   const imported = geo?.imported?.source_id === geo?.source?.id ? geo?.imported : null;
   const selectedCandidate = source?.candidates.find((candidate) => candidate.id === imported?.candidate_id);
@@ -76,7 +78,7 @@ export function ChatTimeline({ messages, geo, toolApproval, onToolDecision, api,
     following.current = nearBottom; setAtBottom(nearBottom);
   }}><div ref={content}>
     {anchor < 0 && searchCard}{sourceAnchor < 0 && sourceCard}{renderImports(-1)}
-    {messages.length === 0 ? <p className="empty">开始一段可审计的分析对话</p> : messages.map((message, index) => <Fragment key={message.id}><article className={`message ${message.role}`}><small>{message.role === "user" ? "你" : "Bio-Agent"}</small><SafeMarkdown source={message.content} />{message.knowledge_ask_id && message.turn_id && api && conversationId && <KnowledgeAnswer api={api} conversationId={conversationId} turnId={message.turn_id} />}{message.partial && <span className="partial">生成中…</span>}</article>{index === anchor && searchCard}{index === sourceAnchor && sourceCard}{renderImports(index)}</Fragment>)}
+    {messages.length === 0 ? <p className="empty">开始一段可审计的分析对话</p> : messages.map((message, index) => <Fragment key={message.id}><article className={`message ${message.role}`}><small>{message.role === "user" ? "你" : "Bio-Agent"}</small><SafeMarkdown source={message.content} />{message.knowledge_ask_id && message.turn_id && api && conversationId && <KnowledgeAnswer api={api} conversationId={conversationId} turnId={message.turn_id} />}{message.partial && <span className="partial">生成中…</span>}</article>{message.turn_id && messages.map(m => m.turn_id).lastIndexOf(message.turn_id) === index && <HarnessProgress events={harnessEvents} turnId={message.turn_id} />}{index === anchor && searchCard}{index === sourceAnchor && sourceCard}{renderImports(index)}</Fragment>)}
     {toolApproval && onToolDecision && <ToolApprovalCard request={toolApproval} onDecide={onToolDecision} />}{children}
   </div></div>{!atBottom && <button className="timeline-latest" type="button" onClick={toLatest}>查看最新消息</button>}</div>;
 }

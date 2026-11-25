@@ -121,6 +121,16 @@ _MIGRATIONS = (
             conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
             revision INTEGER NOT NULL, record TEXT NOT NULL)""",
     ),
+    (
+        """CREATE TABLE harness_reviews (
+            step_id TEXT PRIMARY KEY REFERENCES harness_steps(id) ON DELETE CASCADE,
+            turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+            record TEXT NOT NULL, final_hash TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0)
+        """,
+        "CREATE UNIQUE INDEX harness_one_final ON harness_reviews(turn_id) WHERE published=1",
+        "CREATE UNIQUE INDEX harness_one_repair ON harness_attempts(turn_id) "
+        "WHERE purpose='repair'",
+    ),
 )
 _TRANSITIONS = {
     TurnStatus.QUEUED: {TurnStatus.RUNNING, TurnStatus.FAILED, TurnStatus.CANCELLED},
@@ -234,6 +244,7 @@ class WorkbenchStore:
                 "one_compaction",
                 "harness_steps", "harness_attempts", "harness_calls",
                 "harness_runtime", "harness_resumes", "harness_evidence", "harness_compactions",
+                "harness_reviews",
             }
             objects = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
             if not required <= objects:

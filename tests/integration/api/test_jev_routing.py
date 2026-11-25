@@ -61,7 +61,8 @@ class CitationModel:
 
 def make_app(tmp_path, *, handler, factory, keyring=None):
     settings = Settings(
-        _env_file=None, deepseek_api_key=None, data_dir=tmp_path / "data",
+        _env_file=None, harness_v2=False,
+        deepseek_api_key=None, data_dir=tmp_path / "data",
         runs_dir=tmp_path / "runs", checkpoint_db=tmp_path / "cp.sqlite",
         workbench_db=tmp_path / "wb.sqlite", knowledge_dir=tmp_path / "knowledge",
     )

@@ -594,6 +594,28 @@ class ConfiguredChatFactory:
                     + json.dumps(source, ensure_ascii=False, sort_keys=True)
                 )))
         if mode != "memory" and latest_user and self._research is not None:
+            native_research = False
+            if self._workbench:
+                try:
+                    native_research = (
+                        self._workbench.get_turn(latest_user.turn_id).harness_version == "v2"
+                    )
+                except ValueError as error:
+                    if error.args != ("TURN_NOT_FOUND",):
+                        raise
+                    native_research = self._workbench.harness_v2
+            if native_research:
+                from bioagent.workbench.harness.finalize import (
+                    candidate_instruction,
+                    evidence_catalog,
+                    needs_facts,
+                    target_runs,
+                )
+
+                if needs_facts(latest_user.content):
+                    catalog = evidence_catalog(self._research, latest_user.conversation_id,
+                                               targets=target_runs(latest_user.content))
+                    prompt.append(SystemMessage(content=candidate_instruction(catalog)))
             research_run = self._research.latest(latest_user.conversation_id)
             if research_run is not None:
                 summary = dict(research_run.summary or {})
@@ -1616,7 +1638,9 @@ class TurnService:
             if turn.harness_version == "v2":
                 final = self.store.harness.saved_final(turn.id)
                 if final is not None:
-                    self.store.harness.publish_final(turn.id, final.content)
+                    from bioagent.workbench.harness.finalize import Finalizer
+
+                    await Finalizer(self.store, self._research).finish(turn.id, final, job.model)
                     return
             current_user = self._current_user(turn)
             resumed = turn.input_revision > 0 or turn.recovery_revision > 0
@@ -1720,7 +1744,8 @@ class TurnService:
             def publish(text: str) -> bool:
                 nonlocal buffered_bytes
                 if turn.harness_version == "v2":
-                    return self.store.harness.publish_final(turn.id, text)
+                    buffered.append(text)
+                    return self.store.get_turn(turn.id).status == TurnStatus.RUNNING
                 if not turn.knowledge_base_ids:
                     return self.store.append_delta(turn.id, text)
                 # Decide the controlled action before exposing a model's unverified preamble.
@@ -1809,6 +1834,15 @@ class TurnService:
                         on_action=prepare_action,
                     )
                     self._turn_skills[turn.id] = tuple(result.loaded_skills)
+                    if turn.harness_version == "v2" and buffered:
+                        from bioagent.workbench.harness.finalize import Finalizer
+
+                        candidate = self.store.harness.saved_final(turn.id)
+                        if candidate is None:
+                            raise WorkbenchError("MODEL_STEP_MISSING")
+                        await Finalizer(self.store, self._research).finish(
+                            turn.id, candidate, job.model)
+                        return
                 finally:
                     self.store.update_turn_progress(
                         turn.id,

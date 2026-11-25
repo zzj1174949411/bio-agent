@@ -9,7 +9,7 @@ export type TurnRouting = {
   reason_code: string;
   workflow_status?: "pending_evidence" | "pending_plan" | "awaiting_approval" | "blocked" | "cancelled" | null;
 };
-export type Turn = { id: string; status: string; run_id: string | null; updated_at?: string; error_code?: string | null; diagnostic?: ModelDiagnostic | null; input_revision: number; pending_input: { request_id: string; revision: number; question: string } | null; pending_tool_call?: Record<string, unknown> | null; routing?: TurnRouting | null };
+export type Turn = { id: string; status: string; run_id: string | null; updated_at?: string; error_code?: string | null; diagnostic?: ModelDiagnostic | null; input_revision: number; pending_input: { request_id: string; revision: number; question: string } | null; pending_tool_call?: Record<string, unknown> | null; routing?: TurnRouting | null; harness_version?: "legacy" | "v2"; resumable?: boolean; recovery_revision?: number };
 export type ModelProfile = { connection_id?: string | null; connection_label?: string; catalog_metadata?: Record<string,unknown>; id: string; label: string; provider: string; model: string; base_url: string; credential_configured: boolean; credential_error?: string; read_only?: boolean; revision?: number; structured_method?: string; thinking?: string };
 export type DatasetOption = { id: string; label: string };
 export type ProfileOption = { id: string; label: string; model?: string; connection_label?: string };

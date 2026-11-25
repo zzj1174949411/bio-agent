@@ -146,7 +146,8 @@ def test_persistent_guard_and_all_purposes_share_budget(tmp_path):
         chat = store.create_conversation(store.create_project("p").id, "c")
         turn = store.begin_turn(chat.id, uuid4(), "goal", None)
         store.update_turn(turn.id, TurnStatus.RUNNING)
-        for purpose in ("route", "chat", "compact", "plan", "knowledge", "repair") * 2:
+        for purpose in ("route", "chat", "compact", "plan", "knowledge", "repair",
+                                "route", "chat", "compact", "plan", "knowledge", "chat"):
             store.harness.reserve_request(turn.id, {}, purpose=purpose)
         for _ in range(2):
             store.harness.progress(turn.id, "lookup", '{"a":1}', "r1")
@@ -197,7 +198,8 @@ def test_all_entry_purposes_stop_before_thirteenth_http_including_jev(tmp_path):
                 )
                 jev = JevClient(httpx.MockTransport(transport))
                 with budget_scope(CallBudget(store.harness, turn.id)):
-                    for purpose in ("route", "chat", "compact", "plan", "knowledge", "repair") * 2:
+                    for purpose in ("route", "chat", "compact", "plan", "knowledge", "repair",
+                                "route", "chat", "compact", "plan", "knowledge", "chat"):
                         if purpose == "route":
                             with pytest.raises(JevError):
                                 await jev.evaluate("jev-1", SecretStr("fixture-value"), {})
