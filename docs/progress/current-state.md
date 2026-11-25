@@ -4,6 +4,8 @@
 
 ## Task80.9 证据绑定回答、公开进度与闭环验收
 
+**独立验收状态（2026-11-25）：已通过。** 实现提交 `856c820` 及正式复审修复 `9f858a4` 均已核对；唯一 Important 已关闭，未发现剩余 Critical/Important。Task80.7–80.9 三个编号任务及整体复盘完成，保留既有功能分支和 worktree，不自动领取下一任务或发布服务。
+
 在既有 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp` 实施本编号任务，起点 `321c40a`。Task80.8 的进入依据为主聊天验收的 `09f0526`、`1844e07`、`321c40a`：完整 439 passed，独立核心 30 passed、恢复 API 18 passed、并发 2 passed；这些数字是交接的既有验收记录。本任务没有重做前两编号任务。
 
 `FactReference` 使用明确的 chat/run/产物 SHA-256/命名字段/行键，拒绝表达式、模型容差和 `checked=true`。只读证据解析先核对 COMPLETED、归属、当前输入/登记脚本及版本，再经 ResearchService.artifact 核对登记文件、非 symlink 与 SHA。同一批操作按唯一 run/文件核验，发布前建立新解析器重新核验，缓存不跨操作或 revision。Clu 固定 `feature_id=12759`、`contrast=BasalvsLP`，从 CSV 命名字段读取，独立读取 contrasts 定义 Basal−LP；负 logFC 只解释为 Basal 相对 LP 更低。FDR 为登记 Law 方法的 TREAT BH，四位有效数字展示合同使用 Decimal，不套用图形比较的 0.005 绝对容差。16 项一致需要 figure-comparisons 和 analysis_summary 两产物的目标、状态与计数相符，不能由 COMPLETED 推出一致。
@@ -57,13 +59,23 @@ uv run --offline --no-sync ruff check src tests scripts
 uv run --offline --no-sync mypy src
 ```
 
-此增量没有改前端，前端验证沿用上文 `856c820` 的既有结果；没有部署、push 或付费模型调用。精确暂存本边界的源码、两个测试文件及计划/进度 **5 个文件**，cached diff 检查退出 0，**5 项适用 hooks 通过**、YAML/TOML/JSON 无适用文件跳过。检查与提交仅在子进程设置 GIT_CONFIG_COUNT=0；hooks 恢复后原 renv 哈希一致，screenshots 保留。提交消息为 `fix(Task80.9): 冻结科研审查模式并阻止修订降级`，等待主聊天增量复审。
+此增量没有改前端，前端验证沿用上文 `856c820` 的既有结果；没有部署、push 或付费模型调用。精确暂存本边界的源码、两个测试文件及计划/进度 **5 个文件**，cached diff 检查退出 0，**5 项适用 hooks 通过**、YAML/TOML/JSON 无适用文件跳过。检查与提交仅在子进程设置 GIT_CONFIG_COUNT=0；hooks 恢复后原 renv 哈希一致，screenshots 保留。提交消息为 `fix(Task80.9): 冻结科研审查模式并阻止修订降级`，主聊天增量复审已通过，见下文。
+
+### 主聊天提交后独立验收
+
+固定审查 `321c40a → 856c820` 后发现的科研模式降级问题，已对 `856c820 → 9f858a4` 完成独立增量复审并通过。审查为只读代码与测试断言核对，运行结果由主聊天另行验证，没有把审查者未执行的测试写成实跑。
+
+在最终修复提交上，主聊天运行 `tests/unit/workbench/test_harness_finalize.py`、`tests/integration/api/test_harness_answers.py`、`tests/integration/api/test_harness_versions.py`：**25 passed in 20.97s**；另运行 `tests/unit/workbench/test_harness_evidence.py`：**25 passed in 9.34s**，包含模式冻结、重开与旧缓存反例。两个命令均通过 `uv run --offline --no-sync pytest --import-mode=importlib ... -q --tb=short -p no:cacheprovider` 执行，退出 0。
+
+主聊天再次实际执行评测 CLI，**16/16**，协议 7/7、恢复预算 5/5、证据展示 4/4；报告在 ignored `data/task80-9/parent-final-evaluation.json`，其中 legacy 普通聊天基线为实际 API/SDK Mock HTTP 的 1 请求、0 repair。再次运行历史真实隔离副本脚本，**11 项核验通过**，原 56 文件哈希不变、0 新模型请求、0 新统计 job。Clu 权威值为 logFC `-5.44287688411243`、AveExpr `8.85790690857849`、FDR `2.70387082175472e-06`，两份登记对照产物仍为 16/16；这属于既有真实产物的离线复核，不是新的供应商联调或统计复算。
+
+最终实现提交差异的空白检查退出 0，用户 renv 原哈希一致；全工作区的用户 renv 改动不纳入本任务空白修复。当前为源码新轮默认 v2、旧轮版本冻结，未部署或核验在线后台版本，自由解释仍不作科学正确性证明。本次收尾仅追加验收文档，不改变实现或重新计算科学结果。
 
 ### Task80.7—80.9 整体复盘
 
 三项形成一条持久化闭环：请求使用冻结指令及原生配对协议，工具结果和预算由同库账本约束，恢复核验原审批/副作用状态，最终回答再逐字段核对权威产物。压缩和界面都是原记录的派生投影，不把模型摘要、自由解释或聊天 COMPLETED 当统计真值。单次修订、活动时限、未知副作用停止和发布事务共同限制恢复后的额外动作。
 
-离线轨迹与真实 SDK 线载荷验证了工程合同；它们不证明真实供应商解释质量。Ollama 原生工具 ID 的已登记限制继续明确拒绝；知识回答的语义正确性、通用生物学解释和生产部署不在本轮验收结论中。下一步由主聊天独立审查最终提交，Task80.9 后没有自动领取的新编号任务。
+离线轨迹与真实 SDK 线载荷验证了工程合同；它们不证明真实供应商解释质量。Ollama 原生工具 ID 的已登记限制继续明确拒绝；知识回答的语义正确性、通用生物学解释和生产部署不在本轮验收结论中。主聊天已完成最终独立验收，Task80.9 后没有自动领取的新编号任务。
 
 ## Task80.8 任务记忆、恢复与共享预算
 

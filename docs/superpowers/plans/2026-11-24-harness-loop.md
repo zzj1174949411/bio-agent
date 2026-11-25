@@ -308,4 +308,8 @@ Get-FileHash renv/activate.R -Algorithm SHA256
 
 `856c820` 的正式复审发现：首个结构化候选已进入科研审查，但无科研关键词的用户文本加 plain repair 会让后续审查重判普通回答。正常 SDK/API 与重开同 SQLite 的红例均复现错误文本公开（2 failed）。现以首条持久化 review 的 scientific 模式为根约束，正常修订及恢复均强制沿用；旧版已保存未发布 review 与根模式失配时重审，发布事务再核对模式。目标 run、单次修订预算、唯一发布及原普通 JSON/闲聊路径不变。
 
-受影响回归 **404 passed in 86.36s**，独立固定轨迹 **16/16**，Ruff 与 mypy **183 源文件**通过。验证了 plain repair 不进入消息、SSE 或后续历史，显示权威摘要和 ANSWER_SCHEMA_INVALID；修订响应已保存、旧版错误 review 已保存两个恢复窗口均保持一次 repair/唯一 final。完整命令及收尾检查见 current-state。本增量只修模式冻结，不改前端、不发布或调用付费模型，待原聊天增量复审。
+受影响回归 **404 passed in 86.36s**，独立固定轨迹 **16/16**，Ruff 与 mypy **183 源文件**通过。验证了 plain repair 不进入消息、SSE 或后续历史，显示权威摘要和 ANSWER_SCHEMA_INVALID；修订响应已保存、旧版错误 review 已保存两个恢复窗口均保持一次 repair/唯一 final。完整命令及收尾检查见 current-state。本增量只修模式冻结，不改前端、不发布或调用付费模型，原聊天增量复审已通过，见下文。
+
+### 主聊天最终验收（2026-11-25）
+
+已对实现 `856c820` 和修复 `9f858a4` 完成固定提交独立审查，唯一 Important 关闭，无剩余 Critical/Important。最终修复上独立复跑 finalize/answers/versions **25 passed**、evidence/重开 **25 passed**；实际评测 CLI **16/16**，另有历史真实隔离产物 **11 项核验通过**、原 56 文件哈希不变、0 新模型请求或统计 job。具体命令、时间、报告路径及验证范围见 current-state 的提交后独立验收。三个编号任务及整体复盘已完成；保留 `agent/bio-agent-mvp` 与原 worktree，未发布，不自动进入新任务。本次收尾仅更新验收记录。
