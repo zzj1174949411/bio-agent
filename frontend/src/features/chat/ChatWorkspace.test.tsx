@@ -29,6 +29,9 @@ test("instruction editor uses the server feature flag and revision", async () =>
     ...chat("a"), agent_instructions: "中文回答", instructions_revision: 1,
   });
   render(<Harness api={api} />);
+  expect(screen.queryByLabelText("Agent 指令")).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "对话设置" }));
+  expect(screen.getByRole("dialog", { name: "对话设置" })).toBeVisible();
   fireEvent.click(await screen.findByText("Agent 指令", { selector: "summary" }));
   fireEvent.change(screen.getByLabelText("Agent 指令"), { target: { value: "中文回答" } });
   fireEvent.click(screen.getByRole("button", { name: "保存指令" }));
@@ -63,7 +66,9 @@ test("shows the persisted routing stage after a live decision event", async () =
   fireEvent.click(screen.getByRole("button", { name: "发送" }));
   await screen.findByText("正在处理请求并检查工具…");
   await act(async () => { decide(); });
-  expect(await screen.findByText("Jev · 文献问答与分析草案")).toBeVisible();
+  expect(await screen.findByText("Jev · 文献问答与分析草案")).not.toBeVisible();
+  fireEvent.click(screen.getByText("运行轨迹", { selector: "summary" }));
+  expect(screen.getByText("Jev · 文献问答与分析草案")).toBeVisible();
   expect(screen.getByText("正在根据已核验引用准备方案")).toBeVisible();
 });
 

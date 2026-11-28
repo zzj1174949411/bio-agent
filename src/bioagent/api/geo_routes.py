@@ -6,7 +6,7 @@ from secrets import token_urlsafe
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -27,6 +27,8 @@ _SEARCH_OWNER_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 class SourceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     accession: str = Field(min_length=1, max_length=32)
+    conversation_id: UUID | None = None
+    turn_id: UUID | None = None
 
 
 class ImportRequest(BaseModel):
@@ -34,6 +36,7 @@ class ImportRequest(BaseModel):
     candidate_id: UUID
     revision: int = Field(ge=1, strict=True)
     prepare_mapping: bool = True
+    destination_directory: str | None = Field(default=None, min_length=1, max_length=2048)
 
 
 class SearchRequest(BaseModel):
@@ -156,12 +159,24 @@ def cancel_search(
 def create_source(payload: SourceRequest, deps: Deps) -> dict[str, object]:
     try:
         accession = normalize_accession(payload.accession)
-        conversation_id, turn_id = deps.geo_api_owner()
-        return _public_source(
-            deps.geo_service.create_source(
-                accession, conversation_id=conversation_id, turn_id=turn_id
-            )
+        if payload.conversation_id is not None or payload.turn_id is not None:
+            if payload.conversation_id is None or payload.turn_id is None:
+                raise HTTPException(422, detail={"code": "GEO_CONTEXT_INVALID"})
+            require_local_conversation(deps.workbench, payload.conversation_id)
+            turn = deps.workbench.get_turn(payload.turn_id)
+            if turn.conversation_id != payload.conversation_id:
+                raise HTTPException(404, detail={"code": "GEO_SOURCE_NOT_FOUND"})
+            conversation_id, turn_id = str(payload.conversation_id), str(payload.turn_id)
+        else:
+            conversation_id, turn_id = deps.geo_api_owner()
+        created = deps.geo_service.create_source(
+            accession, conversation_id=conversation_id, turn_id=turn_id
         )
+        if payload.conversation_id is not None:
+            deps.workbench.set_geo_source(payload.conversation_id, UUID(str(created["id"])))
+            deps.workbench.append_event(payload.conversation_id, UUID(turn_id), "geo.source",
+                                        {"source_id": created["id"]})
+        return _public_source(created)
     except GeoServiceError as error:
         raise _http_error(error) from error
     except ValueError as error:
@@ -179,10 +194,25 @@ def get_source(source_id: UUID, deps: Deps) -> dict[str, object]:
 @router.post("/sources/{source_id}/imports", status_code=status.HTTP_202_ACCEPTED)
 def create_import(source_id: UUID, payload: ImportRequest, deps: Deps) -> dict[str, object]:
     try:
-        imported = deps.geo_service.request_import(
-            source_id, payload.candidate_id, payload.revision,
-            prepare_mapping=payload.prepare_mapping,
-        )
+        export_directory = payload.destination_directory
+        if export_directory is None:
+            source = deps.geo_service.get_source(source_id)
+            owner = source.get("context")
+            if isinstance(owner, dict) and isinstance(owner.get("conversation_id"), str):
+                chat = require_local_conversation(deps.workbench, UUID(owner["conversation_id"]))
+                export_directory = str((deps.settings.data_dir / "projects" / str(chat.project_id)
+                                        / "downloads" / str(source.get("accession", source_id)))
+                                       .absolute())
+        if export_directory is not None:
+            imported = deps.geo_service.request_import(
+                source_id, payload.candidate_id, payload.revision,
+                prepare_mapping=payload.prepare_mapping, export_directory=export_directory,
+            )
+        else:
+            imported = deps.geo_service.request_import(
+                source_id, payload.candidate_id, payload.revision,
+                prepare_mapping=payload.prepare_mapping,
+            )
         return _public_import(imported)
     except GeoServiceError as error:
         raise _http_error(error) from error

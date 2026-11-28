@@ -9,6 +9,7 @@ from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import aclosing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Protocol, cast
 from uuid import UUID, uuid4
 
@@ -36,6 +37,14 @@ from bioagent.models.store import ModelProfileStore
 from bioagent.models.usage import tracked_stream
 from bioagent.retrieval.contracts import DatasetSearchQuery
 from bioagent.services.research import PaperPlan, ResearchError, ResearchService
+from bioagent.workbench.acquisition import (
+    accessions,
+    choose_candidates,
+    destination,
+    is_download_command,
+    requested_filenames,
+    selected_accession,
+)
 from bioagent.workbench.actions import (
     AnswerAction,
     ClarifyAction,
@@ -58,7 +67,7 @@ from bioagent.workbench.compaction import (
 from bioagent.workbench.context import ContextRequest, context_history
 from bioagent.workbench.geo_context import catalog_context, source_context
 from bioagent.workbench.harness.budget import HarnessLimitError
-from bioagent.workbench.harness.contracts import AssistantStep, ProtocolMessage
+from bioagent.workbench.harness.contracts import AssistantStep, Observation, ProtocolMessage
 from bioagent.workbench.harness.protocol import StepAccumulator
 from bioagent.workbench.knowledge import WorkbenchKnowledge
 from bioagent.workbench.models import (
@@ -118,9 +127,16 @@ class GeoConversationService(Protocol):
     def request_import(
         self, source_id: UUID, candidate_id: UUID, revision: int, *,
         prepare_mapping: bool, conversation_id: UUID, turn_id: UUID, user_message_id: UUID,
+        export_directory: str | None = None,
+    ) -> dict[str, object]: ...
+
+    def export_download(
+        self, conversation_id: UUID, source_id: UUID, import_id: UUID, directory: Path,
     ) -> dict[str, object]: ...
 
     def get_import(self, import_id: UUID | str) -> dict[str, object]: ...
+
+    def source_imports(self, source_id: UUID, conversation_id: UUID) -> list[dict[str, object]]: ...
 
     def cancel(self, import_id: UUID | str) -> dict[str, object]: ...
 
@@ -1644,6 +1660,13 @@ class TurnService:
                     return
             current_user = self._current_user(turn)
             resumed = turn.input_revision > 0 or turn.recovery_revision > 0
+            if (
+                turn.harness_version == "v2" and current_user is not None
+                and not job.approval and not job.denied
+                and is_download_command(current_user.content)
+            ):
+                await self._execute_download_command(turn, current_user)
+                return
             frozen_default = bool(
                 turn.frozen_evidence_bundle_ids and current_user
                 and not (self._workflow_planner and wants_workflow(current_user.content))
@@ -2330,7 +2353,119 @@ class TurnService:
             return None
         return search
 
-    async def _run_geo_lookup(self, turn: Turn, action: GeoLookupAction) -> bool:
+    async def _execute_download_command(self, turn: Turn, user: Message) -> None:
+        """An explicitly authorized acquisition must not depend on a model choosing tools."""
+        if self._geo is None or self._geo_repository is None:
+            raise WorkbenchError("GEO_UNAVAILABLE")
+        identifiers = accessions(user.content)
+        if len(identifiers) > 1:
+            self.store.require_input(turn.id, "检测到多个 GEO 编号，请指定一个要下载的数据集。")
+            return
+        history = tuple(self.store.list_messages(turn.conversation_id, limit=100).items)
+        accession = selected_accession(history, user)
+        if accession is None and not identifiers:
+            current = source_context(self.store, self._geo_repository, turn.conversation_id)
+            # An unresolved recent user reference must never fall back to stale selected state.
+            prior_ids = any(row.role == "user" and row.id != user.id and accessions(row.content)
+                            for row in history)
+            if current and not prior_ids:
+                accession = str(current["accession"])
+        if accession is None:
+            self.store.require_input(turn.id, "请告诉我要下载的 GSE 编号。")
+            return
+        project = self.store.get_conversation(turn.conversation_id).project_id
+        default = (self._geo_repository._root.parent / "projects" / str(project)
+                   / "downloads" / accession)
+        try:
+            directory = destination(user.content, default)
+        except ValueError as error:
+            self.store.require_input(turn.id, "请提供完整的下载目录路径，或使用项目默认目录。")
+            if str(error) != "DOWNLOAD_DIRECTORY_MUST_BE_ABSOLUTE":
+                raise
+            return
+
+        async def dispatch(action: GeoLookupAction | GeoImportAction) -> bool:
+            tool = action.kind
+            arguments = action.model_dump(mode="json", exclude={"kind"})
+            if isinstance(action, GeoImportAction):
+                arguments["export_directory"] = str(directory)
+            step_id, call_id, saved = self.store.harness.reserve_operation(turn.id, tool, arguments)
+            if saved is not None:
+                if saved.status != "SUCCEEDED":
+                    raise WorkbenchError("DOWNLOAD_COMMAND_REQUIRES_RECONCILIATION")
+                return bool(json.loads(saved.content)["continue"])
+            self.store.harness.start_call(step_id, call_id, effect="external_write")
+            try:
+                continued = (
+                    await self._run_geo_lookup(turn, action, trusted_accession=accession)
+                    if isinstance(action, GeoLookupAction) else
+                    await self._run_geo_import(turn, action, trusted_accession=accession,
+                                               export_directory=str(directory))
+                )
+            except Exception as error:
+                self.store.harness.observe(step_id, call_id, Observation(status="OUTCOME_UNKNOWN",
+                    content=json.dumps({"code": getattr(error, "code", type(error).__name__)})))
+                raise
+            self.store.harness.observe(step_id, call_id, Observation(status="SUCCEEDED",
+                content=json.dumps({"continue": continued, "source": "user_command"})))
+            return continued
+
+        if not await dispatch(GeoLookupAction(kind="geo_lookup", accession=accession)):
+            return
+        selected = self.store.get_conversation(turn.conversation_id).geo_source_id
+        if selected is None:
+            raise WorkbenchError("GEO_SOURCE_NOT_SELECTED")
+        source = await asyncio.to_thread(self._geo.get_source, selected)
+        if source.get("status") == "FAILED":
+            self.store.append_delta(turn.id,
+                f"{accession} 的文件列表获取失败：{source.get('error_code')}。")
+            self.store.complete_output(turn.id)
+            return
+        candidates = choose_candidates(source, user.content)
+        if not candidates:
+            names = requested_filenames(user.content)
+            question = (
+                f"{accession} 的文件列表中未找到指定文件：{'、'.join(sorted(names))}。"
+                "请核对文件名。"
+                if names else f"{accession} 无法唯一确定表达矩阵，请指定文件名。"
+            )
+            self.store.require_input(turn.id, question)
+            return
+        if len(candidates) > 7:
+            self.store.require_input(turn.id,
+                f"{accession} 有 {len(candidates)} 个匹配文件，请指定要下载的文件名。")
+            return
+        lines = []
+        for candidate in candidates:
+            if not await dispatch(GeoImportAction(kind="geo_import", source_id=selected,
+                candidate_id=UUID(str(candidate["id"])), revision=int(str(source["revision"])))):
+                return
+            states = await asyncio.to_thread(self._geo.source_imports,
+                                              selected, turn.conversation_id)
+            state = next((row for row in reversed(states)
+                          if row.get("candidate_id") == candidate["id"]), None)
+            if state is None:
+                raise WorkbenchError("GEO_IMPORT_NOT_FOUND")
+            name = str(candidate["file_name"])
+            if state.get("status") in {"DOWNLOADED", "AWAITING_MAPPING", "READY"}:
+                if state.get("export_error_code"):
+                    lines.append(
+                        f"{name} 已下载，保存到指定目录失败：{state['export_error_code']}。")
+                else:
+                    saved_path = str(state.get("saved_path", ""))
+                    lines.append(f"已下载 {name}（{state.get('bytes_downloaded')} 字节）。\n"
+                                 f"保存位置：{saved_path}")
+            else:
+                lines.append(
+                    f"{name} 下载未完成：{state.get('error_code') or state.get('status')}。")
+        if re.search(r"分析|analysis|analy[sz]e", user.content, re.I):
+            lines.append("分析需要先确认样本分组并审批分析方案。")
+        self.store.append_delta(turn.id, "\n\n".join(lines))
+        self.store.complete_output(turn.id)
+
+    async def _run_geo_lookup(
+        self, turn: Turn, action: GeoLookupAction, *, trusted_accession: str | None = None,
+    ) -> bool:
         if self._geo is None:
             raise WorkbenchError("GEO_UNAVAILABLE")
         latest_user = self._current_user(turn)
@@ -2343,6 +2478,8 @@ class TurnService:
                 else ()
             )
         }
+        if trusted_accession == action.accession:
+            accessions = {trusted_accession}
         if len(accessions) > 1:
             choices = ", ".join(sorted(accessions))
             self.store.require_input(turn.id, f"检测到多个 GEO 编号（{choices}）。请选择一个继续。")
@@ -2400,7 +2537,8 @@ class TurnService:
             )
             return False
         try:
-            if source_reference and current_source is not None:
+            if (source_reference and current_source is not None
+                    and current_source.get("status") not in {"FAILED", "CANCELLED"}):
                 source_id = current_source["source_id"]
                 source = await asyncio.to_thread(self._geo.get_source, str(source_id))
             elif (
@@ -2441,7 +2579,9 @@ class TurnService:
         self.store.append_event(
             turn.conversation_id, turn.id, "geo.source", {"source_id": source_id}
         )
-        if self._geo_acquisition_intent(text, action.accession, listed=listed):
+        if trusted_accession == action.accession or self._geo_acquisition_intent(
+            text, action.accession, listed=listed,
+        ):
             return await self._wait_geo(turn, source, str(source_id), discovery=True)
         self.store.require_input(
             turn.id,
@@ -2499,7 +2639,10 @@ class TurnService:
             return False
         return True
 
-    async def _run_geo_import(self, turn: Turn, action: GeoImportAction) -> bool:
+    async def _run_geo_import(
+        self, turn: Turn, action: GeoImportAction, *, trusted_accession: str | None = None,
+        export_directory: str | None = None,
+    ) -> bool:
         selected_source = self.store.get_conversation(turn.conversation_id).geo_source_id
         if action.source_id != selected_source:
             raise WorkbenchError("GEO_SOURCE_NOT_SELECTED")
@@ -2513,7 +2656,9 @@ class TurnService:
         accession = str(source.get("accession", ""))
         search = self._current_search(turn)
         listed = search is not None and search.selected_accession == accession
-        if user is None or not self._geo_acquisition_intent(user.content, accession, listed=listed):
+        if user is None or (trusted_accession != accession and not self._geo_acquisition_intent(
+            user.content, accession, listed=listed,
+        )):
             self.store.require_input(turn.id, "请说明是否下载当前 GEO 数据集的适用文件。")
             return False
         accessions = {
@@ -2534,12 +2679,20 @@ class TurnService:
         request = asyncio.create_task(asyncio.to_thread(
             self._geo.request_import, action.source_id, action.candidate_id, action.revision,
             prepare_mapping=False, conversation_id=turn.conversation_id, turn_id=turn.id,
-            user_message_id=user.id,
+            user_message_id=user.id, **({"export_directory": export_directory}
+                                      if export_directory is not None else {}),
         ))
         imported: dict[str, object] | None = None
         try:
             imported = await asyncio.shield(request)
-            return await self._wait_geo(turn, imported, str(imported["id"]), discovery=False)
+            continued = await self._wait_geo(turn, imported, str(imported["id"]), discovery=False)
+            if continued and export_directory:
+                latest = await asyncio.to_thread(self._geo.get_import, str(imported["id"]))
+                if (latest.get("status") in {"DOWNLOADED", "AWAITING_MAPPING", "READY"}
+                        and not latest.get("saved_path") and not latest.get("export_error_code")):
+                    await asyncio.to_thread(self._geo.export_download, turn.conversation_id,
+                        action.source_id, UUID(str(imported["id"])), Path(export_directory))
+            return continued
         except asyncio.CancelledError:
             with suppress(GeoServiceError):
                 imported = imported or await request

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
 import { ChatTimeline } from "./ChatTimeline";
 import type { Message } from "../../api/types";
@@ -23,6 +23,11 @@ test("direct GEO source cards also stay with their own turn", () => {
     { id: "b", role: "assistant", content: "later reply", turn_id: "later", partial: false, dataset_ids: [] },
   ]} />);
   const card = screen.getByRole("region", { name: "GEO 来源候选" });
+  expect(screen.getByRole("heading", { name: "GEO 来源" })).not.toBeVisible();
+  const toggle = screen.getByText("数据来源 · GSE12345", { selector: "summary" });
+  expect(toggle.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(toggle);
+  expect(screen.getByRole("heading", { name: "GEO 来源" })).toBeVisible();
   expect(card.compareDocumentPosition(screen.getByText("later reply")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByText("looked up source").compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

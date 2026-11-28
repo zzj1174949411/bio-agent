@@ -218,9 +218,21 @@ def _build_source(
 def _parse_soft(soft: str) -> tuple[dict[str, object] | None, tuple[GeoSample, ...]]:
     entities: list[dict[str, object]] = []
     current: dict[str, object] | None = None
+    table_entity: str | None = None
     for raw_line in soft.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
+            continue
+        if table_entity is not None:
+            if line.casefold() == f"!{table_entity}_table_end":
+                table_entity = None
+            continue
+        marker = re.fullmatch(r"!(series|sample|platform)_table_begin(?:\s*=.*)?", line,
+                              flags=re.IGNORECASE)
+        if marker is not None:
+            if current is None or str(current["entity"]).casefold() != marker[1].casefold():
+                raise GeoDiscoveryError("GEO_SOFT_INVALID")
+            table_entity = marker[1].casefold()
             continue
         if line.startswith("^"):
             name, value = _label_value(line[1:])
@@ -239,6 +251,8 @@ def _parse_soft(soft: str) -> tuple[dict[str, object] | None, tuple[GeoSample, .
             continue
         if current is None:
             raise GeoDiscoveryError("GEO_SOFT_INVALID")
+    if table_entity is not None:
+        raise GeoDiscoveryError("GEO_SOFT_INVALID")
     series = next((entity for entity in entities if entity["entity"] == "SERIES"), None)
     if series is not None and not isinstance(series["accession"], str):
         raise GeoDiscoveryError("GEO_SOFT_INVALID")
@@ -247,9 +261,10 @@ def _parse_soft(soft: str) -> tuple[dict[str, object] | None, tuple[GeoSample, .
 
 
 def _label_value(line: str) -> tuple[str, str]:
-    if " = " not in line:
+    if " =" not in line:
         raise GeoDiscoveryError("GEO_SOFT_INVALID")
-    name, value = line.split(" = ", maxsplit=1)
+    name, value = line.split(" =", maxsplit=1)
+    value = value.removeprefix(" ")
     if not name:
         raise GeoDiscoveryError("GEO_SOFT_INVALID")
     return name, value

@@ -19,6 +19,43 @@ class HarnessStore:
         self.store = store
         self._activity_started: dict[str, float] = {}
 
+    def reserve_operation(
+        self, turn_id: UUID, tool: str, arguments: dict[str, object],
+    ) -> tuple[str, str, Observation | None]:
+        """Record a trusted command without inventing a model response or request.
+
+        Local operations use the same durable call lifecycle and action budget.
+        A NULL step record deliberately keeps them out of native assistant history.
+        """
+        arguments_json = json.dumps(arguments, ensure_ascii=False, sort_keys=True)
+        call_id = "command-" + sha256(f"{turn_id}:{tool}:{arguments_json}".encode()).hexdigest()
+        with self.store._transaction() as db:
+            turn = self.store.get_turn(turn_id)
+            self._running(turn)
+            self.check_time(turn_id)
+            previous = db.execute(
+                "SELECT c.step_id,c.observation,c.status FROM harness_calls c "
+                "JOIN harness_steps s ON s.id=c.step_id WHERE s.turn_id=? AND c.call_id=?",
+                (str(turn_id), call_id),
+            ).fetchone()
+            if previous:
+                if previous[2] in {"STARTED", "OUTCOME_UNKNOWN"}:
+                    raise WorkbenchError("OUTCOME_UNKNOWN")
+                return previous[0], call_id, (
+                    Observation.model_validate_json(previous[1]) if previous[1] else None)
+            identity = str(uuid4())
+            event = self.store._insert_event(db, turn.conversation_id, turn.id, "action.started",
+                {"stage": "operation", "tool": tool, "origin": "user_command"})
+            db.execute("INSERT INTO harness_steps VALUES (?,?,?,?,?,NULL)", (
+                identity, str(turn.id), str(turn.conversation_id), event.seq, "LOCAL_OPERATION"))
+            db.execute("INSERT INTO harness_calls VALUES (?,?,?,?,?,?,NULL)", (
+                identity, call_id, 0, "PENDING", json.dumps({
+                    "call": {"id": call_id, "name": tool, "arguments_json": arguments_json},
+                    "arguments_hash": sha256(arguments_json.encode()).hexdigest(),
+                    "origin": "user_command", "capability_revision": None,
+                }), json.dumps({"kind": tool, **arguments})))
+            return identity, call_id, None
+
     def index_evidence(self, db: sqlite3.Connection | None = None) -> None:
         from bioagent.workbench.harness.memory import TaskMemory
 

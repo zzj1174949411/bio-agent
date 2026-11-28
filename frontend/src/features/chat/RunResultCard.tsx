@@ -32,13 +32,16 @@ export function RunResultCard({ run, files, busy, onStop }: {
     ?? files.find(file => file.media_type === "text/csv" || file.name.endsWith(".csv"));
   const report = files.find(file => file.media_type === "text/html");
   const figures = files.filter(file => file.media_type === "image/png");
-  const main = [report, mainTable, ...figures].filter((file): file is Artifact => !!file);
-  const other = files.filter(file => !main.includes(file));
+  const main = [report, mainTable].filter((file): file is Artifact => !!file);
+  const other = files.filter(file => !main.includes(file) && !figures.includes(file));
   return <article className="message assistant run-message" aria-label="分析结果">
     <p role="status"><strong>{statusLabels[run.status] ?? "正在准备分析"}</strong></p>
     {run.qc_status && <p>{qualityLabels[run.qc_status] ?? "质量检查结果见报告"}</p>}
     {["QUEUED", "RUNNING"].includes(run.status) && <button disabled={busy} onClick={onStop}>停止运行</button>}
     {main.map(file => <ResultFile key={file.url} file={file} />)}
+    {figures.length > 0 && <details><summary>图表（{figures.length}）</summary>
+      {figures.map(file => <ResultFile key={file.url} file={file} />)}
+    </details>}
     {other.length > 0 && <details><summary>其他下载</summary>
       {other.map(file => <ResultFile key={file.url} file={file} />)}
     </details>}

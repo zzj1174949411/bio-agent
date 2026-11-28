@@ -15,6 +15,44 @@ def setup_turn(store):
     return chat, turn
 
 
+def test_trusted_operations_share_action_budget_without_fabricating_model_requests(tmp_path):
+    with WorkbenchStore(tmp_path / "w.sqlite", harness_v2=True) as store:
+        _, turn = setup_turn(store)
+        for number in range(8):
+            args = {"accession": f"GSE{number + 1}"}
+            step, call, previous = store.harness.reserve_operation(turn.id, "geo_lookup", args)
+            assert previous is None
+            store.harness.start_call(step, call)
+            observation = Observation(status="SUCCEEDED", content='{"continue":true}')
+            store.harness.observe(step, call, observation)
+            assert store.harness.reserve_operation(turn.id, "geo_lookup", args) == (
+                step, call, observation)
+        assert store.get_turn(turn.id).action_count == 8
+        assert store.harness.history(turn.id, raw=True) == ()
+        assert store.harness.saved_final(turn.id) is None
+        assert store._db.execute("SELECT count(*) FROM harness_attempts").fetchone()[0] == 0
+        step, call, _ = store.harness.reserve_operation(
+            turn.id, "geo_lookup", {"accession": "GSE9"})
+        with pytest.raises(ValueError, match="TURN_BUDGET_EXCEEDED"):
+            store.harness.start_call(step, call)
+
+
+def test_unknown_trusted_download_is_not_repeated_after_reopen(tmp_path):
+    path = tmp_path / "w.sqlite"
+    args = {"source_id": str(uuid4()), "candidate_id": str(uuid4())}
+    with WorkbenchStore(path, harness_v2=True) as store:
+        _, turn = setup_turn(store)
+        step, call, _ = store.harness.reserve_operation(turn.id, "geo_import", args)
+        store.harness.start_call(step, call)
+    with WorkbenchStore(path, harness_v2=True) as store:
+        store.interrupt_unfinished()
+        recovered = store.get_turn(turn.id)
+        assert recovered.status.value == "WAITING_USER"
+        with pytest.raises(ValueError, match="OUTCOME_UNKNOWN"):
+            store.harness.resume(turn.id, recovered.recovery_revision, uuid4())
+        assert store.get_turn(turn.id).action_count == 1
+
+
 def test_instructions_freeze_idempotently_and_are_chat_local(tmp_path):
     with WorkbenchStore(tmp_path / "w.sqlite", harness_v2=True) as store:
         chat = store.create_conversation(store.create_project("p").id, "c")

@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 from bioagent.geo.client import GeoDiscoveryError, normalize_accession
 from bioagent.geo.download import DownloadResult, GeoDownloadError
+from bioagent.geo.export import export_file
 from bioagent.geo.models import (
     GeoCandidate,
     GeoImportStatus,
@@ -217,6 +218,7 @@ class GeoImportService:
         self, source_id: UUID | str, candidate_id: UUID | str, revision: int,
         *, prepare_mapping: bool = True, conversation_id: UUID | None = None,
         turn_id: UUID | None = None, user_message_id: UUID | None = None,
+        export_directory: str | None = None,
     ) -> dict[str, object]:
         source = self.get_source(source_id)
         if source.get("status") != GeoImportStatus.AWAITING_SELECTION.value:
@@ -237,6 +239,21 @@ class GeoImportService:
         with self._lock:
             existing = self._find_import(key)
             if existing is not None:
+                if export_directory is not None and existing.get("status") in {
+                    "DOWNLOADED", "AWAITING_MAPPING", "READY",
+                }:
+                    context = existing.get("context")
+                    if not isinstance(context, dict) or not isinstance(
+                        context.get("conversation_id"), str
+                    ):
+                        raise GeoServiceError("GEO_IMPORT_NOT_FOUND")
+                    return self.export_download(
+                        UUID(context["conversation_id"]), parsed_source,
+                        UUID(str(existing["id"])), Path(export_directory),
+                    )
+                if (export_directory is not None and existing.get("export_directory")
+                        != export_directory and existing.get("status") == "DOWNLOADING"):
+                    raise GeoServiceError("SOURCE_SELECTION_CONFLICT")
                 return existing
             import_id = uuid4()
             state: dict[str, object] = {
@@ -254,6 +271,7 @@ class GeoImportService:
                 "raw_sha256": None,
                 "bytes_downloaded": 0,
                 "prepare_mapping": prepare_mapping,
+                "export_directory": export_directory,
                 "created_at": datetime.now(UTC).isoformat(),
                 "user_message_id": str(user_message_id) if user_message_id else None,
                 "context": _context(str(conversation_id), str(turn_id))
@@ -335,6 +353,23 @@ class GeoImportService:
         if digest.hexdigest() != state.get("raw_sha256"):
             raise GeoServiceError("SOURCE_CHANGED")
         return GeoDownloadEvidence(import_id, source, candidate, digest.hexdigest(), path)
+
+    def export_download(
+        self, conversation_id: UUID, source_id: UUID, import_id: UUID, directory: Path,
+    ) -> dict[str, object]:
+        """Copy owned, hash-verified evidence to a directory explicitly selected by the user."""
+        with self._lock:
+            evidence = self.verified_download(conversation_id, source_id, import_id)
+            try:
+                saved = export_file(evidence.path, Path(directory),
+                                    evidence.candidate.file_name, evidence.sha256)
+            except (GeoDownloadError, OSError) as error:
+                raise GeoServiceError(_code(error, "DOWNLOAD_EXPORT_FAILED")) from error
+            state = self.get_import(import_id)
+            state.update(saved_path=str(saved), export_directory=str(saved.parent),
+                         export_error_code=None)
+            self._write_import(state)
+            return state
 
     def mapped_inputs(
         self, conversation_id: UUID, source_id: UUID, import_id: UUID,
@@ -475,6 +510,15 @@ class GeoImportService:
                         "last_modified": result.last_modified,
                     },
                 )
+                if isinstance(current.get("export_directory"), str):
+                    try:
+                        saved = export_file(
+                            result.path, Path(str(current["export_directory"])),
+                            candidate.file_name, result.sha256,
+                        )
+                        current.update(saved_path=str(saved), export_error_code=None)
+                    except (GeoDownloadError, OSError) as error:
+                        current["export_error_code"] = _code(error, "DOWNLOAD_EXPORT_FAILED")
                 target = GeoImportStatus.DOWNLOADED
                 if current.get("prepare_mapping", True) and candidate.data_kind.value in {
                     "RAW_COUNTS", "UNKNOWN",

@@ -23,7 +23,7 @@ function resourceAnchor(messages: Message[], turnId?: string | null) {
   return messages.map((message, index) => index < end ? message.turn_id : undefined).lastIndexOf(turnId);
 }
 
-export function ChatTimeline({ harnessEvents = [], messages, geo, toolApproval, onToolDecision, api, conversationId, children, followRequest = 0 }: { harnessEvents?: WorkbenchEvent[]; followRequest?: number; children?: ReactNode; messages: Message[]; geo?: GeoWorkbench; toolApproval?: ToolApprovalRequest | null; onToolDecision?: (id: string, decision: "approve" | "deny", capabilityRevision: string, argumentsHash: string) => void; api?: ApiClient; conversationId?: string }) {
+export function ChatTimeline({ harnessEvents = [], traceTurnId, traceDetails, messages, geo, toolApproval, onToolDecision, api, conversationId, children, followRequest = 0 }: { harnessEvents?: WorkbenchEvent[]; traceTurnId?: string; traceDetails?: ReactNode; followRequest?: number; children?: ReactNode; messages: Message[]; geo?: GeoWorkbench; toolApproval?: ToolApprovalRequest | null; onToolDecision?: (id: string, decision: "approve" | "deny", capabilityRevision: string, argumentsHash: string) => void; api?: ApiClient; conversationId?: string }) {
   const source = geo?.source?.source;
   const imported = geo?.imported?.source_id === geo?.source?.id ? geo?.imported : null;
   const selectedCandidate = source?.candidates.find((candidate) => candidate.id === imported?.candidate_id);
@@ -62,13 +62,16 @@ export function ChatTimeline({ harnessEvents = [], messages, geo, toolApproval, 
       : <GeoImportProgress status={item.status} bytesDownloaded={item.bytes_downloaded ?? 0}
           totalBytes={candidate?.size_bytes ?? null} errorCode={item.error_code}
           inspection={item.inspection} rawSha={item.raw_sha256} fileName={candidate?.file_name}
+          savedPath={item.saved_path} exportErrorCode={item.export_error_code}
           fileUrl={api && conversationId && api.geoOriginalFile(item.source_id, item.id, conversationId)}
           onMap={canMap ? () => geo?.onMap?.(item.id) : undefined}
           onCancel={imported?.id === item.id ? geo?.onCancel : undefined} /> };
   });
   const sourceCard = geo?.source?.status === "AWAITING_SELECTION" && (
     !imported || ["CANCELLED", "FAILED", "DOWNLOADED"].includes(imported.status)
-  ) && <GeoSourceCard accession={source?.accession ?? geo.source.accession} title={source?.title} organisms={source?.organisms} platforms={source?.platforms} candidates={source?.candidates ?? []} onConfirm={geo.onConfirm} />;
+  ) && <details className="geo-source-summary"><summary>数据来源 · {source?.accession ?? geo.source.accession}</summary>
+    <GeoSourceCard accession={source?.accession ?? geo.source.accession} title={source?.title} organisms={source?.organisms} platforms={source?.platforms} candidates={source?.candidates ?? []} onConfirm={geo.onConfirm} />
+  </details>;
   const renderImports = (index: number) => resources.filter(item => item.anchor === index)
     .map(item => <Fragment key={item.id}>{item.card}</Fragment>);
   return <div className="timeline-shell"><div className="timeline" aria-live="polite" ref={viewport} onScroll={() => {
@@ -78,7 +81,8 @@ export function ChatTimeline({ harnessEvents = [], messages, geo, toolApproval, 
     following.current = nearBottom; setAtBottom(nearBottom);
   }}><div ref={content}>
     {anchor < 0 && searchCard}{sourceAnchor < 0 && sourceCard}{renderImports(-1)}
-    {messages.length === 0 ? <p className="empty">开始一段可审计的分析对话</p> : messages.map((message, index) => <Fragment key={message.id}><article className={`message ${message.role}`}><small>{message.role === "user" ? "你" : "Bio-Agent"}</small><SafeMarkdown source={message.content} />{message.knowledge_ask_id && message.turn_id && api && conversationId && <KnowledgeAnswer api={api} conversationId={conversationId} turnId={message.turn_id} />}{message.partial && <span className="partial">生成中…</span>}</article>{message.turn_id && messages.map(m => m.turn_id).lastIndexOf(message.turn_id) === index && <HarnessProgress events={harnessEvents} turnId={message.turn_id} />}{index === anchor && searchCard}{index === sourceAnchor && sourceCard}{renderImports(index)}</Fragment>)}
+    {messages.length === 0 ? <p className="empty">开始一段可审计的分析对话</p> : messages.map((message, index) => <Fragment key={message.id}><article className={`message ${message.role}`}><small>{message.role === "user" ? "你" : "Bio-Agent"}</small><SafeMarkdown source={message.content} />{message.knowledge_ask_id && message.turn_id && api && conversationId && <KnowledgeAnswer api={api} conversationId={conversationId} turnId={message.turn_id} />}{message.partial && <span className="partial">生成中…</span>}</article>{message.turn_id && messages.map(m => m.turn_id).lastIndexOf(message.turn_id) === index && <HarnessProgress events={harnessEvents} turnId={message.turn_id}>{message.turn_id === traceTurnId ? traceDetails : null}</HarnessProgress>}{index === anchor && searchCard}{index === sourceAnchor && sourceCard}{renderImports(index)}</Fragment>)}
+    {traceTurnId && !messages.some(message => message.turn_id === traceTurnId) && <HarnessProgress events={harnessEvents} turnId={traceTurnId}>{traceDetails}</HarnessProgress>}
     {toolApproval && onToolDecision && <ToolApprovalCard request={toolApproval} onDecide={onToolDecision} />}{children}
   </div></div>{!atBottom && <button className="timeline-latest" type="button" onClick={toLatest}>查看最新消息</button>}</div>;
 }

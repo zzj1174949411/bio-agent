@@ -1,8 +1,23 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { HarnessProgress } from './HarnessProgress';
 
 describe('HarnessProgress', () => {
+  it('keeps the operation trace collapsed until the user opens it', () => {
+    const { container } = render(<HarnessProgress turnId="t" events={[
+      { seq: 1, kind: 'harness.step.completed', payload: { turn_id: 't', step_id: 's' } },
+      { seq: 2, kind: 'harness.tool.completed', payload: { turn_id: 't', step_id: 's', call_id: 'c', tool: 'geo_import', status: 'SUCCEEDED', reasoning_content: 'PRIVATE_REASONING' } },
+    ]} />);
+    const toggle = screen.getByText('运行轨迹', { selector: 'summary' });
+    const trace = toggle.closest('details');
+    expect(trace).not.toHaveAttribute('open');
+    expect(screen.getByText(/geo_import/)).not.toBeVisible();
+    expect(screen.queryByText('PRIVATE_REASONING')).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent('候选已保存');
+    fireEvent.click(toggle);
+    expect(trace).toHaveAttribute('open');
+    expect(screen.getByText(/geo_import/)).toBeVisible();
+  });
   it('replays by step identity and renders only safe progress fields', () => {
     const events = [
       { seq: 1, kind: 'harness.tool.started', payload: { turn_id: 't', step_id: 's', call_id: 'c', tool: 'read_context_record', content: 'SECRET' } },

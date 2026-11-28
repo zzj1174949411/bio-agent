@@ -80,9 +80,13 @@ test("GEO source selection, mapping, approval, and results use local fixtures", 
   await page.getByRole("button", { name: "GEO 分析", exact: true }).click();
   await page.getByRole("textbox", { name: "消息" }).fill("分析 GSE12345");
   await page.getByRole("button", { name: "发送", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "GEO 来源" })).not.toBeVisible();
+  await page.getByText("数据来源 · GSE12345", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "GEO 来源" })).toBeVisible();
   await expect(page.getByText("GSE12345 · Synthetic GEO family")).toBeVisible();
   await page.getByRole("button", { name: "下载 GSE12345_counts.csv" }).click();
+  await expect(page.getByText("已检查四个样本列")).not.toBeVisible();
+  await page.getByText("文件详情", { exact: true }).click();
   await expect(page.getByText("已检查四个样本列")).toBeVisible();
   await page.getByRole("button", { name: "配置原始 counts 的样本映射" }).click();
   await expect(page.getByRole("heading", { name: "样本映射" })).toBeVisible();

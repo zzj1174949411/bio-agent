@@ -28,6 +28,27 @@ export const emptyDraft = (): ChatDraft => ({ text: "", counts: null, metadata: 
 type Props = { api: ApiClient; conversation: Conversation; profiles: ModelProfile[]; knowledgeBases: KnowledgeBase[]; draft: ChatDraft; onDraftChange: (draft: ChatDraft) => void; onConversationChange: (chat: Conversation) => void; onOpenSettings: () => void; onOpenKnowledge: () => void; tools?: ToolDescriptor[]; mcpServers?: McpServer[] };
 function FilesToggle() { const preview = useFilePreview(); return <button onClick={() => preview?.openList()}>文件</button>; }
 
+function ConversationSettings({ api, conversation, onSaved }: {
+  api: ApiClient; conversation: Conversation; onSaved: (value: Conversation) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+  return <div className="conversation-settings">
+    <button ref={trigger} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(value => !value)}>对话设置</button>
+    {open && <section role="dialog" aria-label="对话设置" className="conversation-settings-panel" onKeyDown={event => {
+      if (event.key === "Escape") { event.stopPropagation(); close(); }
+    }}>
+      <header><strong>对话设置</strong><button autoFocus aria-label="关闭对话设置" onClick={close}>关闭</button></header>
+      <AgentInstructions key={conversation.id} value={conversation.agent_instructions ?? ""}
+        revision={conversation.instructions_revision ?? 0} onSave={async (agent_instructions, expected_instructions_revision) => {
+          await ensureOwnerSession(api);
+          onSaved(await api.updateConversation(conversation.id, { agent_instructions, expected_instructions_revision }));
+        }} />
+    </section>}
+  </div>;
+}
+
 const routeTitles: Record<NonNullable<TurnRouting["route"]>, string> = {
   llm: "普通回答", rag: "文献问答", chat_memory: "当前聊天回顾",
   controlled: "受控工具", rag_then_workflow: "文献问答与分析草案",
@@ -248,15 +269,7 @@ export function ChatWorkspace({ api, conversation, profiles, knowledgeBases, dra
   const datasets = [...new Map([...historyDatasets, ...draft.datasets].map((item) => [item.id, item])).values()];
   const selectedBases = conversation.selected_knowledge_base_ids ?? [];
   const knowledge = <details className="composer-knowledge"><summary>知识库{selectedBases.length ? ` (${selectedBases.length})` : " · 未选择"}</summary><fieldset aria-label="对话知识库"><legend>对话知识库</legend>{knowledgeBases.map((base) => <label key={base.id}><input type="checkbox" aria-label={`知识库 ${base.name}`} checked={selectedBases.includes(base.id)} disabled={saving || operationBusy} onChange={(event) => void changeConversation({ selected_knowledge_base_ids: event.target.checked ? [...selectedBases, base.id] : selectedBases.filter((id) => id !== base.id) })} />{base.name}</label>)}{selectedBases.some((id) => !knowledgeBases.some((base) => base.id === id)) && <p>已选库已删除，请清除选择。</p>}<button disabled={saving || operationBusy || !selectedBases.length} onClick={() => void changeConversation({ selected_knowledge_base_ids: [] })}>清除知识库选择</button><label>知识检索模式<select aria-label="知识检索模式" value={conversation.knowledge_mode ?? "rag"} disabled={saving || operationBusy} onChange={(event) => void changeConversation({ knowledge_mode: event.target.value as "rag" | "hybrid" })}><option value="rag">原文 RAG（默认）</option><option value="hybrid">原文 + Wiki 混合</option></select></label><small>仅文献问题使用所选库；普通对话和 GEO 入口照常可用。</small></fieldset></details>;
-  return <FilePreviewProvider api={api} files={[...analysis.files, ...workflowFiles(api, workflow.run)]}><section className="chat-workspace"><header className="chat-heading"><h1>{conversation.title}</h1><div>{operationBusy && !turn?.run_id && <button onClick={stop}>停止</button>}<button disabled={!ownerReady} aria-pressed={showResearch} onClick={() => setShowResearch(value => !value)}>分析流程</button><FilesToggle /></div></header>{(error || geoError || analysis.error || workflow.error) && <p role="alert" className="error">{error || geoError || analysis.error || workflow.error}</p>}{ownerReady && !showResearch && <EvidenceSelection key={conversation.id} api={api} conversationId={conversation.id}/>} {showResearch && <ResearchPanel chat={conversation.id} api={api} />}<div className="chat-content" hidden={showResearch}><ChatTimeline harnessEvents={harnessEvents} followRequest={followRequest} api={api} conversationId={conversation.id} messages={messages} geo={{ turnId: geoTurnId, sourceTurnId: geoSourceTurnId, search: geoSearch, source: geoSource, imported: geoImport, downloads: geoDownloads, onMap: mapCounts, confirmedUnknown: unknown, onSearchSelect: searchSelect, onSearchNext: searchNext, onSearchCancel: searchCancel, onSearchRetry: searchRetry, onConfirm: confirm, onSelection: selectGroups, onCancel: cancelImport, onBack: cancelImport }} toolApproval={toolApproval} onToolDecision={decideTool}>
-    {ownerReady && api.harnessV2Enabled && <AgentInstructions key={conversation.id}
-      value={conversation.agent_instructions ?? ""} revision={conversation.instructions_revision ?? 0}
-      onSave={async (agent_instructions, expected_instructions_revision) => {
-        await ensureOwnerSession(api);
-        const saved = await api.updateConversation(conversation.id, { agent_instructions, expected_instructions_revision });
-        if (alive.current) onConversationChange(saved);
-      }} />}
-    <RoutingStatus routing={turn?.routing} />
+  return <FilePreviewProvider api={api} files={[...analysis.files, ...workflowFiles(api, workflow.run)]}><section className="chat-workspace"><header className="chat-heading"><h1>{conversation.title}</h1><div>{operationBusy && !turn?.run_id && <button onClick={stop}>停止</button>}<button disabled={!ownerReady} aria-pressed={showResearch} onClick={() => setShowResearch(value => !value)}>分析流程</button><FilesToggle />{ownerReady && api.harnessV2Enabled && <ConversationSettings api={api} conversation={conversation} onSaved={value => { if (alive.current) onConversationChange(value); }} />}</div></header>{(error || geoError || analysis.error || workflow.error) && <p role="alert" className="error">{error || geoError || analysis.error || workflow.error}</p>}{ownerReady && !showResearch && <EvidenceSelection key={conversation.id} api={api} conversationId={conversation.id}/>} {showResearch && <ResearchPanel chat={conversation.id} api={api} />}<div className="chat-content" hidden={showResearch}><ChatTimeline traceTurnId={turn?.id} traceDetails={turn?.routing?.route ? <RoutingStatus routing={turn.routing} /> : null} harnessEvents={harnessEvents} followRequest={followRequest} api={api} conversationId={conversation.id} messages={messages} geo={{ turnId: geoTurnId, sourceTurnId: geoSourceTurnId, search: geoSearch, source: geoSource, imported: geoImport, downloads: geoDownloads, onMap: mapCounts, confirmedUnknown: unknown, onSearchSelect: searchSelect, onSearchNext: searchNext, onSearchCancel: searchCancel, onSearchRetry: searchRetry, onConfirm: confirm, onSelection: selectGroups, onCancel: cancelImport, onBack: cancelImport }} toolApproval={toolApproval} onToolDecision={decideTool}>
     {ownerReady && turn?.harness_version === "v2" && turn.resumable && turn.status === "WAITING_USER" && !pending && <button disabled={resuming} onClick={() => void resume()}>继续中断的回答</button>}
     {operationBusy && !analysis.run && <p className="turn-status" role="status">{turn?.status === "QUEUED" ? "已排队，等待处理…" : "正在处理请求并检查工具…"}</p>}
     {ownerReady && showMatrix && <MatrixImport onQuestion={(text) => patchDraft({ text: [draftRef.current.text.trim(), text].filter(Boolean).join("\n\n") })} api={api} chat={conversation.id} profile={conversation.selected_profile_id ?? ""} onConfirmed={(value) => { if (value.dataset_id) patchDraft({ datasets: [...draftRef.current.datasets.filter((d) => d.id !== value.dataset_id), { id: value.dataset_id, label: "已确认单矩阵" }], selectedDatasetIds: [value.dataset_id] }); if (value.turn_id) void fetchTurn(value.turn_id); }} />}

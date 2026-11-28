@@ -15,6 +15,17 @@ from bioagent.geo.models import DataKind
 FIXTURES = Path("tests/fixtures/geo")
 
 
+def test_series_reanalysis_table_markers_do_not_break_official_metadata():
+    # GSE349075 includes a named reused-data table and a bare end marker.
+    original = "^SERIES = GSE12345\n!Series_title = fixture\n!Series_overall_design = \n"
+    original += ("\n!series_table_begin = TABLE OF REANALYZED/REUSED DATA -\n"
+                 "#Accession = Reused accession\nGSE99999\n!series_table_end\n"
+                 "!Series_supplementary_file = ftp://ftp.ncbi.nlm.nih.gov/counts.tsv.gz\n")
+    parsed = _client(soft=original).discover("GSE12345")
+    assert parsed.accession == "GSE12345"
+    assert any(c.file_name == "counts.tsv.gz" for c in parsed.candidates)
+
+
 def _client(
     soft: str | None = None,
     catalog: dict[str, object] | None = None,

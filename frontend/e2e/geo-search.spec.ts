@@ -117,8 +117,12 @@ test("keyword GEO search downloads before the user confirms counts for mapping",
   await expect(page.getByText(/也可以在聊天中说/)).toContainText("选第 1 个");
   expect(requests.imports()).toBe(0);
   await page.getByRole("button", { name: "检查 GSE12345 的可分析文件" }).click();
+  await expect(page.getByRole("heading", { name: "GEO 来源" })).not.toBeVisible();
+  await page.getByText("数据来源 · GSE12345", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "GEO 来源" })).toBeVisible();
   await page.getByRole("button", { name: "下载 GSE12345_counts.csv" }).click();
+  await expect(page.getByText("已读取下载文件")).not.toBeVisible();
+  await page.getByText("文件详情", { exact: true }).click();
   await expect(page.getByText("已读取下载文件")).toBeVisible();
   await page.getByRole("button", { name: "配置原始 counts 的样本映射" }).click();
   await expect(page.getByRole("heading", { name: "样本映射" })).toBeVisible();
@@ -140,6 +144,7 @@ test("GEO selection continues through the main composer without copying an acces
   await page.getByRole("textbox", { name: "消息" }).fill("选第1个");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect.poll(requests.conversationSelections).toBe(1);
+  await page.getByText("文件详情", { exact: true }).click();
   await expect(page.getByText("已读取下载文件")).toBeVisible();
   expect(requests.imports()).toBe(0);
 });
