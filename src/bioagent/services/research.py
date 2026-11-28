@@ -422,17 +422,131 @@ def _digest(
     ).encode()).hexdigest()
 
 
+_CORE_HUMAN_ENSEMBL: dict[str, tuple[str, str]] = {
+    "ENSG00000000003": ("TSPAN6", "tetraspanin 6"),
+    "ENSG00000000005": ("TNMD", "tenomodulin"),
+    "ENSG00000012048": ("BRCA1", "BRCA1 DNA repair associated"),
+    "ENSG00000075624": ("ACTB", "actin beta"),
+    "ENSG00000111640": ("GAPDH", "glyceraldehyde-3-phosphate dehydrogenase"),
+    "ENSG00000121410": ("A1BG", "alpha-1-B glycoprotein"),
+    "ENSG00000133703": ("KRAS", "KRAS proto-oncogene, GTPase"),
+    "ENSG00000136997": ("MYC", "MYC proto-oncogene, bHLH transcription factor"),
+    "ENSG00000139618": ("BRCA2", "BRCA2 DNA repair associated"),
+    "ENSG00000141510": ("TP53", "tumor protein p53"),
+    "ENSG00000146648": ("EGFR", "epidermal growth factor receptor"),
+    "ENSG00000157764": ("BRAF", "B-Raf proto-oncogene, serine/threonine kinase"),
+    "ENSG00000171862": ("PTEN", "phosphatase and tensin homolog"),
+}
+_ENSEMBL_RE = re.compile(r"^(ENSG[0-9]{6,})(?:\.[0-9]+)?$", re.IGNORECASE)
+
+
+def _find_org_hs_sqlite() -> Path | None:
+    import os
+
+    candidates: list[Path] = []
+    for lib in os.environ.get("R_LIBS", "").split(os.pathsep):
+        if lib.strip():
+            candidates.append(Path(lib) / "org.Hs.eg.db" / "extdata" / "org.Hs.eg.sqlite")
+    candidates.append(Path("D:/R-4.5.2/library/org.Hs.eg.db/extdata/org.Hs.eg.sqlite"))
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def _resolve_gene_annotations(feature_ids: list[str]) -> dict[str, tuple[str, str]]:
+    import sqlite3
+
+    base_to_fids: dict[str, list[str]] = {}
+    for fid in feature_ids:
+        match = _ENSEMBL_RE.match(fid.strip())
+        if match:
+            base_to_fids.setdefault(match.group(1).upper(), []).append(fid)
+    if not base_to_fids:
+        return {}
+
+    resolved_base: dict[str, tuple[str, str]] = {}
+    unresolved: list[str] = []
+    for base_id in base_to_fids:
+        if base_id in _CORE_HUMAN_ENSEMBL:
+            resolved_base[base_id] = _CORE_HUMAN_ENSEMBL[base_id]
+        else:
+            unresolved.append(base_id)
+
+    db_path = _find_org_hs_sqlite() if unresolved else None
+    if db_path is not None:
+        try:
+            uri = f"file:{db_path.as_posix()}?mode=ro"
+            with sqlite3.connect(uri, uri=True) as conn:
+                for start in range(0, len(unresolved), 500):
+                    batch = unresolved[start : start + 500]
+                    placeholders = ",".join("?" for _ in batch)
+                    query = (
+                        "SELECT e.ensembl_id, g.symbol, g.gene_name "
+                        "FROM ensembl e JOIN gene_info g ON e._id = g._id "
+                        f"WHERE e.ensembl_id IN ({placeholders})"
+                    )
+                    for ens_id, sym, gname in conn.execute(query, batch):
+                        if ens_id and sym and ens_id not in resolved_base:
+                            resolved_base[str(ens_id)] = (str(sym), str(gname or ""))
+        except sqlite3.Error:
+            pass
+
+    result: dict[str, tuple[str, str]] = {}
+    for base_id, fids in base_to_fids.items():
+        if base_id in resolved_base:
+            for fid in fids:
+                result[fid] = resolved_base[base_id]
+    return result
+
+
+def _annotate_csv_table(path: Path, annotations: Mapping[str, tuple[str, str]]) -> None:
+    import csv
+    import io
+
+    if not path.is_file() or not annotations:
+        return
+    with path.open(encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        fieldnames = list(reader.fieldnames or [])
+        if "feature_id" not in fieldnames or "gene_symbol" in fieldnames:
+            return
+        rows = list(reader)
+    new_fields = [
+        "feature_id",
+        "gene_symbol",
+        "gene_name",
+        *[c for c in fieldnames if c != "feature_id"],
+    ]
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=new_fields, lineterminator="\n")
+    writer.writeheader()
+    for row in rows:
+        fid = (row.get("feature_id") or "").strip()
+        sym, gname = annotations.get(fid, (fid, ""))
+        row["gene_symbol"] = sym
+        row["gene_name"] = gname
+        writer.writerow(row)
+    path.write_text(buf.getvalue(), encoding="utf-8")
+
+
 def _enrich_summary(directory: Path, summary: dict[str, JsonValue], alpha: float = 0.05) -> None:
     import csv
     import math
 
     diff_path = directory / "differential.csv"
     if diff_path.is_file():
+        all_fids: list[str] = []
         up_rows: list[tuple[float, float, str]] = []
         down_rows: list[tuple[float, float, str]] = []
         with diff_path.open(encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f):
                 fid = (row.get("feature_id") or "").strip()
+                if fid:
+                    all_fids.append(fid)
                 try:
                     lfc = float(row.get("log2FoldChange") or "nan")
                     padj = float(row.get("padj") or "nan")
@@ -444,14 +558,30 @@ def _enrich_summary(directory: Path, summary: dict[str, JsonValue], alpha: float
                     up_rows.append((padj, -lfc, fid))
                 elif lfc < 0:
                     down_rows.append((padj, lfc, fid))
+        annotations = _resolve_gene_annotations(all_fids)
+        if annotations:
+            _annotate_csv_table(diff_path, annotations)
+            _annotate_csv_table(directory / "significant.csv", annotations)
         up_rows.sort()
         down_rows.sort()
         summary["top_up"] = [
-            {"feature_id": fid, "log2FoldChange": round(-neg_lfc, 4), "padj": round(padj, 6)}
+            {
+                "feature_id": fid,
+                "gene_symbol": annotations.get(fid, (fid, ""))[0],
+                "gene_name": annotations.get(fid, (fid, ""))[1],
+                "log2FoldChange": round(-neg_lfc, 4),
+                "padj": round(padj, 6),
+            }
             for padj, neg_lfc, fid in up_rows[:5]
         ]
         summary["top_down"] = [
-            {"feature_id": fid, "log2FoldChange": round(lfc, 4), "padj": round(padj, 6)}
+            {
+                "feature_id": fid,
+                "gene_symbol": annotations.get(fid, (fid, ""))[0],
+                "gene_name": annotations.get(fid, (fid, ""))[1],
+                "log2FoldChange": round(lfc, 4),
+                "padj": round(padj, 6),
+            }
             for padj, lfc, fid in down_rows[:5]
         ]
 
@@ -489,6 +619,8 @@ def _top_features_section(summary: Mapping[str, JsonValue]) -> str:
         return ""
     trs = "".join(
         f"<tr><td><code>{escape(str(r.get('feature_id', '')))}</code></td>"
+        f"<td><strong>{escape(str(r.get('gene_symbol') or r.get('feature_id') or ''))}"
+        f"</strong></td>"
         f"<td>{direction}</td>"
         f"<td>{escape(str(r.get('log2FoldChange', '')))}</td>"
         f"<td>{escape(str(r.get('padj', '')))}</td></tr>"
@@ -496,7 +628,7 @@ def _top_features_section(summary: Mapping[str, JsonValue]) -> str:
     )
     return (
         "<section><h2>Top Differentially Expressed Features</h2>"
-        "<table><thead><tr><th>Feature ID</th><th>Direction</th>"
+        "<table><thead><tr><th>Feature ID</th><th>Gene Symbol</th><th>Direction</th>"
         "<th>log2FC</th><th>Adjusted P-value</th></tr></thead>"
         f"<tbody>{trs}</tbody></table></section>"
     )

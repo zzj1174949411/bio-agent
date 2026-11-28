@@ -2,6 +2,28 @@
 
 **最后更新：** 2026-11-28
 
+## Task83–85 整体复盘
+
+按协作规则每完成 3 个编号任务（Task83、Task84、Task85）暂停并进行整体复盘：
+
+1. **已完成能力闭环**：
+   - **Task83（`6ad2daf`）**：打通五类组学（批量转录组 `gse60450`、单细胞 `10x-pbmc-3k-reference`、空间转录组 `10x-mouse-kidney-coronal`、蛋白质组 `cptac-tumor-normal-lfq`、基因组 `ensembl-vep-115-grch38`）公开数据一键导入，新增单表完整样本列检查（`all_sample_headers` / `column_prefix_counts`）与自动切表分组规划，并打通管理中台 `/control-center/` 与 Agent 工作台 `/agent/` 的双向深链跳转及孤立运行记录恢复。
+   - **Task84（`fe7a4e1`）**：实现 `GSM*` 样本列与 `GeoSource.samples` 官方元数据（`title` / `characteristics`）的自动比对分组，自动过滤 HTSeq / STAR 的 9 类非基因技术统计行（`__no_feature`、`N_unmapped` 等）与 `.0` 整数计数规范化，并在 `analysis_summary.json` 及 `report.html` 中自动提炼 `top_up`、`top_down` 与 `top_markers`。
+   - **Task85（本轮提交）**：实现离线 Ensembl 基因 ID（含带版本号 ID 如 `ENSG00000141510.15`）到 HGNC `gene_symbol` 与 `gene_name` 的毫秒级自动注释（结合本机只读 `org.Hs.eg.db` SQLite 库与内置核心基因字典兜底），同步写入 `differential.csv`、`significant.csv`、`analysis_summary.json`（`top_up` / `top_down`）及 `report.html`。
+2. **关键架构取舍**：所有新增后处理（单表切分、技术行过滤、Top 生物学特征提炼、Ensembl → Symbol 注释）均在 Python 侧 `ResearchService` 发布产物哈希（`_publish`）前完成，保持 R 脚本（`r/research/run.R` 等）字节级不变，从而 100% 兼容既有持久化 `run.json` 的 `script_sha256` 审计与 `EvidenceResolver` 校验。
+3. **下一步路线建议（暂停等待用户确认后按单编号推进）**：
+   - **Task86**：单细胞自动细胞类型打分与标准 Marker 基因集内置（无需手动上传 `.gmt` 即可为 PBMC / 常见组织自动推荐 T/B/NK/Monocyte 等亚群注释）；
+   - **Task87**：一键串联“差异表达 → 通路富集（ORA）”组合流水线与内置人类 Hallmark / Reactome 核心基因集；
+   - **Task88**：批量效应自动诊断提示与火山图 Top Symbol 直接标注。
+
+## Task85 人类 Ensembl 基因 ID 离线自动注释（Gene Symbol / Gene Name）与报告集成
+
+按 [Task85 计划](../superpowers/plans/2026-11-28-task85-gene-id-annotation.md) 完成单个编号任务，起点 `fe7a4e1`：
+
+1. **离线 Ensembl → Gene Symbol / Gene Name 解析**：在 `src/bioagent/services/research.py` 新增 `_resolve_gene_annotations` 与 `_find_org_hs_sqlite`，自动剥离 `ENSG...` 版本后缀（如 `ENSG00000141510.15` → `ENSG00000141510`），结合内置人类核心基因表 `_CORE_HUMAN_ENSEMBL` 与本机 Bioconductor `org.Hs.eg.db` SQLite 库（`mode=ro` 只读批量查询）完成毫秒级基因符号与基因全称注释。
+2. **结果表、摘要与 HTML 报告全面展示 Gene Symbol**：`_annotate_csv_table` 为含 Ensembl ID 的 `differential.csv` 和 `significant.csv` 自动插入 `gene_symbol` 与 `gene_name` 列；`_enrich_summary` 在 `top_up` / `top_down` 中携带 `gene_symbol` 与 `gene_name`；`_top_features_section` 在 `report.html` 的 `Top Differentially Expressed Features` 表格新增 `Gene Symbol` 列。
+3. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **19 passed in 28.87s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
 ## Task84 生信数据清洗、GSM 元数据自动对齐、Top 生物学特征提炼与报告升级
 
 按 [Task84 计划](../superpowers/plans/2026-11-28-task84-bioinformatics-quality.md) 完成单个编号任务，起点 `6ad2daf`：

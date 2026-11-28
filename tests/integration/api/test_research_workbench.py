@@ -533,3 +533,52 @@ def test_gsm_metadata_alignment_dirty_row_filtering_and_top_hits_summary(workben
     assert len(state["summary"]["top_down"]) >= 3
     assert state["summary"]["top_up"][0]["feature_id"].startswith("GENE_")
     assert "Top Differentially Expressed Features" in outputs["report.html"].text
+
+
+def test_ensembl_gene_ids_are_annotated_with_symbols_in_tables_summary_and_report(workbench):
+    client, root, _ = workbench
+    samples = ["C1", "C2", "C3", "T1", "T2", "T3"]
+    ensembl_genes = [
+        "ENSG00000141510.15",  # TP53
+        "ENSG00000146648.9",   # EGFR
+        "ENSG00000133703",     # KRAS
+        "ENSG00000000003",     # TSPAN6
+        "ENSG00000012048.12",  # BRCA1
+        "ENSG00000136997",     # MYC
+    ] + [f"ENSG0000099{i:04d}" for i in range(1, 25)]
+
+    counts_lines = ["feature_id," + ",".join(samples)]
+    for idx, gid in enumerate(ensembl_genes):
+        if idx < 3:
+            vals = [str(20 + idx * 3 + i * 2) for i in range(3)] + [
+                str(240 + idx * 10 + i * 5) for i in range(3)
+            ]
+        elif idx < 6:
+            vals = [str(230 + idx * 8 + i * 5) for i in range(3)] + [
+                str(18 + idx * 2 + i * 2) for i in range(3)
+            ]
+        else:
+            base = 60 + (idx * 11) % 70
+            vals = [str(base + ((idx * 3 + i * 7) % 19)) for i in range(6)]
+        counts_lines.append(f"{gid}," + ",".join(vals))
+    meta = "sample_id,condition\n" + "\n".join(
+        f"{s},{'Control' if s.startswith('C') else 'Tumor'}" for s in samples
+    )
+    state, outputs = submit(
+        client,
+        root,
+        {"kind": "edger", "factor": "condition", "numerator": "Tumor", "denominator": "Control"},
+        {
+            "counts": ("counts.csv", "\n".join(counts_lines).encode("utf-8")),
+            "metadata": ("metadata.csv", meta.encode("utf-8")),
+        },
+    )
+    up_symbols = {item.get("gene_symbol") for item in state["summary"]["top_up"]}
+    down_symbols = {item.get("gene_symbol") for item in state["summary"]["top_down"]}
+    assert {"TP53", "EGFR", "KRAS"} <= up_symbols
+    assert {"TSPAN6", "BRCA1", "MYC"} <= down_symbols
+    diff_rows = list(csv.DictReader(outputs["differential.csv"].text.splitlines()))
+    tp53_row = next(r for r in diff_rows if r["feature_id"] == "ENSG00000141510.15")
+    assert tp53_row["gene_symbol"] == "TP53"
+    assert "TP53" in outputs["report.html"].text
+    assert "EGFR" in outputs["report.html"].text
