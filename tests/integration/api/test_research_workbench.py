@@ -603,3 +603,49 @@ def test_scrna_automatic_canonical_cell_type_annotation_and_report_table(workben
     assert "B cell" in report_text
     assert "CD3D" in report_text
     assert "MS4A1" in report_text
+
+
+def test_builtin_pathway_ora_automatically_enriches_differential_results_and_report(workbench):
+    client, root, _ = workbench
+    samples = ["C1", "C2", "C3", "T1", "T2", "T3"]
+    up_genes = ["EGFR", "KRAS", "BRAF", "MYC", "ERBB2"]
+    down_genes = ["BRCA1", "BRCA2", "RAD51", "ATM", "CHEK2"]
+    bg_genes = [f"GENE_BG_{i:03d}" for i in range(1, 41)]
+    all_genes = up_genes + down_genes + bg_genes
+
+    counts_lines = ["feature_id," + ",".join(samples)]
+    for idx, gid in enumerate(all_genes):
+        if gid in up_genes:
+            vals = [str(22 + idx * 2 + i * 2) for i in range(3)] + [
+                str(260 + idx * 12 + i * 6) for i in range(3)
+            ]
+        elif gid in down_genes:
+            vals = [str(250 + idx * 8 + i * 5) for i in range(3)] + [
+                str(20 + idx + i * 2) for i in range(3)
+            ]
+        else:
+            base = 70 + (idx * 13) % 60
+            vals = [str(base + ((idx * 5 + i * 7) % 17)) for i in range(6)]
+        counts_lines.append(f"{gid}," + ",".join(vals))
+    meta = "sample_id,condition\n" + "\n".join(
+        f"{s},{'Control' if s.startswith('C') else 'Tumor'}" for s in samples
+    )
+    state, outputs = submit(
+        client,
+        root,
+        {"kind": "edger", "factor": "condition", "numerator": "Tumor", "denominator": "Control"},
+        {
+            "counts": ("counts.csv", "\n".join(counts_lines).encode("utf-8")),
+            "metadata": ("metadata.csv", meta.encode("utf-8")),
+        },
+    )
+    top_pathways = state["summary"].get("top_pathways")
+    assert isinstance(top_pathways, list) and len(top_pathways) >= 2
+    by_name = {(item["pathway"], item["direction"]): item for item in top_pathways}
+    assert ("KEGG_EGFR_RAS_MAPK_SIGNALING", "up") in by_name
+    assert ("HALLMARK_DNA_REPAIR_HOMOLOGOUS_RECOMBINATION", "down") in by_name
+    assert by_name[("KEGG_EGFR_RAS_MAPK_SIGNALING", "up")]["overlap"] >= 4
+    report_html = outputs["report.html"].text
+    assert "Enriched Biological Pathways (ORA)" in report_html
+    assert "KEGG_EGFR_RAS_MAPK_SIGNALING" in report_html
+    assert "HALLMARK_DNA_REPAIR_HOMOLOGOUS_RECOMBINATION" in report_html

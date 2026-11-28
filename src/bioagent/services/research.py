@@ -426,18 +426,60 @@ _CORE_HUMAN_ENSEMBL: dict[str, tuple[str, str]] = {
     "ENSG00000000003": ("TSPAN6", "tetraspanin 6"),
     "ENSG00000000005": ("TNMD", "tenomodulin"),
     "ENSG00000012048": ("BRCA1", "BRCA1 DNA repair associated"),
+    "ENSG00000051180": ("RAD51", "RAD51 recombinase"),
     "ENSG00000075624": ("ACTB", "actin beta"),
+    "ENSG00000087088": ("BAX", "BCL2 associated X, apoptosis regulator"),
     "ENSG00000111640": ("GAPDH", "glyceraldehyde-3-phosphate dehydrogenase"),
     "ENSG00000121410": ("A1BG", "alpha-1-B glycoprotein"),
+    "ENSG00000124762": ("CDKN1A", "cyclin dependent kinase inhibitor 1A"),
+    "ENSG00000131747": ("TOP2A", "DNA topoisomerase II alpha"),
     "ENSG00000133703": ("KRAS", "KRAS proto-oncogene, GTPase"),
+    "ENSG00000135679": ("MDM2", "MDM2 proto-oncogene"),
     "ENSG00000136997": ("MYC", "MYC proto-oncogene, bHLH transcription factor"),
     "ENSG00000139618": ("BRCA2", "BRCA2 DNA repair associated"),
     "ENSG00000141510": ("TP53", "tumor protein p53"),
+    "ENSG00000141736": ("ERBB2", "erb-b2 receptor tyrosine kinase 2"),
     "ENSG00000146648": ("EGFR", "epidermal growth factor receptor"),
+    "ENSG00000148773": ("MKI67", "marker of proliferation Ki-67"),
+    "ENSG00000149311": ("ATM", "ATM serine/threonine kinase"),
     "ENSG00000157764": ("BRAF", "B-Raf proto-oncogene, serine/threonine kinase"),
     "ENSG00000171862": ("PTEN", "phosphatase and tensin homolog"),
+    "ENSG00000183765": ("CHEK2", "checkpoint kinase 2"),
 }
 _ENSEMBL_RE = re.compile(r"^(ENSG[0-9]{6,})(?:\.[0-9]+)?$", re.IGNORECASE)
+_BUILTIN_PATHWAYS: dict[str, tuple[str, ...]] = {
+    "HALLMARK_P53_PATHWAY": (
+        "TP53", "CDKN1A", "MDM2", "BAX", "GADD45A", "BBC3", "PMAIP1", "FAS", "DDB2", "CCNG1",
+        "PCNA", "PTEN",
+    ),
+    "KEGG_EGFR_RAS_MAPK_SIGNALING": (
+        "EGFR", "KRAS", "BRAF", "NRG1", "ERBB2", "ERBB3", "MAP2K1", "MAPK1", "MAPK3", "GRB2",
+        "SOS1", "MYC", "JUN",
+    ),
+    "HALLMARK_G2M_CELL_CYCLE_CHECKPOINT": (
+        "CDK1", "CCNB1", "CCNA2", "TOP2A", "MKI67", "AURKA", "AURKB", "PLK1", "BUB1", "CDC20",
+        "E2F1", "MYC",
+    ),
+    "HALLMARK_DNA_REPAIR_HOMOLOGOUS_RECOMBINATION": (
+        "BRCA1", "BRCA2", "RAD51", "ATM", "ATR", "CHEK1", "CHEK2", "PALB2", "PARP1", "XRCC1",
+        "FANCD2", "TP53",
+    ),
+    "HALLMARK_INFLAMMATORY_INTERFERON_RESPONSE": (
+        "STAT1", "IRF1", "ISG15", "IFIT1", "IFIT3", "MX1", "OAS1", "CXCL10", "CCL2", "IL6",
+        "TNF", "NFKB1",
+    ),
+    "HALLMARK_EPITHELIAL_MESENCHYMAL_TRANSITION": (
+        "VIM", "CDH2", "FN1", "SNAI1", "SNAI2", "TWIST1", "ZEB1", "MMP2", "MMP9", "COL1A1",
+        "COL1A2", "TGFB1",
+    ),
+    "HALLMARK_PI3K_AKT_MTOR_SIGNALING": (
+        "PIK3CA", "AKT1", "MTOR", "PTEN", "TSC1", "TSC2", "RPS6KB1", "EIF4EBP1", "FOXO3", "GSK3B",
+    ),
+    "HALLMARK_APOPTOSIS": (
+        "BCL2", "BAX", "BAK1", "CASP3", "CASP8", "CASP9", "CYCS", "BID", "XIAP", "MCL1", "FAS",
+        "PMAIP1",
+    ),
+}
 _CANONICAL_CELL_SIGNATURES: dict[str, tuple[str, ...]] = {
     "T cell": ("CD3D", "CD3E", "CD3G", "IL7R", "CCR7", "CD2", "TRAC", "LTB"),
     "CD8+ T / Cytotoxic T cell": ("CD8A", "CD8B", "GZMK", "GZMA", "CCL5"),
@@ -547,13 +589,143 @@ def _annotate_csv_table(path: Path, annotations: Mapping[str, tuple[str, str]]) 
     path.write_text(buf.getvalue(), encoding="utf-8")
 
 
+def _hypergeom_sf(k: int, n_universe: int, k_pathway: int, n_query: int) -> float:
+    import math
+
+    if k <= 0 or n_universe <= 0 or k_pathway <= 0 or n_query <= 0:
+        return 1.0
+    denom = math.comb(n_universe, n_query)
+    if denom == 0:
+        return 1.0
+    max_k = min(k_pathway, n_query)
+    num = sum(
+        math.comb(k_pathway, i) * math.comb(n_universe - k_pathway, n_query - i)
+        for i in range(k, max_k + 1)
+        if 0 <= n_query - i <= n_universe - k_pathway
+    )
+    return min(1.0, max(0.0, num / denom))
+
+
+def _bh_adjust(pvalues: list[float]) -> list[float]:
+    m = len(pvalues)
+    if m == 0:
+        return []
+    indexed = sorted(enumerate(pvalues), key=lambda x: x[1])
+    adjusted = [1.0] * m
+    running = 1.0
+    for rank_minus_1 in range(m - 1, -1, -1):
+        orig_idx, pval = indexed[rank_minus_1]
+        rank = rank_minus_1 + 1
+        running = min(running, pval * m / rank)
+        adjusted[orig_idx] = min(1.0, max(0.0, running))
+    return adjusted
+
+
+def _enrich_pathways(
+    directory: Path,
+    summary: dict[str, JsonValue],
+    universe_symbols: set[str],
+    up_symbols: set[str],
+    down_symbols: set[str],
+    alpha: float,
+) -> None:
+    import csv
+    import math
+
+    pathways_csv = directory / "pathways.csv"
+    if pathways_csv.is_file():
+        custom_hits: list[tuple[float, int, dict[str, JsonValue]]] = []
+        with pathways_csv.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                try:
+                    overlap = int(row.get("overlap") or 0)
+                    psize = int(row.get("pathway_size") or 0)
+                    pval = float(row.get("pvalue") or "nan")
+                    padj = float(row.get("padj") or "nan")
+                except ValueError:
+                    continue
+                if overlap <= 0 or not math.isfinite(padj):
+                    continue
+                pname = (row.get("pathway") or "").strip()
+                direction = (row.get("direction") or "").strip()
+                genes_str = (row.get("genes") or "").strip()
+                custom_hits.append((
+                    padj,
+                    -overlap,
+                    {
+                        "pathway": pname,
+                        "direction": direction,
+                        "overlap": overlap,
+                        "pathway_size": psize,
+                        "pvalue": round(pval, 6) if math.isfinite(pval) else 1.0,
+                        "padj": round(padj, 6),
+                        "genes": [g for g in genes_str.split(";") if g],
+                        "source": "custom_gmt",
+                    },
+                ))
+        custom_hits.sort(key=lambda x: (x[0], x[1]))
+        if custom_hits:
+            summary["top_pathways"] = [item for _, _, item in custom_hits[:10]]
+        return
+
+    if len(universe_symbols) < 5:
+        return
+    active_sets = {
+        name: sorted(set(genes) & universe_symbols)
+        for name, genes in _BUILTIN_PATHWAYS.items()
+        if len(set(genes) & universe_symbols) >= 2
+    }
+    if not active_sets:
+        return
+
+    builtin_hits: list[tuple[float, int, str, dict[str, JsonValue]]] = []
+    n_univ = len(universe_symbols)
+    for direction, query_set in (("up", up_symbols), ("down", down_symbols)):
+        if not query_set:
+            continue
+        n_query = len(query_set)
+        names_list = list(active_sets.keys())
+        overlaps_list: list[list[str]] = []
+        pvals: list[float] = []
+        for pname in names_list:
+            p_genes = active_sets[pname]
+            ov = sorted(set(p_genes) & query_set)
+            overlaps_list.append(ov)
+            pvals.append(_hypergeom_sf(len(ov), n_univ, len(p_genes), n_query))
+        padjs = _bh_adjust(pvals)
+        for pname, ov, pval, padj in zip(names_list, overlaps_list, pvals, padjs, strict=True):
+            if len(ov) >= 2 and (padj <= max(alpha, 0.1) or pval <= 0.05):
+                builtin_hits.append((
+                    padj,
+                    -len(ov),
+                    pname,
+                    {
+                        "pathway": pname,
+                        "direction": direction,
+                        "overlap": len(ov),
+                        "pathway_size": len(active_sets[pname]),
+                        "pvalue": round(pval, 6),
+                        "padj": round(padj, 6),
+                        "genes": list(ov),
+                        "source": "builtin_ora",
+                    },
+                ))
+    builtin_hits.sort(key=lambda x: (x[0], x[1], x[2]))
+    if builtin_hits:
+        summary["top_pathways"] = [item for _, _, _, item in builtin_hits[:10]]
+
+
 def _enrich_summary(directory: Path, summary: dict[str, JsonValue], alpha: float = 0.05) -> None:
     import csv
     import math
 
+    universe_symbols: set[str] = set()
+    up_symbols: set[str] = set()
+    down_symbols: set[str] = set()
     diff_path = directory / "differential.csv"
     if diff_path.is_file():
         all_fids: list[str] = []
+        valid_rows: list[tuple[str, float, float]] = []
         up_rows: list[tuple[float, float, str]] = []
         down_rows: list[tuple[float, float, str]] = []
         with diff_path.open(encoding="utf-8", newline="") as f:
@@ -566,7 +738,10 @@ def _enrich_summary(directory: Path, summary: dict[str, JsonValue], alpha: float
                     padj = float(row.get("padj") or "nan")
                 except ValueError:
                     continue
-                if not fid or not math.isfinite(lfc) or not math.isfinite(padj) or padj > alpha:
+                if not fid or not math.isfinite(lfc) or not math.isfinite(padj):
+                    continue
+                valid_rows.append((fid, lfc, padj))
+                if padj > alpha:
                     continue
                 if lfc > 0:
                     up_rows.append((padj, -lfc, fid))
@@ -576,6 +751,14 @@ def _enrich_summary(directory: Path, summary: dict[str, JsonValue], alpha: float
         if annotations:
             _annotate_csv_table(diff_path, annotations)
             _annotate_csv_table(directory / "significant.csv", annotations)
+        for fid, lfc, padj in valid_rows:
+            sym = annotations.get(fid, (fid, ""))[0].upper()
+            universe_symbols.add(sym)
+            if padj <= alpha:
+                if lfc > 0:
+                    up_symbols.add(sym)
+                elif lfc < 0:
+                    down_symbols.add(sym)
         up_rows.sort()
         down_rows.sort()
         summary["top_up"] = [
@@ -598,6 +781,7 @@ def _enrich_summary(directory: Path, summary: dict[str, JsonValue], alpha: float
             }
             for padj, lfc, fid in down_rows[:5]
         ]
+    _enrich_pathways(directory, summary, universe_symbols, up_symbols, down_symbols, alpha)
 
     markers_path = directory / "markers.csv"
     if markers_path.is_file():
@@ -729,6 +913,36 @@ def _cluster_annotations_section(summary: Mapping[str, JsonValue]) -> str:
     )
 
 
+def _top_pathways_section(summary: Mapping[str, JsonValue]) -> str:
+    raw = summary.get("top_pathways")
+    if not isinstance(raw, list):
+        return ""
+    items = [r for r in raw if isinstance(r, dict)]
+    if not items:
+        return ""
+    trs_list: list[str] = []
+    for r in items:
+        genes = r.get("genes")
+        genes_str = (
+            ", ".join(str(x) for x in genes) if isinstance(genes, list) else str(genes or "")
+        )
+        overlap_str = f"{r.get('overlap', '')}/{r.get('pathway_size', '')}"
+        trs_list.append(
+            f"<tr><td><code>{escape(str(r.get('pathway', '')))}</code></td>"
+            f"<td>{escape(str(r.get('direction', '')))}</td>"
+            f"<td>{escape(overlap_str)}</td>"
+            f"<td>{escape(str(r.get('pvalue', '')))}</td>"
+            f"<td>{escape(str(r.get('padj', '')))}</td>"
+            f"<td>{escape(genes_str)}</td></tr>"
+        )
+    return (
+        "<section><h2>Enriched Biological Pathways (ORA)</h2>"
+        "<table><thead><tr><th>Pathway</th><th>Direction</th><th>Overlap</th>"
+        "<th>P-value</th><th>Adjusted P-value</th><th>Matched Genes</th></tr></thead>"
+        f"<tbody>{''.join(trs_list)}</tbody></table></section>"
+    )
+
+
 def _top_features_section(summary: Mapping[str, JsonValue]) -> str:
     top_up = summary.get("top_up")
     top_down = summary.get("top_down")
@@ -810,11 +1024,12 @@ def _report(directory: Path, run: ResearchRun, summary: Mapping[str, JsonValue])
     method = _LABELS[run.plan.kind]
     paragraphs = "".join(f"<p>{escape(note)}</p>" for note in notes)
     top_section = _top_features_section(summary)
+    pathway_section = _top_pathways_section(summary)
     cluster_section = _cluster_annotations_section(summary)
     return (
         '<!DOCTYPE html><html lang="en"><meta charset="utf-8">'
         f"<title>{method}</title><body><h1>{method}</h1>"
-        f"{paragraphs}{top_section}{cluster_section}"
+        f"{paragraphs}{top_section}{pathway_section}{cluster_section}"
         f"<table>{rows}</table>{''.join(images)}</body></html>"
     )
 

@@ -2,6 +2,15 @@
 
 **最后更新：** 2026-11-28
 
+## Task87 内置核心生物学通路库与差异表达自动功能富集（ORA）及报告集成
+
+按 [Task87 计划](../superpowers/plans/2026-11-28-task87-builtin-pathway-ora.md) 完成单个编号任务，起点 `8b0130a`：
+
+1. **内置核心 Hallmark / KEGG 生物学通路基因集（`_BUILTIN_PATHWAYS`）**：在 `src/bioagent/services/research.py` 内置 8 条核心人类生物学信号通路（`HALLMARK_P53_PATHWAY`、`KEGG_EGFR_RAS_MAPK_SIGNALING`、`HALLMARK_G2M_CELL_CYCLE_CHECKPOINT`、`HALLMARK_DNA_REPAIR_HOMOLOGOUS_RECOMBINATION`、`HALLMARK_INFLAMMATORY_INTERFERON_RESPONSE`、`HALLMARK_EPITHELIAL_MESENCHYMAL_TRANSITION`、`HALLMARK_PI3K_AKT_MTOR_SIGNALING`、`HALLMARK_APOPTOSIS`），并扩充 `_CORE_HUMAN_ENSEMBL` 支持核心通路基因的 Ensembl ID 离线映射。
+2. **双模通路富集摘要与自动超几何检验（ORA）**：`_enrich_pathways` 优先读取用户自定义 `.gmt` 生成的 `pathways.csv`；当未上传 `.gmt` 时，自动对 `differential.csv` 中完成差异检验与 Gene Symbol 转换的上下调显著基因执行精确单侧超几何检验（`_hypergeom_sf`）与 Benjamini-Hochberg FDR 校正（`_bh_adjust`），将显著富集通路写入 `summary["top_pathways"]`。
+3. **HTML 报告新增通路富集表**：`_top_pathways_section` 在 `report.html` 中新增 `Enriched Biological Pathways (ORA)` 表格（含 Pathway、Direction、Overlap、P-value、Adjusted P-value、Matched Genes）。
+4. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **21 passed in 39.33s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
 ## Task86 单细胞自动细胞类型注释、内置标准 Marker 签名库与报告集成
 
 按 [Task86 计划](../superpowers/plans/2026-11-28-task86-scrna-cell-type-annotation.md) 完成单个编号任务，起点 `143cba5`：
