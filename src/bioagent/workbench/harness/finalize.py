@@ -17,7 +17,12 @@ from bioagent.models.call_budget import reserved_request
 from bioagent.models.usage import tracked_stream
 from bioagent.services.research import ResearchService
 from bioagent.workbench.harness.budget import output_options
-from bioagent.workbench.harness.claims import EvidenceResolver, FactReference, check_numeric_fact
+from bioagent.workbench.harness.claims import (
+    BULK_SUMMARY_FIELDS,
+    EvidenceResolver,
+    FactReference,
+    check_numeric_fact,
+)
 from bioagent.workbench.harness.contracts import AssistantStep, Frozen, strict_object
 from bioagent.workbench.models import Message, TurnStatus, WorkbenchError
 from bioagent.workbench.store import WorkbenchStore
@@ -92,7 +97,10 @@ def evidence_catalog(
             )
         specs.extend(
             ("analysis_summary.json", field, None, "count", None)
-            for field in ("samples", "input_genes", "retained_genes")
+            for field in (
+                BULK_SUMMARY_FIELDS if run.plan.kind in {"edger", "limma-voom"}
+                else ("samples", "input_genes", "retained_genes")
+            )
         )
         for artifact, field, row, unit, contrast in specs:
             if artifact not in names:
@@ -155,16 +163,94 @@ def target_runs(text: str) -> tuple[UUID, ...]:
     )
 
 
+def requests_preparation(text: str) -> bool:
+    """Starting scientific work is different from asking what an existing run found."""
+    if re.match(
+        r"\s*(?:(?:请|帮我|我想)\s*)?(?:分析|比较|解读|解释|查看|展示).{0,32}(?:结果|产物)|"
+        r"\s*(?:please\s+)?(?:analy[sz]e|compare|interpret|show).{0,40}\bresults?\b",
+        text, re.IGNORECASE,
+    ):
+        return False
+    if re.search(
+        r"(?:结果|产物|复现).*(?:一样吗|如何|怎样|怎么样|多少|是否|[?？])|"
+        r"(?:完成|跑完|结束).*(?:吗|[?？])|\b(?:completed|finished)\s*\?",
+        text, re.IGNORECASE,
+    ):
+        return False
+    return bool(re.match(
+        r"\s*(?:(?:现在|接下来|随后|然后|请|帮我|替我|麻烦你?|我想|我要|我想要|我需要|你能|能否)\s*)*"
+        r"(?:对(?:这个|该|当前)?(?:数据集|数据|矩阵|文件)\s*)?"
+        r"(?:做|进行|开展|开始|运行|执行|跑|画|绘制|生成|准备|拟定|设计|规划|分析|比较|复现|使用|用)|"
+        r"\s*(?:(?:please|can you|i want to)\s+)?"
+        r"(?:run|start|execute|perform|prepare|plan|generate|plot|reproduce|analy[sz]e)\b",
+        text, re.IGNORECASE,
+    ) and re.search(
+        r"差异|分析|火山|复现|DESeq|edgeR|limma|\b(?:analysis|run|volcano|reproduce)\b",
+        text, re.IGNORECASE,
+    ))
+
+
+def claims_completed_results(text: str) -> bool:
+    """A planning request cannot authorize fabricated completion or numerical findings."""
+    statistical_work = r"(?:差异(?:表达)?分析|统计分析|DESeq2?(?:分析)?|edgeR(?:分析)?|分析)"
+    pattern = (
+        rf"(?<![未没不])(?:已(?:经)?(?:成功|顺利)?(?:完成|运行|执行)|完成了)"
+        rf"(?:了|本次|全部|所有|整个|一轮|的|\s)*{statistical_work}|"
+        rf"{statistical_work}(?:任务|流程)?\s*(?:已(?:经)?(?:成功|顺利)?)?"
+        r"(?:完成|结束|成功)(?!后|前|时)|"
+        r"(?<![未没不])已(?:经)?生成(?:了)?(?:本次|新的|一张|\s)*(?:火山图|差异表达结果)|"
+        r"(?<![未没不])生成了(?:本次|新的|一张|\s)*火山图|火山图\s*已(?:经)?保存|"
+        r"(?:差异(?:表达)?|统计)分析结果(?:显示|表明)|"
+        r"结果(?:显示|表明)[^，,。;；\n]{0,32}(?:显著基因|上调|下调|Clu|logFC)|"
+        r"\d+\s*(?:个|条)?\s*(?:显著|差异)(?:表达)?基因|"
+        r"(?P<numeric>(?:FDR|logFC|log2FC|p[ _-]?value)\s*(?:为|是|=|:|：)\s*"
+        r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)|"
+        r"\b(?:analysis|results?|volcano plot)\s+(?:has\s+been|is|was)\s+"
+        r"(?:already\s+)?(?:completed|finished|generated)\b|"
+        r"\b(?:have|has)\s+(?:already\s+)?(?:completed|finished|generated)\s+"
+        r"(?:the\s+)?(?:analysis|results?|volcano plot)\b|"
+        r"\b\d+\s+(?:significant|differentially expressed)\s+genes?\b"
+    )
+    for match in re.finditer(pattern, text, re.IGNORECASE):
+        prefix = text[max(0, match.start() - 48):match.start()]
+        if re.search(
+            r"(?:没有|尚无|暂无|并无|不存在)(?:任何|当前|本次|可用的|可核验的|可验证的|一个|对应的)*$|"
+            r"\b(?:no|not|never|without)(?:\s+analysis)?\s*$", prefix, re.IGNORECASE,
+        ):
+            continue
+        if match.group("numeric") is not None:
+            suffix = text[match.end():match.end() + 32]
+            if re.search(r"(?:计划|拟设|建议|设定|设置|使用|采用|阈值)\s*$", prefix) or re.match(
+                r"\s*(?:作为|用作)(?:显著性)?阈值", suffix,
+            ):
+                continue
+        return True
+    return False
+
+
 def needs_facts(text: str) -> bool:
     """Scope the contract to result requests, not all turns in a research chat."""
+    if re.search(
+        r"(?:做完|跑完|完成|结束)(?:了)?(?:吗|没|没有|[?？])|"
+        r"(?:分析|比较|解释|解读|查看|展示).{0,32}(?:已有|已完成|本次|这次).{0,16}(?:结果|产物)|"
+        r"(?:已有|已完成)(?:的)?(?:结果|产物)", text, re.IGNORECASE,
+    ):
+        return True
+    if requests_preparation(text):
+        return False
+    if re.match(
+        r"\s*(?:(?:请问|我想知道|想了解|请解释)\s*)?(?:怎么|如何|怎样)|"
+        r"\s*(?:please\s+)?how\b", text, re.IGNORECASE,
+    ):
+        return False
     if re.search(
         r"是什么|什么意思|定义|解释概念|\bwhat (is|does)\b", text, flags=re.IGNORECASE
     ) and not re.search(r"结果|产物|本次|这次", text):
         return False
     return bool(
         re.search(
-            r"Clu|FDR|logFC|log2|Basal|结果|产物|复现|运行|完成|差异|显著|比较方向|"
-            r"\b(results?|artifacts?|fold.change|p.value|reproduc|completed|run)\b",
+            r"Clu|FDR|logFC|log2|Basal|结果|产物|完成|显著|比较方向|"
+            r"\b(results?|artifacts?|fold.change|p.value|completed)\b",
             text,
             flags=re.IGNORECASE,
         )
@@ -198,7 +284,8 @@ class Finalizer:
             except ValueError:
                 shape = {}
             scientific = (
-                needs_facts(user) or {"facts", "interpretation", "limitations"} <= shape.keys()
+                needs_facts(user) or claims_completed_results(step.content)
+                or {"facts", "interpretation", "limitations"} <= shape.keys()
             )
         resolver = EvidenceResolver(self.research, turn.conversation_id) if self.research else None
         fixed_targets = targets

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from bioagent.geo.models import GeoSource
+from bioagent.geo.models import GeoField, GeoSample, GeoSource
 from bioagent.geo.repository import GeoRepository
 from bioagent.geo.search_repository import GeoSearchRecord, GeoSearchRepository, GeoSearchStatus
 from bioagent.retrieval.contracts import DatasetSearchHit, DatasetSearchQuery, EvidenceRef
@@ -291,3 +291,86 @@ def test_large_source_keeps_requested_file_and_sample_labels_with_explicit_omiss
         assert context["omitted_candidates"] > 0
         assert context["omitted_fields"] > 0
         assert context["samples"][0]["accession"] == "GSM123456"
+
+
+def test_source_summarizes_all_sample_labels_before_truncating_detail_rows(tmp_path):
+    from bioagent.workbench.geo_context import source_context
+
+    with WorkbenchStore(tmp_path / "wb.sqlite") as store:
+        chat = store.create_conversation(store.create_project("RNA").id, "chat")
+        repository = GeoRepository(tmp_path / "geo")
+        state = source_record(chat.id)
+        source = GeoSource.model_validate(state["source"])
+        tissues = (["colorectal"] * 9 + ["lung"] * 10 + ["breast"] * 9
+                   + ["prostate"] * 9 + ["liver"] * 10)
+        samples = []
+        for index, tissue in enumerate(tissues):
+            tissue_label = GeoField(name="Sample_characteristics_ch1",
+                                    value=f"tissue: {tissue}", origin="SOFT")
+            fields = [tissue_label, GeoField(name="disease", value="carcinoma", origin="GEO")]
+            if index < 45:
+                fields.append(GeoField(name="condition", value="tumor", origin="GEO"))
+            samples.append(GeoSample(
+                accession=f"GSM{100000 + index}", title="long sample label " * 30,
+                characteristics=tuple(fields), fields=tuple(fields),
+            ))
+        state["source"] = source.model_copy(update={
+            "samples": tuple(samples),
+            "fields": tuple(GeoField(name="overall_design", value="long design " * 100,
+                                     origin="GEO") for _ in range(100)),
+        }).model_dump(mode="json")
+        repository.write_state("sources", source.id, state)
+        store.set_geo_source(chat.id, source.id)
+
+        context = source_context(store, repository, chat.id)
+        summary = context["sample_metadata_summary"]
+        assert summary["source"] == "persisted_geo_sample_metadata"
+        assert summary["sample_count"] == 47
+        assert summary["covers_all_samples"] is True
+        assert summary["statistical_analysis"] is False
+        fields = {row["name"]: row for row in summary["fields"]}
+        assert {row["value"]: row["sample_count"] for row in fields["tissue"]["values"]} == {
+            "colorectal": 9, "lung": 10, "breast": 9, "prostate": 9, "liver": 10,
+        }
+        assert fields["disease"]["values"] == [{"value": "carcinoma", "sample_count": 47}]
+        assert fields["condition"]["sample_count_with_value"] == 45
+        assert fields["condition"]["missing_sample_count"] == 2
+        assert "do not establish absence" in summary["interpretation_limit"]
+        assert len(context["samples"]) < 9
+        assert context["omitted_samples"] > 0
+        assert len(json.dumps(context, ensure_ascii=False).encode()) <= 16384
+
+
+def test_source_summary_bounds_high_cardinality_and_marks_omitted_labels(tmp_path):
+    from bioagent.workbench.geo_context import source_context
+
+    with WorkbenchStore(tmp_path / "wb.sqlite") as store:
+        chat = store.create_conversation(store.create_project("RNA").id, "chat")
+        repository = GeoRepository(tmp_path / "geo")
+        state = source_record(chat.id)
+        source = GeoSource.model_validate(state["source"])
+        names = ("tissue", "disease", "condition", "cell type", "treatment", "group",
+                 "diagnosis", "cell line", "sample type")
+        samples = tuple(GeoSample(
+            accession=f"GSM{100000 + index}",
+            characteristics=tuple(
+                GeoField(name=name, value=f"{index}_" + "标签" * 300, origin="GEO")
+                for name in names
+            ),
+        ) for index in range(100))
+        state["source"] = source.model_copy(update={"samples": samples}).model_dump(mode="json")
+        repository.write_state("sources", source.id, state)
+        store.set_geo_source(chat.id, source.id)
+        context = source_context(store, repository, chat.id)
+        summary = context["sample_metadata_summary"]
+        assert summary["covers_all_samples"] is True
+        assert summary["sample_count"] == 100
+        fields = {row["name"]: row for row in summary["fields"]}
+        assert {"tissue", "disease", "condition"}.issubset(fields)
+        assert fields["tissue"]["sample_count_with_value"] == 100
+        assert fields["tissue"]["distinct_value_count"] == 100
+        assert fields["tissue"]["omitted_value_count"] > 0
+        assert fields["tissue"]["truncated_values"] is True
+        assert summary["omitted_field_count"] > 0
+        assert len(json.dumps(summary, ensure_ascii=False).encode()) <= 4096
+        assert len(json.dumps(context, ensure_ascii=False).encode()) <= 16384

@@ -79,9 +79,24 @@ class GeoClient:
         return source.model_copy(update={"candidates": (*source.candidates, family)})
 
     def _fetch_soft(self, accession: str) -> str:
+        try:
+            return self._fetch_soft_part(accession, "all")
+        except GeoDiscoveryError as error:
+            if str(error) != "GEO_METADATA_TOO_LARGE":
+                raise
+        # A family may include a huge platform probe table that discovery never
+        # needs. Keep the same bound and fetch series and sample metadata only.
+        series = self._fetch_soft_part(accession, "self")
+        samples = self._fetch_soft_part(accession, "gsm")
+        combined = series + "\n" + samples
+        if len(combined.encode("utf-8")) > _MAX_METADATA_BYTES:
+            raise GeoDiscoveryError("GEO_METADATA_TOO_LARGE")
+        return combined
+
+    def _fetch_soft_part(self, accession: str, target: str) -> str:
         response = self._get(
             "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi",
-            params={"acc": accession, "targ": "all", "form": "text", "view": "quick"},
+            params={"acc": accession, "targ": target, "form": "text", "view": "quick"},
             headers={"Accept": "text/plain"},
         )
         try:

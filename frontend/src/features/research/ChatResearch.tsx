@@ -6,6 +6,12 @@ type Props = {
   api: ApiClient; chat: string; revision: number; busy: boolean; onRevise: () => void;
 };
 
+const mainFileLabels = new Map([
+  ["report.html", "查看分析报告"],
+  ["differential.csv", "差异表达结果"],
+  ["volcano.png", "查看火山图"],
+]);
+
 export function ChatResearch({ api, chat, revision, busy, onRevise }: Props) {
   const [run, setRun] = useState<ResearchRun | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -32,6 +38,9 @@ export function ChatResearch({ api, chat, revision, busy, onRevise }: Props) {
   }, [api, chat, revision, active]);
   if (!run?.chat_binding) return null;
   const binding = run.chat_binding;
+  const mainFiles = [...mainFileLabels.keys()].flatMap(name =>
+    run.artifacts.filter(file => file.name === name));
+  const otherFiles = run.artifacts.filter(file => !mainFileLabels.has(file.name));
   const decide = async (approve: boolean) => {
     setSubmitting(true);
     setError("");
@@ -61,7 +70,11 @@ export function ChatResearch({ api, chat, revision, busy, onRevise }: Props) {
     {run.status === "CANCELLED" && <p role="status">方案已暂停</p>}
     {run.error && <p role="alert">{run.error}</p>}
     {error && <p role="alert">{error}</p>}
-    {run.status === "COMPLETED" && <ul>{run.artifacts.map(file =>
-      <li key={file.name}><a href={api.researchArtifactUrl(chat, run.id, file.name)} target="_blank" rel="noreferrer">{file.name === "report.html" ? "查看分析报告" : file.name}</a></li>)}</ul>}
+    {run.status === "COMPLETED" && <>
+      {mainFiles.length > 0 && <ul>{mainFiles.map(file =>
+        <li key={file.name}><a href={api.researchArtifactUrl(chat, run.id, file.name)} target="_blank" rel="noreferrer">{mainFileLabels.get(file.name)}</a></li>)}</ul>}
+      {otherFiles.length > 0 && <details><summary>更多文件</summary><ul>{otherFiles.map(file =>
+        <li key={file.name}><a href={api.researchArtifactUrl(chat, run.id, file.name)} target="_blank" rel="noreferrer">{file.name}</a></li>)}</ul></details>}
+    </>}
   </section>;
 }

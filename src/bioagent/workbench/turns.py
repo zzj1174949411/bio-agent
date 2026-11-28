@@ -196,7 +196,12 @@ _GEO_TOOLS: tuple[dict[str, object], ...] = (
         "type": "function",
         "function": {
             "name": "plan_analysis",
-            "description": "Propose a bulk RNA-seq plan with the requested tool for approval.",
+            "description": (
+                "Propose a bulk RNA-seq plan with the requested tool for approval. "
+                "The registered DESeq2 workflow generates differential-expression tables "
+                "and figures/volcano_plot.png plus figures/volcano_plot.pdf after approved "
+                "execution; do not claim that volcano plotting is unavailable."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -490,7 +495,17 @@ class ConfiguredChatFactory:
                     "Describe scientific guidance separately from what this installation "
                     "can execute. If you cannot execute a requested step, state the missing "
                     "capability and give the next useful step. "
-                    "The plan_analysis action executes two-group bulk raw-count DESeq2. "
+                    "The plan_analysis action proposes two-group bulk raw-count DESeq2 "
+                    "for approval. The registered workflow generates differential tables, "
+                    "PCA, correlation heatmap, MA plot and volcano plots "
+                    "(figures/volcano_plot.png and figures/volcano_plot.pdf) after approved "
+                    "statistical execution. Plotting is included; a request for a volcano "
+                    "plot does not require a separate drawing capability. "
+                    "A request to start analysis is a preparation task, not a claim that "
+                    "results already exist. Check available data and grouping, use the "
+                    "planning tool when inputs are ready, and ask only about unresolved "
+                    "scientific choices. Current tool contracts override older assistant "
+                    "claims about unavailable methods or figures. "
                     "Use plan_research for registered research methods when the input "
                     "contract and observed packages support them. Installed packages alone "
                     "do not establish input suitability or an executable adapter. "

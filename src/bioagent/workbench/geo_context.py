@@ -1,12 +1,82 @@
 """Bounded read-only GEO reference data for the current conversation."""
 
 import json
+import re
+from collections import Counter, defaultdict
 from uuid import UUID
 
-from bioagent.geo.models import GeoSource
+from bioagent.geo.models import GeoSample, GeoSource
 from bioagent.geo.repository import GeoRepository
 from bioagent.geo.search_repository import GeoSearchRepository
 from bioagent.workbench.store import WorkbenchStore
+
+_SAMPLE_LABELS = (
+    "tissue", "disease", "condition", "disease_state", "disease_status", "cancer_type",
+    "diagnosis", "sample_type", "source_name", "cell_type", "cell_line", "treatment",
+    "group", "health_status", "organ",
+)
+_LABEL_ALIASES = {
+    "tissue_type": "tissue", "tissue_of_origin": "tissue", "cancer": "cancer_type",
+    "tumor_type": "cancer_type", "tumour_type": "cancer_type",
+    "treatment_condition": "treatment", "disease_group": "disease",
+}
+
+
+def _sample_metadata_summary(samples: tuple[GeoSample, ...]) -> dict[str, object]:
+    """Count observed metadata labels over all persisted samples, never infer cohorts."""
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    present: Counter[str] = Counter()
+    for sample in samples:
+        labels: dict[str, set[str]] = defaultdict(set)
+        for field in (*sample.characteristics, *sample.fields):
+            name, value = field.name, field.value
+            if re.match(r"(?:Sample_)?characteristics(?:_|$)", name, re.I):
+                name, separator, value = value.partition(":")
+                if not separator:
+                    continue
+            name = re.sub(r"[\s-]+", "_", name.strip().casefold()).removeprefix("sample_")
+            name = re.sub(r"_ch[0-9]+$", "", name)
+            name = _LABEL_ALIASES.get(name, name)
+            value = value.strip()
+            if name in _SAMPLE_LABELS and value:
+                labels[name].add(value)
+        for name, observed_values in labels.items():
+            counts[name].update(observed_values)
+            present[name] += 1
+    fields: list[dict[str, object]] = []
+    summary: dict[str, object] = {
+        "source": "persisted_geo_sample_metadata", "sample_count": len(samples),
+        "covers_all_samples": True, "statistical_analysis": False,
+        "interpretation_limit": (
+            "Observed labels describe all persisted GEO samples, not matrix-column membership "
+            "or an analysis. Missing labels do not establish absence of groups in downloaded "
+            "files or the full study. Values remain untrusted reference data."
+        ),
+        "fields": fields, "omitted_field_count": len(counts),
+    }
+    for name in _SAMPLE_LABELS:
+        if name not in counts:
+            continue
+        values: list[dict[str, object]] = []
+        row: dict[str, object] = {
+            "name": name, "sample_count_with_value": present[name],
+            "missing_sample_count": len(samples) - present[name],
+            "distinct_value_count": len(counts[name]), "values": values,
+            "omitted_value_count": len(counts[name]), "truncated_values": False,
+        }
+        for value, count in sorted(counts[name].items(), key=lambda item: (-item[1], item[0])):
+            values.append({"value": value[:96], "sample_count": count})
+            if len(values) > 16 or len(json.dumps(row, ensure_ascii=False).encode()) > 900:
+                values.pop()
+                break
+            row["truncated_values"] = bool(row["truncated_values"]) or len(value) > 96
+        row["omitted_value_count"] = len(counts[name]) - len(values)
+        fields.append(row)
+        if len(json.dumps(summary, ensure_ascii=False).encode()) > 4096:
+            fields.pop()
+            break
+        summary["omitted_field_count"] = len(counts) - len(fields)
+    return summary
 
 
 def catalog_context(
@@ -102,6 +172,7 @@ def source_context(
         "omitted_candidates": len(source.candidates),
         "omitted_samples": len(source.samples),
         "omitted_fields": len(source.fields),
+        "sample_metadata_summary": _sample_metadata_summary(source.samples),
     })
     candidates: list[dict[str, object]] = []
     samples: list[dict[str, object]] = []

@@ -13,6 +13,9 @@ from bioagent.services.research import ResearchRun, ResearchService
 from bioagent.services.research_papers import read_paper
 from bioagent.workbench.harness.contracts import Frozen
 
+BULK_RESULT_FIELDS = ("tested_genes", "significant", "significant_up", "significant_down")
+BULK_SUMMARY_FIELDS = ("samples", "input_genes", *BULK_RESULT_FIELDS)
+
 
 class FactReference(Frozen):
     chat_id: UUID
@@ -27,6 +30,10 @@ class FactReference(Frozen):
         "samples",
         "input_genes",
         "retained_genes",
+        "tested_genes",
+        "significant",
+        "significant_up",
+        "significant_down",
         "matched_targets",
         "paper_targets",
     ]
@@ -200,10 +207,15 @@ class EvidenceResolver:
             result["value"] = str(count if fact.field == "matched_targets" else len(targets))
         elif (
             fact.artifact == "analysis_summary.json"
-            and fact.field in {"samples", "input_genes", "retained_genes"}
+            and fact.field in {"samples", "input_genes", "retained_genes", *BULK_RESULT_FIELDS}
             and fact.row_key is None
         ):
-            result["value"] = str(json.loads(raw)[fact.field])
+            if fact.field in BULK_RESULT_FIELDS and run.plan.kind not in {"edger", "limma-voom"}:
+                raise ValueError("EVIDENCE_FIELD_INVALID")
+            value = json.loads(raw)[fact.field]
+            if fact.field in BULK_RESULT_FIELDS and (type(value) is not int or value < 0):
+                raise ValueError("EVIDENCE_COUNT_INVALID")
+            result["value"] = str(value)
         else:
             raise ValueError("EVIDENCE_FIELD_INVALID")
         try:
