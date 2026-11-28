@@ -104,7 +104,9 @@ def test_response_and_geo_background_claim_are_serialized(tmp_path, monkeypatch,
 @pytest.mark.parametrize("mode", ["valid", "expired", "changed", "unknown", "budget", "deny",
                                   "clarify_unknown", "time", "no_progress", "background_started",
                                   "background_unknown", "plan_unknown"])
-def test_mcp_approval_survives_restart_but_stale_authority_never_executes(tmp_path, mode):
+def test_mcp_approval_survives_restart_but_stale_authority_never_executes(
+    tmp_path, mode, monkeypatch
+):
     from datetime import UTC, datetime, timedelta
 
     calls = []
@@ -243,8 +245,8 @@ def test_mcp_approval_survives_restart_but_stale_authority_never_executes(tmp_pa
                 created.append(str(uuid4()))
                 return created[-1]
 
-            first.state.dependencies.turn_service.bind_analysis(
-                SimpleNamespace(create_run=create_run)
+            monkeypatch.setattr(
+                first.state.dependencies.analysis_service, "create_run", create_run
             )
             asyncio.run(
                 first.state.dependencies.turn_service._run_plan_action(

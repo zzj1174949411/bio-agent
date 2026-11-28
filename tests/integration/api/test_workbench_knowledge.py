@@ -14,6 +14,7 @@ from bioagent.knowledge.answers import AnswerService
 from bioagent.knowledge.store import KnowledgeError
 from bioagent.workbench.actions import parse_action
 from bioagent.workbench.models import TurnModelSnapshot
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.turns import PreparedChat, TurnService
 
@@ -224,8 +225,11 @@ def test_native_knowledge_completion_waits_for_persisted_observation(engine, tmp
             def forbidden(*args):
                 pytest.fail("completed knowledge must not resample or resubmit")
 
-            service = TurnService(reopened, forbidden)
-            service.bind_knowledge(WorkbenchKnowledge(reopened, answers))
+            service = TurnService(
+                reopened,
+                forbidden,
+                services=PlanningServices(knowledge=WorkbenchKnowledge(reopened, answers)),
+            )
             await service.start()
             recovered = reopened.get_turn(turn.id)
             request = uuid4()
@@ -258,10 +262,16 @@ def test_chat_mode_and_wiki_are_frozen_at_submission_and_persisted(tmp_path):
             chat = store.create_conversation(store.create_project("p").id, "c")
             assert chat.knowledge_mode == "rag"
             store.set_knowledge_selection(chat.id, (base,), mode="hybrid")
-            service = TurnService(store, lambda *_: PreparedChat(snapshot, stream))
-            service.bind_knowledge(SimpleNamespace(
-                snapshot=lambda _: (revision,), wiki_snapshot=lambda _: frozen_wiki,
-            ))
+            service = TurnService(
+                store,
+                lambda *_: PreparedChat(snapshot, stream),
+                services=PlanningServices(
+                    knowledge=SimpleNamespace(
+                        snapshot=lambda _: (revision,),
+                        wiki_snapshot=lambda _: frozen_wiki,
+                    )
+                ),
+            )
             await service.start()
             turn = await service.submit(chat.id, uuid4(), "question", uuid4())
             store.set_knowledge_selection(chat.id, (), mode="rag")
@@ -374,9 +384,10 @@ def test_chat_freezes_selection_and_model_and_revokes_history(engine, tmp_path):
             answers = AnswerService(engine, SimpleNamespace(), SimpleNamespace())
             bridge = WorkbenchKnowledge(store, answers)
             service = TurnService(
-                store, lambda *_: PreparedChat(fixed, stream, answer_model=MockModel())
+                store,
+                lambda *_: PreparedChat(fixed, stream, answer_model=MockModel()),
+                services=PlanningServices(knowledge=bridge),
             )
-            service.bind_knowledge(bridge)
             await service.start()
             turn = await service.submit(chat.id, uuid4(), "question", profile)
             store.set_knowledge_selection(chat.id, ())
@@ -437,9 +448,10 @@ def test_knowledge_turn_cancellation_and_queued_snapshot(engine, tmp_path, mode)
             answers = AnswerService(engine, SimpleNamespace(), SimpleNamespace())
             bridge = WorkbenchKnowledge(store, answers)
             service = TurnService(
-                store, lambda *_: PreparedChat(snapshot, stream, answer_model=Model())
+                store,
+                lambda *_: PreparedChat(snapshot, stream, answer_model=Model()),
+                services=PlanningServices(knowledge=bridge),
             )
-            service.bind_knowledge(bridge)
             await service.start()
             try:
                 turn = await service.submit(chat.id, uuid4(), "question", uuid4())

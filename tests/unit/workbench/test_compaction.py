@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 
 from bioagent.workbench.models import TurnModelSnapshot, TurnStatus, WorkbenchError
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 
 
@@ -30,7 +31,7 @@ def seed(store, count=15):
     return chat
 
 
-def factory(store):
+def factory(store, services=None):
     from unittest.mock import Mock
 
     from bioagent.models.profiles import ModelProfile
@@ -39,7 +40,7 @@ def factory(store):
     profiles = Mock()
     profile = ModelProfile(id=uuid4(), label="mock", **route().model_dump())
     profiles.get.return_value = profile
-    return ConfiguredChatFactory(profiles, workbench=store), profile.id
+    return ConfiguredChatFactory(profiles, workbench=store, services=services), profile.id
 
 
 class SummaryModel:
@@ -404,9 +405,10 @@ def test_external_authoritative_run_change_invalidates_candidate(tmp_path):
     with WorkbenchStore(tmp_path / "wb") as store:
         chat = seed(store)
         store.set_run_id(store.context_messages(chat.id)[0].turn_id, uuid4())
-        build, _ = factory(store)
         state = {"status": "AWAITING_APPROVAL", "approval": {"action": "pending"}}
-        build._run_reader = lambda run_id: state.copy()
+        build, _ = factory(
+            store, PlanningServices(analysis=SimpleNamespace(read_run=lambda run_id: state.copy()))
+        )
         with pytest.raises(WorkbenchError, match="COMPACTION_CONFLICT"):
             asyncio.run(
                 ContextCompactor(store).compact(

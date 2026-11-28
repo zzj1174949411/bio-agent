@@ -10,6 +10,7 @@ from bioagent.models.call_budget import BudgetCallback, CallBudget, budget_scope
 from bioagent.models.jev import JevClient, JevError
 from bioagent.workbench.harness.budget import HarnessLimitError, ProgressGuard
 from bioagent.workbench.models import TurnStatus
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 
 
@@ -106,8 +107,11 @@ def test_geo_mapping_ready_callback_uses_explicit_parent_budget(tmp_path, used, 
                         assert publish is not cancel
                 return run_id
 
-            service = TurnService(store, lambda *_: PreparedChat(snapshot, None, planner=object()),
-                                  analysis=SimpleNamespace(create_run=create_run))
+            service = TurnService(
+                store,
+                lambda *_: PreparedChat(snapshot, None, planner=object()),
+                services=PlanningServices(analysis=SimpleNamespace(create_run=create_run)),
+            )
             service.resume_geo_ready(
                 {
                     "prepare_mapping": True,

@@ -1,27 +1,18 @@
 import json
-import re
-from collections.abc import Mapping
-from types import MappingProxyType
-from typing import Annotated, Any
+from typing import Any
 
 from langchain_core.language_models.base import LanguageModelInput
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    ValidationError,
-    field_serializer,
-    field_validator,
-)
+from pydantic import BaseModel, ValidationError
 
+from bioagent.domain.planning import PlanningDatasetSummary as PlanningDatasetSummary
+from bioagent.domain.planning import validate_plan_summary
 from bioagent.domain.plans import AnalysisPlan
 from bioagent.models.call_budget import request_options
 from bioagent.models.usage import usage_scope
 
-_FACTOR_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*$")
 _SYSTEM_PROMPT = """You create a structured analysis plan for a trusted workflow.
 Only bulk RNA-seq two-group DESeq2 analysis is supported.
 The comparison direction is always numerator relative to denominator.
@@ -31,43 +22,6 @@ Never skip or bypass human approval.
 Never change or substitute the statistical method automatically.
 Return only the requested AnalysisPlan schema. Do not add execution instructions.
 """
-
-ObservedLevel = Annotated[
-    str,
-    Field(min_length=1, max_length=128, pattern=r"^[^\x00-\x1f\x7f]+$"),
-]
-
-
-class PlanningDatasetSummary(BaseModel):
-    """Minimal cleaned dataset metadata that may be sent to the planner."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    dataset_id: str = Field(min_length=36, max_length=36)
-    feature_count: int = Field(gt=0)
-    sample_count: int = Field(gt=0)
-    categorical_levels: Mapping[str, tuple[ObservedLevel, ...]]
-
-    @field_validator("categorical_levels")
-    @classmethod
-    def categorical_levels_must_be_clean(
-        cls, value: Mapping[str, tuple[str, ...]]
-    ) -> Mapping[str, tuple[str, ...]]:
-        for factor, levels in value.items():
-            if not _FACTOR_PATTERN.fullmatch(factor):
-                raise ValueError("categorical factor name is invalid")
-            if len(levels) != len(set(levels)):
-                raise ValueError("categorical levels must be unique")
-            if any(level != level.strip() for level in levels):
-                raise ValueError("categorical levels must not have surrounding whitespace")
-        return MappingProxyType(dict(value))
-
-    @field_serializer("categorical_levels")
-    def serialize_categorical_levels(
-        self, value: Mapping[str, tuple[str, ...]]
-    ) -> dict[str, tuple[str, ...]]:
-        return dict(value)
-
 
 class AnalysisPlanner:
     """Generate one schema-constrained plan and validate it against trusted metadata."""
@@ -106,7 +60,7 @@ class AnalysisPlanner:
             ]
             plan = self._invoke_and_validate(structured_model, retry_messages)
 
-        self._validate_dataset_semantics(plan=plan, summary=trusted_summary)
+        validate_plan_summary(plan, trusted_summary)
         return plan
 
     @staticmethod
@@ -154,27 +108,3 @@ class AnalysisPlanner:
             "Return one corrected AnalysisPlan. Sanitized validation details: "
             f"{details}"
         )
-
-    @staticmethod
-    def _validate_dataset_semantics(
-        *,
-        plan: AnalysisPlan,
-        summary: PlanningDatasetSummary,
-    ) -> None:
-        if plan.dataset_id != summary.dataset_id:
-            raise ValueError("plan dataset_id does not match dataset summary")
-
-        factor = plan.comparison.factor
-        if factor not in summary.categorical_levels:
-            raise ValueError("plan factor is not present in dataset summary")
-
-        observed_levels = summary.categorical_levels[factor]
-        if len(observed_levels) != 2 or len(set(observed_levels)) != 2:
-            raise ValueError("planning factor must have exactly two observed levels")
-
-        comparison_levels = {
-            plan.comparison.numerator,
-            plan.comparison.denominator,
-        }
-        if comparison_levels != set(observed_levels):
-            raise ValueError("plan comparison levels do not match observed levels")

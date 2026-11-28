@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from bioagent.api.app import create_app
 from bioagent.config import Settings
+from bioagent.workbench.services import PlanningServices
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "unit" / "knowledge"))
 from test_evidence import evidence_fixture  # noqa: E402, F401
@@ -188,9 +189,10 @@ def test_local_api_bundle_annotation_and_revocation(evidence_fixture, tmp_path):
 
             fixed = TurnModelSnapshot.model_validate(f.task.snapshot.model_dump())
             service = TurnService(
-                f.wb, lambda *_: PreparedChat(fixed, stream, answer_model=Model())
+                f.wb,
+                lambda *_: PreparedChat(fixed, stream, answer_model=Model()),
+                services=PlanningServices(knowledge=f.service.bridge),
             )
-            service.bind_knowledge(f.service.bridge)
             original_turns = deps.turn_service
             deps.turn_service = service
             f.wb.update_turn(f.turn.id, "RUNNING")

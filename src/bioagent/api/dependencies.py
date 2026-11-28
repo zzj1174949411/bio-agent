@@ -68,6 +68,7 @@ from bioagent.tools.registry import ToolRegistry
 from bioagent.workbench.knowledge import WorkbenchKnowledge
 from bioagent.workbench.models import EventKind, TurnStatus
 from bioagent.workbench.routing import IntentRouter
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.tool_loop import ToolLoop
 from bioagent.workbench.turns import ChatFactory, ConfiguredChatFactory, TurnService
@@ -145,7 +146,7 @@ class DependencyContainer:
     capabilities: CapabilityCatalog
     model_adapter: ModelAdapter
     workbench: WorkbenchStore
-    turn_service: TurnService
+    turn_service: TurnService = field(init=False)
     jev_settings: JevSettingsStore
     geo_repository: GeoRepository
     geo_search_repository: GeoSearchRepository
@@ -243,25 +244,6 @@ def build_dependencies(
     jev_transport = cast(httpx.AsyncBaseTransport | None, supplied.get("jev_transport"))
     jev_router = IntentRouter(jev_settings, JevClient(jev_transport), usage)
     gateway = ToolGateway(extension_store, mcp_client, workbench)
-    factory = cast(
-        ChatFactory,
-        supplied.get("chat_model_factory")
-        or ConfiguredChatFactory(
-            model_profiles,
-            gateway=gateway,
-            extension_store=extension_store,
-            adapter=model_adapter,
-            workbench=workbench,
-            input_context=MatrixService(settings.data_dir / "matrices.sqlite").context,
-        ),
-    )
-    turn_service = TurnService(
-        workbench,
-        factory,
-        tool_loop=ToolLoop(gateway, extension_store, workbench=workbench),
-        gateway=gateway,
-        intent_router=jev_router,
-    )
     project_root = Path(__file__).resolve().parents[3]
     errors: list[str] = []
 
@@ -283,18 +265,12 @@ def build_dependencies(
     if not isinstance(search_repository_value, GeoSearchRepository):
         raise TypeError("geo_search_repository override must be a GeoSearchRepository")
     search_repository = search_repository_value
-    turn_service.bind_geo_search_repository(search_repository)
-    if isinstance(factory, ConfiguredChatFactory):
-        factory.bind_geo_search_repository(search_repository)
     geo_repository_value = supplied.get("geo_repository") or GeoRepository(
         settings.data_dir / "sources", search_repository=search_repository
     )
     if not isinstance(geo_repository_value, GeoRepository):
         raise TypeError("geo_repository override must be a GeoRepository")
     geo_repository = geo_repository_value
-    turn_service.bind_geo_repository(geo_repository)
-    if isinstance(factory, ConfiguredChatFactory):
-        factory.bind_geo_repository(geo_repository)
     geo_repository.bind_search_repository(search_repository)
     _recover_orphaned_api_runs(
         run_repository,
@@ -508,7 +484,6 @@ def build_dependencies(
         capabilities=capabilities,
         model_adapter=model_adapter,
         workbench=workbench,
-        turn_service=turn_service,
         jev_settings=jev_settings,
         geo_repository=geo_repository,
         geo_search_repository=search_repository,
@@ -540,7 +515,6 @@ def build_dependencies(
         DESeq2Adapter(container),
         method_evidence_guard=workbench_knowledge.method_evidence_guard,
     )
-    turn_service.bind_analysis(analysis_service)
     container.research = ResearchService(
         settings.data_dir / "research", project_root, settings.rscript, job_runner
     )
@@ -551,12 +525,32 @@ def build_dependencies(
             and turn.input_revision == binding.input_revision
         ),
     )
-    turn_service.bind_research(container.research)
     capabilities.bind_research(container.research.registered_capabilities)
-    turn_service.bind_workflow_planner(WorkflowPlanner(container.workflows))
-    turn_service.bind_knowledge(workbench_knowledge)
-    turn_service.bind_geo(geo_service)
-    turn_service.bind_geo_search(geo_search_service)
+    services = PlanningServices(
+        analysis=analysis_service, research=container.research,
+        workflow_planner=WorkflowPlanner(container.workflows), knowledge=workbench_knowledge,
+    )
+    factory_value = supplied.get("chat_model_factory")
+    if factory_value is None:
+        factory: ChatFactory = ConfiguredChatFactory(
+            model_profiles, services=services, gateway=gateway, extension_store=extension_store,
+            adapter=model_adapter, workbench=workbench, geo_repository=geo_repository,
+            geo_search_repository=search_repository,
+            input_context=MatrixService(settings.data_dir / "matrices.sqlite").context,
+        )
+    elif isinstance(factory_value, ConfiguredChatFactory):
+        factory = factory_value.with_services(
+            services, geo_repository=geo_repository, geo_search_repository=search_repository,
+        )
+    else:
+        factory = cast(ChatFactory, factory_value)
+    turn_service = TurnService(
+        workbench, factory, services=services, geo=geo_service, geo_search=geo_search_service,
+        geo_repository=geo_repository, geo_search_repository=search_repository,
+        tool_loop=ToolLoop(gateway, extension_store, workbench=workbench),
+        gateway=gateway, intent_router=jev_router,
+    )
+    container.turn_service = turn_service
     geo_service.bind_event_sink(_workbench_geo_event_sink(workbench))
     geo_search_service.bind_event_sink(_workbench_geo_event_sink(workbench))
     geo_service.bind_ready_sink(turn_service.resume_geo_ready)

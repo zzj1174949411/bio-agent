@@ -208,6 +208,7 @@ def test_offline_trajectory(case, tmp_path, monkeypatch, record_property):
             "test_mcp_approval_survives_restart_but_stale_authority_never_executes",
             tmp_path,
             "expired",
+            monkeypatch,
         )
     elif scenario == "unknown_write":
         invoke(

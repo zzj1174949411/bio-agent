@@ -12,6 +12,7 @@ from pydantic import SecretStr
 
 from bioagent.workbench.events import encode_sse, event_cursor, stream_events
 from bioagent.workbench.models import Message, Turn, TurnModelSnapshot, TurnStatus
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.turns import Clarification, ConfiguredChatFactory, PreparedChat, TurnService
 from bioagent.workflows.constraints import ToolConstraintError
@@ -593,7 +594,6 @@ def test_research_capabilities_visible_before_any_geo_selection(monkeypatch):
             yield SimpleNamespace(content="可准备论文方案", tool_calls=[])
 
     monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Mock(return_value=Model()))
-    factory = ConfiguredChatFactory(profiles)
     research = Mock()
     research.capabilities.return_value = {
         "registered": [{"method": "paper"}, {"method": "limma-voom"}],
@@ -615,7 +615,7 @@ def test_research_capabilities_visible_before_any_geo_selection(monkeypatch):
         },
     )
     research.latest.return_value = result
-    factory._research = research
+    factory = ConfiguredChatFactory(profiles, services=PlanningServices(research=research))
     prepared = factory(profile.id, None)
     now = datetime.now(UTC)
     question = Message(
@@ -756,7 +756,7 @@ def test_geo_ready_resume_uses_the_current_turn_goal(goal):
             return str(uuid4())
 
     store, analysis = Store(), Analysis()
-    service = TurnService(store, lambda *_: None, analysis=analysis)  # type: ignore[arg-type]
+    service = TurnService(store, lambda *_: None, services=PlanningServices(analysis=analysis))  # type: ignore[arg-type]
     service.resume_geo_ready(
         {
             "dataset_id": "dataset-1",

@@ -15,6 +15,7 @@ from bioagent.knowledge.retrieval_models import AskRequest
 from bioagent.knowledge.store import KnowledgeError
 from bioagent.models.profiles import ModelSnapshot
 from bioagent.workbench.knowledge import WorkbenchKnowledge
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 
 
@@ -515,8 +516,11 @@ def test_frozen_bundle_turn_never_calls_chat_or_execution(evidence_fixture, revo
             )
 
     snapshot = TurnModelSnapshot.model_validate(f.task.snapshot.model_dump())
-    service = TurnService(f.wb, lambda *_: PreparedChat(snapshot, stream, answer_model=Model()))
-    service.bind_knowledge(f.service.bridge)
+    service = TurnService(
+        f.wb,
+        lambda *_: PreparedChat(snapshot, stream, answer_model=Model()),
+        services=PlanningServices(knowledge=f.service.bridge),
+    )
 
     async def scenario():
         nonlocal current

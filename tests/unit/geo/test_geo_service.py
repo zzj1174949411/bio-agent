@@ -30,6 +30,7 @@ from bioagent.geo.transport import GeoTransportError
 from bioagent.retrieval.contracts import DatasetSearchHit, DatasetSearchQuery, EvidenceRef
 from bioagent.workbench.actions import GeoImportAction, GeoLookupAction
 from bioagent.workbench.models import Conversation, Message, Turn, WorkbenchError
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.turns import TurnService
 
 
@@ -574,7 +575,7 @@ def test_ready_handoff_creates_approval_run_without_statistical_attempt() -> Non
             return str(uuid4())
 
     store, analysis = Store(), Analysis()
-    service = TurnService(store, lambda *_: None, analysis=analysis)  # type: ignore[arg-type]
+    service = TurnService(store, lambda *_: None, services=PlanningServices(analysis=analysis))  # type: ignore[arg-type]
     service.resume_geo_ready(
         {
             "dataset_id": "dataset-1",

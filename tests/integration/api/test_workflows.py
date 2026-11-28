@@ -10,7 +10,9 @@ from bioagent.api.app import create_app
 from bioagent.config import Settings
 
 
-def test_catalog_and_constraint_check_are_read_only(tmp_path: Path) -> None:
+def test_catalog_and_constraint_check_are_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     app = create_app(Settings(
         _env_file=None, deepseek_api_key=None,
         data_dir=tmp_path / "data", runs_dir=tmp_path / "runs",
@@ -18,6 +20,8 @@ def test_catalog_and_constraint_check_are_read_only(tmp_path: Path) -> None:
         workbench_db=tmp_path / "workbench.sqlite",
     ))
     with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        # Exercise unavailable research tools regardless of locally installed R packages.
+        monkeypatch.setattr(app.state.dependencies.research._runner, "package_versions", lambda: {})
         root = "/api/v1/workflows"
         assert client.post(f"{root}/tool-check", json={
             "constraint": {"mode": "auto"},

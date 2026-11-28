@@ -5,6 +5,7 @@ import pytest
 from bioagent.workbench.harness.contracts import AssistantStep, Observation, ToolCall
 from bioagent.workbench.harness.protocol import validate_history
 from bioagent.workbench.models import TurnStatus
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 
 
@@ -37,7 +38,9 @@ def test_plan_creation_crash_before_run_binding_is_unknown_write(tmp_path, crash
             raise Crash()
 
         service = TurnService(
-            store, lambda *_: None, analysis=SimpleNamespace(create_run=create_run)
+            store,
+            lambda *_: None,
+            services=PlanningServices(analysis=SimpleNamespace(create_run=create_run)),
         )
         store.set_run_id = crash
         action = PlanAnalysisAction(kind="plan_analysis", dataset_id=dataset, goal="compare groups")
@@ -106,8 +109,13 @@ def test_existing_scientific_job_is_reconciled_without_resubmission(tmp_path):
             def forbidden(*args, **kwargs):
                 pytest.fail("resume must not prepare a new model or statistical job")
 
-            service = TurnService(store, forbidden)
-            service.bind_analysis(SimpleNamespace(read_run=read, create_run=forbidden))
+            service = TurnService(
+                store,
+                forbidden,
+                services=PlanningServices(
+                    analysis=SimpleNamespace(read_run=read, create_run=forbidden)
+                ),
+            )
             await service.start()
             with pytest.raises(ValueError, match="APPROVAL_REQUIRED"):
                 await service.resume(turn.id, 0, uuid4())

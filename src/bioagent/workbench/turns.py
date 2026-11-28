@@ -7,6 +7,7 @@ import time
 from collections import Counter, deque
 from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import aclosing, contextmanager, suppress
+from copy import copy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,7 +37,7 @@ from bioagent.models.diagnostics import diagnose
 from bioagent.models.store import ModelProfileStore
 from bioagent.models.usage import tracked_stream
 from bioagent.retrieval.contracts import DatasetSearchQuery
-from bioagent.services.research import PaperPlan, ResearchError, ResearchService
+from bioagent.services.research import PaperPlan, ResearchError
 from bioagent.workbench.acquisition import (
     accessions,
     choose_candidates,
@@ -69,7 +70,6 @@ from bioagent.workbench.geo_context import catalog_context, source_context
 from bioagent.workbench.harness.budget import HarnessLimitError
 from bioagent.workbench.harness.contracts import AssistantStep, Observation, ProtocolMessage
 from bioagent.workbench.harness.protocol import StepAccumulator
-from bioagent.workbench.knowledge import WorkbenchKnowledge
 from bioagent.workbench.models import (
     Message,
     Turn,
@@ -79,12 +79,13 @@ from bioagent.workbench.models import (
     WorkbenchError,
 )
 from bioagent.workbench.routing import IntentRouter, RouteInputs, StreamMode
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.tool_loop import ToolLoop, TurnBudget
 from bioagent.workbench.workflow_actions import PlanWorkflowAction, planning_tool
 from bioagent.workflows.constraints import ToolConstraint, ToolConstraintError, requested_tool
 from bioagent.workflows.models import WorkflowConflict
-from bioagent.workflows.planner import WorkflowPlanner, wants_workflow
+from bioagent.workflows.planner import wants_workflow
 
 
 @dataclass(frozen=True)
@@ -351,6 +352,7 @@ class ConfiguredChatFactory:
         self,
         profiles: ModelProfileStore,
         *,
+        services: PlanningServices | None = None,
         gateway: ToolGateway | None = None,
         extension_store: SkillStore | None = None,
         adapter: ModelAdapter | None = None,
@@ -359,6 +361,7 @@ class ConfiguredChatFactory:
         geo_repository: GeoRepository | None = None,
         input_context: Callable[[str], dict[str, Any] | None] | None = None,
     ) -> None:
+        self._services = services or PlanningServices()
         self._profiles = profiles
         self._gateway = gateway
         self._extension_store = extension_store
@@ -367,25 +370,32 @@ class ConfiguredChatFactory:
         self._geo_search_repository = geo_search_repository
         self._geo_repository = geo_repository
         self._input_context = input_context
-        self._run_reader: Callable[[str], dict[str, Any]] | None = None
-        self._workflow_planner: WorkflowPlanner | None = None
-        self._research: ResearchService | None = None
-        self._workflow_knowledge: WorkbenchKnowledge | None = None
 
-    def bind_geo_search_repository(self, repository: GeoSearchRepository) -> None:
-        self._geo_search_repository = repository
+    @property
+    def services(self) -> PlanningServices:
+        return self._services
 
-    def bind_geo_repository(self, repository: GeoRepository) -> None:
-        self._geo_repository = repository
+    def with_services(
+        self, services: PlanningServices, *,
+        geo_repository: GeoRepository | None = None,
+        geo_search_repository: GeoSearchRepository | None = None,
+    ) -> "ConfiguredChatFactory":
+        configured = copy(self)
+        configured._services = services
+        if geo_repository is not None:
+            configured._geo_repository = geo_repository
+        if geo_search_repository is not None:
+            configured._geo_search_repository = geo_search_repository
+        return configured
 
     def _chat_tools(self, knowledge: bool = False) -> list[dict[str, object]]:
         tools = [tool for tool in (_GEO_TOOLS if knowledge else _GEO_TOOLS[1:])
                  if self._workbench or cast(dict[str, object], tool["function"])["name"] != (
                      "read_context_record"
                  )]
-        if self._workflow_planner is not None:
+        if self.services.workflow_planner is not None:
             tools.append(planning_tool())
-        if self._research is not None:
+        if self.services.research is not None:
             tools.append(_research_tool())
         return tools
 
@@ -624,7 +634,7 @@ class ConfiguredChatFactory:
                     "the validated data and analysis approval.\n"
                     + json.dumps(source, ensure_ascii=False, sort_keys=True)
                 )))
-        if mode != "memory" and latest_user and self._research is not None:
+        if mode != "memory" and latest_user and self.services.research is not None:
             native_research = False
             if self._workbench:
                 try:
@@ -644,10 +654,10 @@ class ConfiguredChatFactory:
                 )
 
                 if needs_facts(latest_user.content):
-                    catalog = evidence_catalog(self._research, latest_user.conversation_id,
+                    catalog = evidence_catalog(self.services.research, latest_user.conversation_id,
                                                targets=target_runs(latest_user.content))
                     prompt.append(SystemMessage(content=candidate_instruction(catalog)))
-            research_run = self._research.latest(latest_user.conversation_id)
+            research_run = self.services.research.latest(latest_user.conversation_id)
             if research_run is not None:
                 summary = dict(research_run.summary or {})
                 comparisons = summary.get("figure_comparisons")
@@ -684,13 +694,13 @@ class ConfiguredChatFactory:
                 "If a required package is missing, explain the dependency and request its "
                 "installation. A package installation must be rechecked before execution.\n"
                 + json.dumps(
-                    self._research.capabilities(), ensure_ascii=False, sort_keys=True,
+                    self.services.research.capabilities(), ensure_ascii=False, sort_keys=True,
                 )[:18_000]
             )))
-        if mode != "memory" and latest_user and self._workflow_planner is not None:
-            workflow = self._workflow_planner.context(latest_user.conversation_id)
+        if mode != "memory" and latest_user and self.services.workflow_planner is not None:
+            workflow = self.services.workflow_planner.context(latest_user.conversation_id)
             workflow_reference: dict[str, object] = {"workflow": workflow}
-            if self._workflow_knowledge and self._workbench and (
+            if self.services.knowledge and self._workbench and (
                 mode == "evidence_workflow" or wants_workflow(latest_user.content)
             ):
                 try:
@@ -702,7 +712,7 @@ class ConfiguredChatFactory:
                     if mode == "evidence_workflow" and selected_turn.derived_method_evidence_id:
                         bundle_ids = (selected_turn.derived_method_evidence_id,)
                     if bundle_ids:
-                        hits = self._workflow_knowledge.resolve_bundles(
+                        hits = self.services.knowledge.resolve_bundles(
                             latest_user.conversation_id, bundle_ids
                         )
                         workflow_reference["evidence_bundle_ids"] = [
@@ -754,14 +764,15 @@ class ConfiguredChatFactory:
             from dataclasses import replace
 
             authority = self._workbench.compactions.authority(latest_user.conversation_id)
-            if self._run_reader:
+            run_reader = getattr(self.services.analysis, "read_run", None)
+            if callable(run_reader):
                 state = json.loads(authority)
                 facts = []
                 for reference in state["turn_references"]:
                     if not reference.get("run_id"):
                         continue
                     try:
-                        run = self._run_reader(reference["run_id"])
+                        run = run_reader(reference["run_id"])
                     except Exception:
                         facts.append({"run_id": reference["run_id"], "unavailable": True})
                         continue
@@ -899,8 +910,8 @@ class ConfiguredChatFactory:
                 latest_user.turn_id).harness_version == "v2")
             if is_native and not native_tools and mode not in {"plain", "memory"}:
                 raise WorkbenchError("HARNESS_PROTOCOL_UNSUPPORTED")
-            if mode != "memory" and self._research is not None:
-                await asyncio.to_thread(self._research.refresh_capabilities)
+            if mode != "memory" and self.services.research is not None:
+                await asyncio.to_thread(self.services.research.refresh_capabilities)
             selected_bases = latest_user.knowledge_base_ids if latest_user else ()
             turn_model = action_model
             tools = self._chat_tools() + mcp_tools if native_tools else []
@@ -1135,7 +1146,7 @@ class TurnService:
         prepare: ChatFactory,
         *,
         workers: int = 2,
-        analysis: object | None = None,
+        services: PlanningServices | None = None,
         geo: GeoConversationService | None = None,
         geo_search: GeoSearchConversationService | None = None,
         geo_search_repository: GeoSearchRepository | None = None,
@@ -1146,6 +1157,11 @@ class TurnService:
     ) -> None:
         if not 1 <= workers <= 8:
             raise ValueError("invalid chat worker count")
+        self._services = services or (
+            prepare.services if isinstance(prepare, ConfiguredChatFactory) else PlanningServices()
+        )
+        if isinstance(prepare, ConfiguredChatFactory) and prepare.services is not self._services:
+            raise ValueError("CHAT_SERVICES_MISMATCH")
         self.store = store
         self._prepare = prepare
         self._worker_count = workers
@@ -1156,7 +1172,6 @@ class TurnService:
         self._running: dict[UUID, asyncio.Task[None]] = {}
         self._compacting: set[asyncio.Task[Any]] = set()
         self._closed = False
-        self._analysis = analysis
         self._geo = geo
         self._geo_search = geo_search
         self._geo_search_repository = geo_search_repository
@@ -1165,24 +1180,6 @@ class TurnService:
         self._gateway = gateway
         self._intent_router = intent_router
         self._turn_skills: dict[UUID, tuple[SkillSnapshot, ...]] = {}
-        self._knowledge: WorkbenchKnowledge | None = None
-        self._workflow_planner: WorkflowPlanner | None = None
-        self._research: ResearchService | None = None
-
-    def bind_knowledge(self, knowledge: WorkbenchKnowledge) -> None:
-        self._knowledge = knowledge
-        if isinstance(self._prepare, ConfiguredChatFactory):
-            self._prepare._workflow_knowledge = knowledge
-
-    def bind_workflow_planner(self, planner: WorkflowPlanner) -> None:
-        self._workflow_planner = planner
-        if isinstance(self._prepare, ConfiguredChatFactory):
-            self._prepare._workflow_planner = planner
-
-    def bind_research(self, research: ResearchService) -> None:
-        self._research = research
-        if isinstance(self._prepare, ConfiguredChatFactory):
-            self._prepare._research = research
 
     def preview_context(
         self, conversation_id: UUID, text: str, dataset_ids: tuple[UUID, ...],
@@ -1208,12 +1205,6 @@ class TurnService:
             selected, (*context_history(self.store, chat.id), draft)
         )
 
-    def bind_analysis(self, analysis: object) -> None:
-        self._analysis = analysis
-        reader = getattr(analysis, "read_run", None)
-        if isinstance(self._prepare, ConfiguredChatFactory) and callable(reader):
-            self._prepare._run_reader = reader
-
     async def compact_context(
         self, conversation_id: UUID, profile_id: UUID | None,
     ) -> dict[str, Any]:
@@ -1238,22 +1229,9 @@ class TurnService:
             if task:
                 self._compacting.discard(task)
 
-    def bind_geo(self, geo: GeoConversationService) -> None:
-        self._geo = geo
-
-    def bind_geo_search(self, geo_search: GeoSearchConversationService) -> None:
-        self._geo_search = geo_search
-
-    def bind_geo_repository(self, repository: GeoRepository) -> None:
-        self._geo_repository = repository
-
-    def bind_geo_search_repository(self, repository: GeoSearchRepository) -> None:
-        self._geo_search_repository = repository
-
-    def bind_tool_loop(self, tool_loop: ToolLoop, gateway: ToolGateway | None = None) -> None:
-        self._tool_loop = tool_loop
-        if gateway is not None:
-            self._gateway = gateway
+    @property
+    def services(self) -> PlanningServices:
+        return self._services
 
     def _revoke_turn_approvals(self, turn_id: UUID) -> None:
         if self._gateway is not None:
@@ -1320,7 +1298,7 @@ class TurnService:
             turn = self.store.get_turn(turn_id)
         except (ValueError, TypeError):
             return
-        if turn.run_id is not None or self._analysis is None:
+        if turn.run_id is not None or self.services.analysis is None:
             return
         messages = self.store.list_messages(turn.conversation_id, limit=20).items
         goal = next(
@@ -1456,20 +1434,20 @@ class TurnService:
             bases = conversation.selected_knowledge_base_ids
             bundle_ids = conversation.selected_evidence_bundle_ids
             if bundle_ids:
-                if self._knowledge is None:
+                if self.services.knowledge is None:
                     raise WorkbenchError("KNOWLEDGE_NOT_SELECTED")
                 hits = await asyncio.to_thread(
-                    self._knowledge.resolve_bundles, conversation_id, bundle_ids
+                    self.services.knowledge.resolve_bundles, conversation_id, bundle_ids
                 )
                 bases = tuple(dict.fromkeys(h.reference.base_id for h in hits))
             revisions = (
-                await asyncio.to_thread(self._knowledge.snapshot, bases)
-                if self._knowledge and bases
+                await asyncio.to_thread(self.services.knowledge.snapshot, bases)
+                if self.services.knowledge and bases
                 else ()
             )
             wiki_snapshot = (
-                await asyncio.to_thread(self._knowledge.wiki_snapshot, bases)
-                if self._knowledge and bases and conversation.knowledge_mode == "hybrid"
+                await asyncio.to_thread(self.services.knowledge.wiki_snapshot, bases)
+                if self.services.knowledge and bases and conversation.knowledge_mode == "hybrid"
                 else ()
             )
             if selected is None:
@@ -1528,9 +1506,9 @@ class TurnService:
                     )
                     status = str(state.get("status", "UNKNOWN"))
                 else:
-                    if self._knowledge is None:
+                    if self.services.knowledge is None:
                         raise WorkbenchError("KNOWLEDGE_UNAVAILABLE")
-                    status = self._knowledge.task(turn.conversation_id, turn.id).status
+                    status = self.services.knowledge.task(turn.conversation_id, turn.id).status
                 return reconcile_background(self.store, turn_id, expected_revision,
                                             client_request_id, status)
             prepared = await asyncio.to_thread(self._prepare, turn.profile_id, turn.model_snapshot)
@@ -1671,7 +1649,9 @@ class TurnService:
                 if final is not None:
                     from bioagent.workbench.harness.finalize import Finalizer
 
-                    await Finalizer(self.store, self._research).finish(turn.id, final, job.model)
+                    await Finalizer(self.store, self.services.research).finish(
+                        turn.id, final, job.model
+                    )
                     return
             current_user = self._current_user(turn)
             resumed = turn.input_revision > 0 or turn.recovery_revision > 0
@@ -1684,7 +1664,7 @@ class TurnService:
                 return
             frozen_default = bool(
                 turn.frozen_evidence_bundle_ids and current_user
-                and not (self._workflow_planner and wants_workflow(current_user.content))
+                and not (self.services.workflow_planner and wants_workflow(current_user.content))
             )
             if (
                 current_user is not None and not current_user.dataset_ids and not frozen_default
@@ -1722,7 +1702,7 @@ class TurnService:
                 updated = await self._intent_router.route(
                     self.store, RouteInputs(
                         turn, current_user, bool(self._prior_chat(turn)),
-                        self._workflow_planner is not None,
+                        self.services.workflow_planner is not None,
                         search is not None and search.status == GeoSearchStatus.AWAITING_SELECTION,
                     ), chat.project_id,
                 )
@@ -1878,7 +1858,7 @@ class TurnService:
                         candidate = self.store.harness.saved_final(turn.id)
                         if candidate is None:
                             raise WorkbenchError("MODEL_STEP_MISSING")
-                        await Finalizer(self.store, self._research).finish(
+                        await Finalizer(self.store, self.services.research).finish(
                             turn.id, candidate, job.model)
                         return
                 finally:
@@ -1928,7 +1908,7 @@ class TurnService:
                         await self._run_research_action(turn, action)
                         return
                     elif isinstance(action, PlanAnalysisAction):
-                        if self._analysis is None:
+                        if self.services.analysis is None:
                             raise WorkbenchError("ANALYSIS_UNAVAILABLE")
                         await self._run_plan_action(turn, action, job.model.planner)
                         return
@@ -1991,7 +1971,7 @@ class TurnService:
                             await self._run_research_action(turn, action)
                             return
                         elif isinstance(action, PlanAnalysisAction):
-                            if self._analysis is None:
+                            if self.services.analysis is None:
                                 raise WorkbenchError("ANALYSIS_UNAVAILABLE")
                             await self._run_plan_action(turn, action, job.model.planner)
                             return
@@ -2033,9 +2013,9 @@ class TurnService:
     async def _run_knowledge(
         self, turn: Turn, action: KnowledgeAskAction, prepared: PreparedChat
     ) -> None:
-        if self._knowledge is None:
+        if self.services.knowledge is None:
             raise WorkbenchError("KNOWLEDGE_UNAVAILABLE")
-        await self._knowledge.run(turn, action, prepared.answer_model)
+        await self.services.knowledge.run(turn, action, prepared.answer_model)
 
     @staticmethod
     def _visible_chat(message: Message) -> bool:
@@ -2111,11 +2091,11 @@ class TurnService:
     async def _prepare_evidence_workflow(
         self, turn: Turn, user: Message, model: PreparedChat,
     ) -> Turn | None:
-        if self._knowledge is None:
+        if self.services.knowledge is None:
             raise WorkbenchError("KNOWLEDGE_UNAVAILABLE")
         task = (
-            self._knowledge.task(turn.conversation_id, turn.id) if turn.knowledge_ask_id
-            else await self._knowledge.run(
+            self.services.knowledge.task(turn.conversation_id, turn.id) if turn.knowledge_ask_id
+            else await self.services.knowledge.run(
                 turn, KnowledgeAskAction(kind="knowledge_ask", question=user.content),
                 model.answer_model, complete_turn=False,
             )
@@ -2126,14 +2106,14 @@ class TurnService:
         derived = None
         if not turn.frozen_evidence_bundle_ids:
             derived = await asyncio.to_thread(
-                self._knowledge.derive_method_evidence, turn, task,
+                self.services.knowledge.derive_method_evidence, turn, task,
             )
         return self.store.update_workflow_routing(
             turn.id, "pending_plan", ask_id=task.id, derived=derived,
         )
 
     async def _run_workflow_action(self, turn: Turn, action: PlanWorkflowAction) -> None:
-        if self._workflow_planner is None:
+        if self.services.workflow_planner is None:
             raise WorkbenchError("WORKFLOW_UNAVAILABLE")
         if self.store.get_turn(turn.id).status != TurnStatus.RUNNING:
             return
@@ -2141,16 +2121,19 @@ class TurnService:
         compound = turn.routing is not None and turn.routing.route == "rag_then_workflow"
         guard = None
         if compound:
-            if self._knowledge is None:
+            if self.services.knowledge is None:
                 raise WorkbenchError("KNOWLEDGE_UNAVAILABLE")
             @contextmanager
             def guard() -> Iterator[None]:
-                assert self._knowledge is not None
-                with self._knowledge.evidence_guard(turn), self.store.workflow_publication(turn):
+                assert self.services.knowledge is not None
+                with (
+                    self.services.knowledge.evidence_guard(turn),
+                    self.store.workflow_publication(turn),
+                ):
                     yield
 
         run = await asyncio.to_thread(
-            self._workflow_planner.propose, turn, action, messages, publication=guard,
+            self.services.workflow_planner.propose, turn, action, messages, publication=guard,
         )
         self.store.append_delta(
             turn.id, f"已准备 {len(run.steps)} 步工作流，请核对下方方案后批准。"
@@ -2219,7 +2202,7 @@ class TurnService:
         self.store.require_input(turn.id, "请在原分析审批卡中批准、修改或拒绝该计划。")
 
     async def _run_research_action(self, turn: Turn, action: PlanResearchAction) -> None:
-        if self._research is None:
+        if self.services.research is None:
             raise WorkbenchError("RESEARCH_UNAVAILABLE")
         source = self.store.get_conversation(turn.conversation_id).geo_source_id
         user = self._current_user(turn)
@@ -2241,7 +2224,7 @@ class TurnService:
                 if action.files or action.mapped_import_id:
                     raise ResearchError("RESEARCH_UPLOADS_INVALID")
                 run = await asyncio.to_thread(
-                    self._research.propose_paper, turn.conversation_id, action.plan,
+                    self.services.research.propose_paper, turn.conversation_id, action.plan,
                     turn=turn.id, revision=turn.input_revision, user_message=user.id,
                     user_text=user.content, goal=action.goal, rationale=action.rationale,
                     active=active,
@@ -2249,7 +2232,7 @@ class TurnService:
             else:
                 assert source is not None
                 run = await asyncio.to_thread(
-                    self._research.propose_from_geo, turn.conversation_id, action.plan,
+                    self.services.research.propose_from_geo, turn.conversation_id, action.plan,
                     turn=turn.id, revision=turn.input_revision, user_message=user.id,
                     goal=action.goal, rationale=action.rationale, source_id=source,
                     files=action.files, mapped_import_id=action.mapped_import_id, active=active,
@@ -2290,9 +2273,9 @@ class TurnService:
         return None
 
     def _analysis_service(self) -> Any:
-        if self._analysis is None:
+        if self.services.analysis is None:
             raise WorkbenchError("ANALYSIS_UNAVAILABLE")
-        return self._analysis
+        return self.services.analysis
 
     async def _run_dataset_search(
         self, turn: Turn, action: DatasetSearchAction, *, summarize: bool = False,

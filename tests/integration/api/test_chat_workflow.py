@@ -31,7 +31,8 @@ def test_chat_proposes_workflow_and_user_approval_runs_real_analysis(tmp_path, m
         return PreparedChat(SNAPSHOT, stream)
 
     settings = Settings(
-        _env_file=None, deepseek_api_key=None, data_dir=tmp_path / "data",
+        _env_file=None, harness_v2=False,  # This fixture yields legacy action dictionaries.
+        deepseek_api_key=None, data_dir=tmp_path / "data",
         runs_dir=tmp_path / "runs", checkpoint_db=tmp_path / "checkpoints.sqlite",
         workbench_db=tmp_path / "workbench.sqlite",
     )
@@ -98,7 +99,7 @@ def test_chat_proposes_workflow_and_user_approval_runs_real_analysis(tmp_path, m
         unchanged = send(chat, "What does this estimate mean?", [dataset])
         assert unchanged["error_code"] == "WORKFLOW_AMENDMENT_NOT_REQUESTED"
         evidence_id, base = uuid4(), uuid4()
-        knowledge = app.state.dependencies.turn_service._knowledge
+        knowledge = app.state.dependencies.turn_service.services.knowledge
         monkeypatch.setattr(knowledge, "resolve_bundles", lambda *_: (
             SimpleNamespace(reference=SimpleNamespace(base_id=base)),
         ))

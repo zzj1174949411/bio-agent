@@ -9,6 +9,7 @@ from uuid import UUID
 from langgraph.types import interrupt
 from pydantic import BaseModel, ValidationError
 
+from bioagent.domain.planning import PlanningDatasetSummary, validate_plan_summary
 from bioagent.domain.plans import AnalysisPlan
 from bioagent.domain.qc import QCReport, QCStatus
 from bioagent.domain.runs import RunStatus, ensure_transition
@@ -18,7 +19,6 @@ from bioagent.execution.controller import (
     calculate_plan_hash,
 )
 from bioagent.execution.r_runner import RExecutionCancelledError, RRunnerError
-from bioagent.llm.planner import PlanningDatasetSummary
 from bioagent.workflow.state import WorkflowState, validate_workflow_state
 
 Planner = Any
@@ -125,7 +125,7 @@ def validate_plan(state: WorkflowState) -> dict[str, object]:
         if not isinstance(summary_payload, dict):
             raise ValueError("dataset summary is missing")
         summary = PlanningDatasetSummary.model_validate(summary_payload)
-        _validate_plan_semantics(plan, summary)
+        validate_plan_summary(plan, summary)
         revision = state.get("plan_revision")
         if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
             raise ValueError("plan revision is invalid")
@@ -133,25 +133,6 @@ def validate_plan(state: WorkflowState) -> dict[str, object]:
         return _failure(state, "PLAN_VALIDATION_FAILED", RunStatus.VALIDATION_FAILED)
     _transition(state, RunStatus.AWAITING_APPROVAL)
     return {"status": RunStatus.AWAITING_APPROVAL.value}
-
-
-def _validate_plan_semantics(
-    plan: AnalysisPlan, summary: PlanningDatasetSummary
-) -> None:
-    if plan.dataset_id != summary.dataset_id:
-        raise ValueError("plan dataset_id does not match dataset summary")
-    factor = plan.comparison.factor
-    if factor not in summary.categorical_levels:
-        raise ValueError("plan factor is not present in dataset summary")
-    observed_levels = summary.categorical_levels[factor]
-    if len(observed_levels) != 2 or len(set(observed_levels)) != 2:
-        raise ValueError("planning factor must have exactly two observed levels")
-    comparison_levels = {
-        plan.comparison.numerator,
-        plan.comparison.denominator,
-    }
-    if comparison_levels != set(observed_levels):
-        raise ValueError("plan comparison levels do not match observed levels")
 
 
 def approval_interrupt(state: WorkflowState) -> dict[str, object]:
@@ -186,7 +167,7 @@ def approval_interrupt(state: WorkflowState) -> dict[str, object]:
                 raise ValueError("dataset summary is missing")
             summary = PlanningDatasetSummary.model_validate(summary_payload)
             validated_plan = AnalysisPlan.model_validate(revised_plan)
-            _validate_plan_semantics(validated_plan, summary)
+            validate_plan_summary(validated_plan, summary)
         except (TypeError, ValueError):
             return {
                 "approval": {"status": "PENDING", "plan_revision": plan_revision},
