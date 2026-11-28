@@ -2,6 +2,15 @@
 
 **最后更新：** 2026-11-28
 
+## Task84 生信数据清洗、GSM 元数据自动对齐、Top 生物学特征提炼与报告升级
+
+按 [Task84 计划](../superpowers/plans/2026-11-28-task84-bioinformatics-quality.md) 完成单个编号任务，起点 `6ad2daf`：
+
+1. **GSM 样本元数据 + 列名双模自动分组**：`_slice_single_matrix` 在支持列名/前缀和 `sample_groups` 之外，新增 `_match_geo_sample_group`，支持将 `GSM*` 列（或含 GSM 编号/样本标题的列）与 `GeoSource.samples` 的 `title` 及 `characteristics` 自动比对并映射到 `numerator` / `denominator`。
+2. **生信计数表技术脏行清洗与无损整数规范化**：单表切分时自动剔除 HTSeq / STAR 的非基因技术统计行（`__no_feature`、`__ambiguous`、`N_unmapped`、`N_noFeature` 等 9 类），并将 bulk 原始计数中带 `.0` 后缀的整数浮点文本规范化为整数。
+3. **Top 生物学发现自动提炼与报告升级**：`ResearchService._run` 在 R 分析完成后通过 `_enrich_summary` 从 `differential.csv` 和 `markers.csv` 自动提取前 5 个显著上调特征 `top_up`、前 5 个显著下调特征 `top_down` 及各单细胞亚群 `top_markers` 写入 `analysis_summary.json` 与 `run.summary`，并在 HTML 报告中渲染 `Top Differentially Expressed Features` 表格。
+4. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **18 passed in 30.49s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
 ## Task83 多组学全流程一键导入、单表自动分组规划与中台双向联动
 
 按 [Task83 计划](../superpowers/plans/2026-11-28-task83-multiomics-and-control-center.md) 完成单个编号任务，起点 `ec9ba97`：

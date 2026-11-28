@@ -273,10 +273,48 @@ def _file_hash(path: Path) -> str:
         return digest.hexdigest()
 
 
+_TECHNICAL_FEATURE_IDS = frozenset({
+    "__no_feature", "__ambiguous", "__too_low_aqual", "__not_aligned",
+    "__alignment_not_unique", "n_unmapped", "n_multimapping", "n_nofeature", "n_ambiguous",
+})
+
+
+def _match_geo_sample_group(
+    col: str, clean_name: str, geo_samples: tuple[object, ...], numerator: str, denominator: str,
+) -> str | None:
+    if not geo_samples:
+        return None
+    gsm_tokens = {m.upper() for m in re.findall(r"\bGSM[1-9][0-9]*\b", col, flags=re.I)}
+    col_cf = clean_name.casefold()
+    num_cf = numerator.casefold()
+    den_cf = denominator.casefold()
+    for sample in geo_samples:
+        acc = str(getattr(sample, "accession", "")).upper()
+        title = str(getattr(sample, "title", "") or "")
+        if acc not in gsm_tokens and acc.casefold() != col_cf and title.casefold() != col_cf:
+            continue
+        texts = [title]
+        for field in (*getattr(sample, "characteristics", ()), *getattr(sample, "fields", ())):
+            texts.append(str(getattr(field, "value", "")))
+        combined = " ".join(texts).casefold()
+        has_num = bool(re.search(rf"(?<![a-z0-9]){re.escape(num_cf)}(?![a-z0-9])", combined)) or (
+            num_cf in combined
+        )
+        has_den = bool(re.search(rf"(?<![a-z0-9]){re.escape(den_cf)}(?![a-z0-9])", combined)) or (
+            den_cf in combined
+        )
+        if has_num and not has_den:
+            return numerator
+        if has_den and not has_num:
+            return denominator
+    return None
+
+
 def _slice_single_matrix(
     raw_content: bytes,
     plan: BulkPlan | ProteomicsPlan,
     sample_groups: Mapping[str, str] | None = None,
+    geo_samples: tuple[object, ...] = (),
 ) -> tuple[bytes, bytes]:
     import csv
     from io import StringIO
@@ -293,6 +331,7 @@ def _slice_single_matrix(
         raise ResearchError("RESEARCH_TWO_GROUPS_REQUIRED")
 
     id_title = "protein_id" if isinstance(plan, ProteomicsPlan) else "feature_id"
+    is_bulk = isinstance(plan, BulkPlan)
     explicit = dict(sample_groups or {})
     selected_idx: list[int] = []
     selected_names: list[str] = []
@@ -318,6 +357,10 @@ def _slice_single_matrix(
                 mapped = explicit.get(prefix) or explicit.get(prefix.upper())
                 if mapped in {plan.numerator, plan.denominator}:
                     group = mapped
+            if group not in {plan.numerator, plan.denominator}:
+                group = _match_geo_sample_group(
+                    col, clean_name, geo_samples, plan.numerator, plan.denominator
+                )
         if group in {plan.numerator, plan.denominator}:
             selected_idx.append(idx)
             selected_names.append(clean_name)
@@ -338,10 +381,16 @@ def _slice_single_matrix(
         if len(row) != len(header):
             raise ResearchError("RESEARCH_INPUT_INVALID")
         fid = row[0].strip()
-        if not fid or fid in seen_features:
+        if not fid or fid in seen_features or fid.casefold() in _TECHNICAL_FEATURE_IDS:
             continue
         seen_features.add(fid)
-        mw.writerow([fid, *[row[i].strip() for i in selected_idx]])
+        cells = []
+        for i in selected_idx:
+            val = row[i].strip()
+            if is_bulk and (m := re.fullmatch(r"([0-9]+)\.0+", val)):
+                val = m.group(1)
+            cells.append(val)
+        mw.writerow([fid, *cells])
     if len(seen_features) < 3:
         raise ResearchError("RESEARCH_TOO_FEW_GENES")
 
@@ -371,6 +420,86 @@ def _digest(
     return sha256(json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     ).encode()).hexdigest()
+
+
+def _enrich_summary(directory: Path, summary: dict[str, JsonValue], alpha: float = 0.05) -> None:
+    import csv
+    import math
+
+    diff_path = directory / "differential.csv"
+    if diff_path.is_file():
+        up_rows: list[tuple[float, float, str]] = []
+        down_rows: list[tuple[float, float, str]] = []
+        with diff_path.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                fid = (row.get("feature_id") or "").strip()
+                try:
+                    lfc = float(row.get("log2FoldChange") or "nan")
+                    padj = float(row.get("padj") or "nan")
+                except ValueError:
+                    continue
+                if not fid or not math.isfinite(lfc) or not math.isfinite(padj) or padj > alpha:
+                    continue
+                if lfc > 0:
+                    up_rows.append((padj, -lfc, fid))
+                elif lfc < 0:
+                    down_rows.append((padj, lfc, fid))
+        up_rows.sort()
+        down_rows.sort()
+        summary["top_up"] = [
+            {"feature_id": fid, "log2FoldChange": round(-neg_lfc, 4), "padj": round(padj, 6)}
+            for padj, neg_lfc, fid in up_rows[:5]
+        ]
+        summary["top_down"] = [
+            {"feature_id": fid, "log2FoldChange": round(lfc, 4), "padj": round(padj, 6)}
+            for padj, lfc, fid in down_rows[:5]
+        ]
+
+    markers_path = directory / "markers.csv"
+    if markers_path.is_file():
+        by_cluster: dict[str, int] = {}
+        top_markers: list[JsonValue] = []
+        with markers_path.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                cluster = (row.get("cluster") or "").strip()
+                gene = (row.get("gene") or "").strip()
+                if not cluster or not gene or by_cluster.get(cluster, 0) >= 2:
+                    continue
+                by_cluster[cluster] = by_cluster.get(cluster, 0) + 1
+                top_markers.append({
+                    "cluster": cluster,
+                    "gene": gene,
+                    "p_val_adj": (row.get("p_val_adj") or "").strip(),
+                })
+                if len(top_markers) >= 10:
+                    break
+        if top_markers:
+            summary["top_markers"] = top_markers
+
+
+def _top_features_section(summary: Mapping[str, JsonValue]) -> str:
+    top_up = summary.get("top_up")
+    top_down = summary.get("top_down")
+    items: list[tuple[str, dict[str, JsonValue]]] = []
+    if isinstance(top_up, list):
+        items.extend(("Up", r) for r in top_up if isinstance(r, dict))
+    if isinstance(top_down, list):
+        items.extend(("Down", r) for r in top_down if isinstance(r, dict))
+    if not items:
+        return ""
+    trs = "".join(
+        f"<tr><td><code>{escape(str(r.get('feature_id', '')))}</code></td>"
+        f"<td>{direction}</td>"
+        f"<td>{escape(str(r.get('log2FoldChange', '')))}</td>"
+        f"<td>{escape(str(r.get('padj', '')))}</td></tr>"
+        for direction, r in items
+    )
+    return (
+        "<section><h2>Top Differentially Expressed Features</h2>"
+        "<table><thead><tr><th>Feature ID</th><th>Direction</th>"
+        "<th>log2FC</th><th>Adjusted P-value</th></tr></thead>"
+        f"<tbody>{trs}</tbody></table></section>"
+    )
 
 
 def _report(directory: Path, run: ResearchRun, summary: Mapping[str, JsonValue]) -> str:
@@ -426,10 +555,11 @@ def _report(directory: Path, run: ResearchRun, summary: Mapping[str, JsonValue])
                           f'alt="{plot}"></figure>')
     method = _LABELS[run.plan.kind]
     paragraphs = "".join(f"<p>{escape(note)}</p>" for note in notes)
+    top_section = _top_features_section(summary)
     return (
         '<!DOCTYPE html><html lang="en"><meta charset="utf-8">'
         f"<title>{method}</title><body><h1>{method}</h1>"
-        f"{paragraphs}<table>{rows}</table>{''.join(images)}</body></html>"
+        f"{paragraphs}{top_section}<table>{rows}</table>{''.join(images)}</body></html>"
     )
 
 
@@ -655,9 +785,12 @@ class ResearchService:
             mapping_digest = record.selection_hash
             evidence.update({slot: (mapped_import_id, record.raw_sha256) for slot in mapped})
             urls.update({slot: source.candidate.url for slot in mapped})
+        geo_samples: tuple[object, ...] = ()
         for slot, identity in files.items():
             try:
                 item = self._geo.verified_download(chat, source_id, identity)
+                if slot == primary_slot:
+                    geo_samples = getattr(item.source, "samples", ())
                 if slot == "counts" and item.candidate.data_kind.value != "RAW_COUNTS":
                     raise ResearchError("RESEARCH_COUNTS_REQUIRED")
                 with item.path.open("rb") as stream:
@@ -675,7 +808,7 @@ class ResearchService:
             urls[slot] = item.candidate.url
         if auto_slice_single and isinstance(plan, BulkPlan | ProteomicsPlan):
             sliced_matrix, sliced_meta = _slice_single_matrix(
-                uploads[primary_slot], plan, sample_groups
+                uploads[primary_slot], plan, sample_groups, geo_samples
             )
             uploads[primary_slot] = sliced_matrix
             uploads["metadata"] = sliced_meta
@@ -893,6 +1026,13 @@ class ResearchService:
             summary = json.loads((directory / "analysis_summary.json").read_bytes())
             if not isinstance(summary, dict) or not summary.get("method"):
                 raise ResearchError("RESEARCH_OUTPUT_INVALID")
+            alpha_val = getattr(run.plan, "alpha", 0.05)
+            _enrich_summary(
+                directory, summary, float(alpha_val) if isinstance(alpha_val, int | float) else 0.05
+            )
+            (directory / "analysis_summary.json").write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
             record_progress(directory, "publish")
             artifacts = self._publish(run, directory, summary)
             self._check_inputs(run, directory)

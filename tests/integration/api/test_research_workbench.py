@@ -438,3 +438,98 @@ def test_propose_from_geo_slices_single_matrix_and_builds_metadata(workbench, tm
     )
     assert run.status == "AWAITING_APPROVAL"
     assert set(run.input_hashes) == {"counts", "metadata"}
+
+
+def test_gsm_metadata_alignment_dirty_row_filtering_and_top_hits_summary(workbench, tmp_path):
+    from datetime import UTC, datetime
+    from uuid import UUID, uuid4
+
+    from bioagent.geo.models import (
+        Compression,
+        DataKind,
+        GeoCandidate,
+        GeoField,
+        GeoSample,
+        GeoSource,
+    )
+    from bioagent.geo.service import GeoDownloadEvidence
+    from bioagent.services.research import BulkPlan
+
+    client, root, _ = workbench
+    deps = client.app.state.dependencies
+    chat_id = UUID(root.split("/")[5])
+
+    # Columns are GSM accessions; biological groups (Tumor vs Normal) live in GeoSample metadata.
+    # Matrix also contains STAR/HTSeq technical rows and integer counts formatted with .0
+    gsms = [f"GSM90000{i}" for i in range(1, 7)]
+    matrix_lines = [
+        "feature_id," + ",".join(gsms),
+        "N_unmapped,500,520,480,510,490,530",
+        "__no_feature,1200,1100,1300,1250,1180,1220",
+    ]
+    for g in range(1, 35):
+        normal_val = 30 if g <= 10 else (180 if g <= 20 else 75)
+        tumor_val = 210 if g <= 10 else (25 if g <= 20 else 78)
+        row_vals = [
+            f"{normal_val + i * 2}.0" for i in range(3)
+        ] + [
+            f"{tumor_val + i * 3}.0" for i in range(3)
+        ]
+        matrix_lines.append(f"GENE_{g:03d}," + ",".join(row_vals))
+    raw_bytes = ("\n".join(matrix_lines) + "\n").encode("utf-8")
+    matrix_path = tmp_path / "GSE99999_counts.csv"
+    matrix_path.write_bytes(raw_bytes)
+
+    source_id, candidate_id, import_id = uuid4(), uuid4(), uuid4()
+    candidate = GeoCandidate(
+        id=candidate_id, source_id=source_id, accession="GSE99999", file_name=matrix_path.name,
+        url="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE99nnn/GSE99999/suppl/" + matrix_path.name,
+        data_kind=DataKind.RAW_COUNTS, compression=Compression.NONE, size_bytes=len(raw_bytes),
+        evidence=("Raw counts",),
+    )
+    samples = tuple(
+        GeoSample(
+            accession=gsm,
+            title=f"Lung_{'Normal' if idx < 3 else 'Tumor'}_rep{idx + 1}",
+            characteristics=(
+                GeoField(
+                    name="tissue",
+                    value="Normal lung" if idx < 3 else "Lung adenocarcinoma Tumor",
+                    origin="sample",
+                ),
+            ),
+        )
+        for idx, gsm in enumerate(gsms)
+    )
+    geo_source = GeoSource(
+        id=source_id, accession="GSE99999", title="Lung tumor vs normal",
+        organisms=("Homo sapiens",), platforms=("GPL24676",),
+        candidates=(candidate,), samples=samples, retrieved_at=datetime.now(UTC),
+    )
+
+    class FakeGeo:
+        def verified_download(self, chat, src, imp):
+            return GeoDownloadEvidence(
+                id=import_id, source=geo_source, candidate=candidate,
+                sha256=sha256(raw_bytes).hexdigest(), path=matrix_path,
+            )
+
+    deps.workbench.set_geo_source(chat_id, source_id)
+    deps.research.bind_geo(
+        FakeGeo(),
+        lambda c: source_id if c == chat_id else None,
+        lambda _binding: True,
+    )
+    draft = deps.research.propose_from_geo(
+        chat_id,
+        BulkPlan(kind="edger", factor="condition", numerator="Tumor", denominator="Normal"),
+        turn=uuid4(), revision=1, user_message=uuid4(),
+        goal="Compare Tumor vs Normal", rationale="Auto-align GSM metadata and filter STAR rows",
+        source_id=source_id, files={"counts": import_id}, active=lambda: True,
+    )
+    state, outputs = finish(client, root, draft.model_dump(mode="json"))
+    assert state["summary"]["input_genes"] == 34
+    assert len(state["summary"]["top_up"]) >= 3
+    assert len(state["summary"]["top_down"]) >= 3
+    assert state["summary"]["top_up"][0]["feature_id"].startswith("GENE_")
+    assert "Top Differentially Expressed Features" in outputs["report.html"].text
