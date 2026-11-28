@@ -2,6 +2,27 @@
 
 **最后更新：** 2026-11-28
 
+## Task86–88 整体复盘
+
+按协作规则每完成 3 个编号任务（Task86、Task87、Task88）暂停并进行整体复盘：
+
+1. **已完成生信智能化与质控解释闭环**：
+   - **Task86（`8b0130a`）**：内置 10 类常见免疫与组织核心细胞类型 Marker 签名库（`_CANONICAL_CELL_SIGNATURES`），支持自定义 `.gmt` 优先与内置标准 Marker 自动秩加权匹配双模单细胞亚群注释，自动统计各 Cluster 细胞数并写入 `summary["cluster_annotations"]` 与 `report.html` 的 `Single-Cell Cluster Annotations & Top Markers` 表格；同时为公开 `10x-pbmc-3k-reference` 注入真实 PBMC T/B 细胞 Marker 基因。
+   - **Task87（`77b4d04`）**：内置 8 条核心人类 Hallmark / KEGG 生物学信号通路基因集（`_BUILTIN_PATHWAYS`）并扩充核心通路 Ensembl ID 映射，在未上传 `.gmt` 时自动对差异表达上下调显著基因执行精确单侧超几何检验（ORA）与 Benjamini-Hochberg FDR 校正，写入 `summary["top_pathways"]` 并在 `report.html` 渲染 `Enriched Biological Pathways (ORA)` 表格。
+   - **Task88（本轮提交）**：实现 PCA 样本组间分离度（`separation_ratio` / `separation_level`）、潜在离群/错标样本检测（`outlier_samples`）、未建模元数据批次协变量提示（`unmodeled_covariates`）与批次校正前后分离度增益评估，生成结构化 `summary["qc_diagnostics"]` 并在 `report.html` 渲染 `Quality Control & PCA Diagnostics` 面板。
+2. **关键架构与质量保障**：
+   - 从 Task83 至 Task88 共 6 个连续编号任务全部遵循 TDD（先红后绿）与确定性统计计算原则，所有计算均由 Python/R 确定性代码完成，不依赖 LLM 猜测数值；
+   - 保持底层 R 脚本（`r/research/run.R` 等）字节级不变，确保历史全部已完成运行的 `script_sha256` 审计与 `EvidenceResolver` 100% 向前兼容；
+   - `test_research_workbench.py` 集成测试从 16 条扩展至 **22 passed**，全仓 **187 个源文件** Ruff 与 mypy 零告警。
+
+## Task88 PCA 样本分离度、潜在离群样本与未建模批次协变量自动质控诊断
+
+按 [Task88 计划](../superpowers/plans/2026-11-28-task88-pca-qc-diagnostics.md) 完成单个编号任务，起点 `77b4d04`：
+
+1. **PCA 组间分离度与潜在离群样本自动检测**：在 `src/bioagent/services/research.py` 新增 `_parse_sample_pca` 与 `_pca_separation_and_outliers`，自动计算 PC1/PC2 空间组间质心距离与组内平均离散度比值（`separation_ratio` 与 `strong`/`moderate`/`weak` 分级），并自动识别落入对侧分组质心区域或偏离组内离散阈值的潜在离群/错标样本（`outlier_samples`）。
+2. **未建模批次协变量扫描与批次校正评估**：`_detect_unmodeled_covariates` 自动扫描 `metadata.txt` 中未纳入模型的分组协变量列（如 `batch`），结合 `pca_batch_corrected.csv` 输出 `qc_diagnostics` 与针对性质控建议 `recommendations`，并通过 `_qc_diagnostics_section` 在 `report.html` 中渲染 `Quality Control & PCA Diagnostics` 表格。
+3. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **22 passed in 42.38s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
 ## Task87 内置核心生物学通路库与差异表达自动功能富集（ORA）及报告集成
 
 按 [Task87 计划](../superpowers/plans/2026-11-28-task87-builtin-pathway-ora.md) 完成单个编号任务，起点 `8b0130a`：

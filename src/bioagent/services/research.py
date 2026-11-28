@@ -786,6 +786,195 @@ def _enrich_summary(directory: Path, summary: dict[str, JsonValue], alpha: float
     markers_path = directory / "markers.csv"
     if markers_path.is_file():
         _annotate_scrna_clusters(directory, summary)
+    _compute_pca_qc_diagnostics(directory, summary)
+
+
+def _parse_sample_pca(path: Path) -> dict[str, list[tuple[str, float, float]]]:
+    import csv
+    import math
+
+    if not path.is_file():
+        return {}
+    with path.open(encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        fields = set(reader.fieldnames or [])
+        if not {"sample_id", "plot_group", "PC1", "PC2"} <= fields:
+            return {}
+        groups: dict[str, list[tuple[str, float, float]]] = {}
+        for row in reader:
+            sid = (row.get("sample_id") or "").strip()
+            grp = (row.get("plot_group") or "").strip()
+            try:
+                pc1 = float(row.get("PC1") or "nan")
+                pc2 = float(row.get("PC2") or "nan")
+            except ValueError:
+                continue
+            if sid and grp and math.isfinite(pc1) and math.isfinite(pc2):
+                groups.setdefault(grp, []).append((sid, pc1, pc2))
+    return groups
+
+
+def _pca_separation_and_outliers(
+    groups: Mapping[str, list[tuple[str, float, float]]],
+) -> tuple[float, list[str]]:
+    import math
+
+    valid = {g: pts for g, pts in groups.items() if pts}
+    if len(valid) < 2:
+        return 0.0, []
+    centroids: dict[str, tuple[float, float]] = {}
+    dispersions: dict[str, float] = {}
+    for g, pts in valid.items():
+        cx = sum(p[1] for p in pts) / len(pts)
+        cy = sum(p[2] for p in pts) / len(pts)
+        centroids[g] = (cx, cy)
+        dispersions[g] = sum(math.hypot(p[1] - cx, p[2] - cy) for p in pts) / len(pts)
+
+    g_names = list(centroids.keys())
+    pair_dists: list[float] = []
+    for i, ga in enumerate(g_names):
+        for gb in g_names[i + 1 :]:
+            pair_dists.append(
+                math.hypot(
+                    centroids[ga][0] - centroids[gb][0],
+                    centroids[ga][1] - centroids[gb][1],
+                )
+            )
+    between = sum(pair_dists) / len(pair_dists) if pair_dists else 0.0
+    within = max(1e-6, sum(dispersions.values()) / len(dispersions))
+    ratio = round(between / within, 3)
+
+    outliers: list[str] = []
+    for g, pts in valid.items():
+        cx, cy = centroids[g]
+        disp = dispersions[g]
+        for sid, x, y in pts:
+            d_own = math.hypot(x - cx, y - cy)
+            d_other = min(
+                math.hypot(x - centroids[og][0], y - centroids[og][1])
+                for og in g_names
+                if og != g
+            )
+            cross_group = between > 0.5 and d_other < d_own * 0.9
+            far_within = len(pts) >= 3 and disp > 1e-4 and d_own > 2.3 * disp and d_own > between
+            if (cross_group or far_within) and sid not in outliers:
+                outliers.append(sid)
+    return ratio, outliers
+
+
+def _detect_unmodeled_covariates(
+    directory: Path,
+    summary: Mapping[str, JsonValue],
+    modeled_groups: set[str],
+) -> list[str]:
+    import csv
+
+    meta_path = directory / "metadata.txt"
+    if not meta_path.is_file():
+        return []
+    text = meta_path.read_text(encoding="utf-8", errors="replace")
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 3:
+        return []
+    delim = "\t" if "\t" in lines[0] else ","
+    reader = csv.DictReader(lines, delimiter=delim)
+    fields = [c for c in (reader.fieldnames or []) if c and c != "sample_id"]
+    rows = list(reader)
+    if not rows:
+        return []
+    modeled_cols: set[str] = set()
+    for key in ("batch", "preserved_group"):
+        val = summary.get(key)
+        if isinstance(val, str) and val:
+            modeled_cols.add(val)
+    for col in fields:
+        vals = {(r.get(col) or "").strip() for r in rows if (r.get(col) or "").strip()}
+        if vals and vals == modeled_groups:
+            modeled_cols.add(col)
+
+    unmodeled: list[str] = []
+    for col in fields:
+        if col in modeled_cols:
+            continue
+        col_vals = [(r.get(col) or "").strip() for r in rows if (r.get(col) or "").strip()]
+        distinct = set(col_vals)
+        if 2 <= len(distinct) < len(col_vals):
+            unmodeled.append(col)
+    return unmodeled
+
+
+def _compute_pca_qc_diagnostics(directory: Path, summary: dict[str, JsonValue]) -> None:
+    groups = _parse_sample_pca(directory / "pca.csv")
+    if not groups:
+        return
+    ratio, outliers = _pca_separation_and_outliers(groups)
+    level = "strong" if ratio >= 2.0 else "moderate" if ratio >= 1.0 else "weak"
+    unmodeled = _detect_unmodeled_covariates(directory, summary, set(groups.keys()))
+
+    post_groups = _parse_sample_pca(directory / "pca_batch_corrected.csv")
+    batch_corrected = bool(post_groups)
+    post_ratio = _pca_separation_and_outliers(post_groups)[0] if post_groups else None
+
+    recs: list[JsonValue] = []
+    if outliers:
+        recs.append(
+            f"Detected potential PCA outlier sample(s): {', '.join(outliers)}; "
+            "verify sample group labels and sequencing/library quality."
+        )
+    if unmodeled:
+        recs.append(
+            f"Unmodeled metadata covariate(s) detected ({', '.join(unmodeled)}); "
+            "consider including batch correction if technical variation is present."
+        )
+    if batch_corrected and post_ratio is not None:
+        recs.append(
+            f"Batch covariate modeled (PCA group separation ratio: {ratio} -> {post_ratio})."
+        )
+    if not recs:
+        recs.append(
+            f"PCA shows {level} group separation (ratio {ratio}) with no extreme sample outliers."
+        )
+
+    diag: dict[str, JsonValue] = {
+        "separation_ratio": ratio,
+        "separation_level": level,
+        "outlier_samples": list(outliers),
+        "unmodeled_covariates": list(unmodeled),
+        "batch_corrected": batch_corrected,
+        "recommendations": recs,
+    }
+    if post_ratio is not None:
+        diag["post_batch_separation_ratio"] = post_ratio
+    summary["qc_diagnostics"] = diag
+
+
+def _qc_diagnostics_section(summary: Mapping[str, JsonValue]) -> str:
+    raw = summary.get("qc_diagnostics")
+    if not isinstance(raw, dict):
+        return ""
+    outliers = raw.get("outlier_samples")
+    out_str = (
+        ", ".join(str(x) for x in outliers)
+        if isinstance(outliers, list) and outliers
+        else "None"
+    )
+    unmodeled = raw.get("unmodeled_covariates")
+    unmod_str = (
+        ", ".join(str(x) for x in unmodeled)
+        if isinstance(unmodeled, list) and unmodeled
+        else "None"
+    )
+    recs = raw.get("recommendations")
+    rec_str = "; ".join(str(x) for x in recs) if isinstance(recs, list) else ""
+    sep_str = f"{raw.get('separation_level', '')} (ratio: {raw.get('separation_ratio', '')})"
+    return (
+        "<section><h2>Quality Control &amp; PCA Diagnostics</h2>"
+        "<table><thead><tr><th>Diagnostic Metric</th><th>Assessment</th></tr></thead>"
+        f"<tbody><tr><th>PCA Group Separation</th><td>{escape(sep_str)}</td></tr>"
+        f"<tr><th>Potential Outlier Samples</th><td><code>{escape(out_str)}</code></td></tr>"
+        f"<tr><th>Unmodeled Metadata Covariates</th><td><code>{escape(unmod_str)}</code></td></tr>"
+        f"<tr><th>QC Recommendations</th><td>{escape(rec_str)}</td></tr></tbody></table></section>"
+    )
 
 
 def _annotate_scrna_clusters(directory: Path, summary: dict[str, JsonValue]) -> None:
@@ -1026,10 +1215,11 @@ def _report(directory: Path, run: ResearchRun, summary: Mapping[str, JsonValue])
     top_section = _top_features_section(summary)
     pathway_section = _top_pathways_section(summary)
     cluster_section = _cluster_annotations_section(summary)
+    qc_section = _qc_diagnostics_section(summary)
     return (
         '<!DOCTYPE html><html lang="en"><meta charset="utf-8">'
         f"<title>{method}</title><body><h1>{method}</h1>"
-        f"{paragraphs}{top_section}{pathway_section}{cluster_section}"
+        f"{paragraphs}{qc_section}{top_section}{pathway_section}{cluster_section}"
         f"<table>{rows}</table>{''.join(images)}</body></html>"
     )
 

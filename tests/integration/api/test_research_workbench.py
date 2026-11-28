@@ -649,3 +649,41 @@ def test_builtin_pathway_ora_automatically_enriches_differential_results_and_rep
     assert "Enriched Biological Pathways (ORA)" in report_html
     assert "KEGG_EGFR_RAS_MAPK_SIGNALING" in report_html
     assert "HALLMARK_DNA_REPAIR_HOMOLOGOUS_RECOMBINATION" in report_html
+
+
+def test_pca_qc_diagnostics_detects_outlier_sample_unmodeled_batch_and_renders_report(workbench):
+    client, root, _ = workbench
+    samples = ["C1", "C2", "C3", "T1", "T2", "T3_outlier"]
+    counts_lines = ["feature_id," + ",".join(samples)]
+    for idx in range(1, 41):
+        if idx <= 20:
+            # Strongly upregulated in T1, T2, but T3_outlier behaves like Control
+            c_vals = [25 + (idx + i) % 5 for i in range(3)]
+            t_vals = [280 + idx * 4, 290 + idx * 4, 26 + idx % 5]
+        else:
+            # Strongly downregulated in T1, T2, but T3_outlier behaves like Control
+            c_vals = [240 + idx * 3 + i * 2 for i in range(3)]
+            t_vals = [22 + idx % 5, 24 + idx % 5, 238 + idx * 3]
+        counts_lines.append(f"GENE_{idx:03d}," + ",".join(str(v) for v in c_vals + t_vals))
+    meta = (
+        "sample_id,condition,batch\n"
+        "C1,Control,B1\nC2,Control,B1\nC3,Control,B2\n"
+        "T1,Tumor,B1\nT2,Tumor,B2\nT3_outlier,Tumor,B2\n"
+    )
+    state, outputs = submit(
+        client,
+        root,
+        {"kind": "edger", "factor": "condition", "numerator": "Tumor", "denominator": "Control"},
+        {
+            "counts": ("counts.csv", "\n".join(counts_lines).encode("utf-8")),
+            "metadata": ("metadata.csv", meta.encode("utf-8")),
+        },
+    )
+    qc_diag = state["summary"].get("qc_diagnostics")
+    assert isinstance(qc_diag, dict)
+    assert "T3_outlier" in qc_diag["outlier_samples"]
+    assert qc_diag["unmodeled_covariates"] == ["batch"]
+    assert any("T3_outlier" in rec for rec in qc_diag["recommendations"])
+    report_html = outputs["report.html"].text
+    assert "Quality Control &amp; PCA Diagnostics" in report_html
+    assert "T3_outlier" in report_html
