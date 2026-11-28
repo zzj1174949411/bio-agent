@@ -1,7 +1,7 @@
 import { announceModelsChanged } from './modelDirectoryEvents';
 import type { MatrixDraft } from "../features/chat/MatrixImport";
 import type { Article, ArticleMetadata, ArticleNote, ArticlePage, MetadataUpdate } from './articles';
-import type { Conversation, GeoImportState, GeoSearchRequest, GeoSearchState, GeoSelection, GeoSourceState, McpServer, Message, ModelProfile, Project, SkillDetail, SkillRecord, ToolDescriptor, ToolPolicy, Turn } from "./types";
+import type { Conversation, GeoImportState, GeoSearchState, GeoSelection, GeoSourceState, McpServer, Message, ModelProfile, Project, SkillDetail, SkillRecord, ToolDescriptor, ToolPolicy, Turn } from "./types";
 import { parseEventBlock, type WorkbenchEvent } from "./events";
 import { wikiPath, type WikiRequest, type WikiPreflight, type WikiList, type WikiPage, type WikiJob } from "./wiki";
 import { knowledgeTurnPath, readKnowledgeEvents, type KnowledgeBase, type KnowledgeDocument, type KnowledgeJob, type IndexState, type KnowledgeReady, type KnowledgeTask, type EvidencePreview, type KnowledgeUploadLimits } from "./knowledge";
@@ -244,7 +244,6 @@ export class ApiClient {
   clearCredential(profileId: string): Promise<ModelProfile> { return this.mutateModel<ModelProfile>(`/model-profiles/${profileId}/credential`, { method: "DELETE" }); }
   probeProfile(profileId: string): Promise<{ ok: boolean; code?: string }> { return this.request<{ ok: boolean; code?: string }>(`/model-profiles/${profileId}/test`, { method: "POST", body: "{}" }); }
   geoSource(sourceId: string): Promise<GeoSourceState> { return this.request(`/geo/sources/${encodeURIComponent(sourceId)}`); }
-  createGeoSearch(payload: GeoSearchRequest): Promise<GeoSearchState> { return this.request("/geo/searches", { method: "POST", body: JSON.stringify(payload) }); }
   private geoSearchPath(searchId: string, suffix = "", conversationId?: string): string {
     return `/geo/searches/${encodeURIComponent(searchId)}${suffix}${conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : ""}`;
   }
@@ -283,12 +282,10 @@ export class ApiClient {
   createMcpServer(payload: Record<string, unknown>): Promise<McpServer> { return this.request("/extensions/mcp/servers", { method: "POST", body: JSON.stringify(payload) }); }
   updateMcpServer(serverId: string, expectedRevision: number, payload: Record<string, unknown>): Promise<McpServer> { return this.request(`/extensions/mcp/servers/${encodeURIComponent(serverId)}`, { method: "PATCH", body: JSON.stringify({ ...payload, expected_revision: expectedRevision }) }); }
   setMcpCredential(serverId: string, ref: string, value: string): Promise<{ configured: boolean; ref: string }> { return this.request(`/extensions/mcp/servers/${encodeURIComponent(serverId)}/credential`, { method: "PUT", body: JSON.stringify({ ref, value }) }); }
-  deleteMcpCredential(serverId: string, ref = "default"): Promise<{ configured: boolean; ref: string }> { return this.request(`/extensions/mcp/servers/${encodeURIComponent(serverId)}/credential?ref=${encodeURIComponent(ref)}`, { method: "DELETE" }); }
   connectMcpServer(serverId: string): Promise<{ server_id: string; protocol_version?: string | null }> { return this.request(`/extensions/mcp/servers/${encodeURIComponent(serverId)}/connect`, { method: "POST", body: "{}" }); }
   disconnectMcpServer(serverId: string): Promise<{ server_id: string; connected: boolean }> { return this.request(`/extensions/mcp/servers/${encodeURIComponent(serverId)}/disconnect`, { method: "POST", body: "{}" }); }
   tools(): Promise<{ items: ToolDescriptor[] }> { return this.request("/extensions/tools"); }
   setToolPolicy(name: string, policy: ToolPolicy, expectedCapabilityRevision: string): Promise<ToolDescriptor> { return this.request(`/extensions/tools/${encodeURIComponent(name)}`, { method: "PATCH", body: JSON.stringify({ policy, expected_capability_revision: expectedCapabilityRevision }) }); }
-  decideToolCall(callId: string, approvalId: string, decision: "approve" | "deny", capabilityRevision: string, argumentsHash: string): Promise<Record<string, unknown>> { return this.request(`/extensions/calls/${encodeURIComponent(callId)}/decision`, { method: "POST", body: JSON.stringify({ approval_id: approvalId, decision, capability_revision: capabilityRevision, arguments_hash: argumentsHash }) }); }
 
   assessmentDatasets(): Promise<{ items: import('./knowledgeAssessment').ReferenceDataset[] }> {
     return this.request('/knowledge/assessment-datasets');

@@ -4,7 +4,6 @@ import { appLinks } from '../../apps/links';
 import { EvidenceSurface } from "../../components/FilePreview";
 import { useEffect, useRef, useState } from "react";
 import { ApiClient } from "../../api/client";
-import type { ModelProfile } from "../../api/types";
 import type { WikiJob, WikiList, WikiPage, WikiPreflight } from "../../api/wiki";
 import type { EvidencePreview } from "../../api/knowledge";
 import { modelFailure } from "../models/errors";

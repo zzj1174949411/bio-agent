@@ -202,18 +202,6 @@ class ToolLoop:
             for descriptor in self._available_descriptors()
         )
 
-    def skill_summaries(self) -> tuple[dict[str, object], ...]:
-        return tuple(
-            {
-                "skill_id": str(record.id),
-                "name": record.name,
-                "description": record.description,
-                "sha256": record.sha256,
-                "enabled": record.enabled,
-            }
-            for record in self.skill_store.enabled_directory()
-        )
-
     def load_skill(
         self,
         skill_id: UUID,

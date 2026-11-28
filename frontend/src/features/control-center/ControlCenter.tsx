@@ -3,7 +3,6 @@ import type { ApiClient } from '../../api/client';
 import { sourceNames, taskStage, type ControlSnapshot, type TaskProgress, type TaskStatus } from '../../api/controlCenter';
 import './control-center.css';
 import './status-colors.css';
-import { KnowledgeOperations } from './KnowledgeOperations';
 
 const labels: Record<TaskStatus, string> = {
   PREPARING: '准备中', WAITING: '等待处理', QUEUED: '排队中', RUNNING: '来源记录运行中',
@@ -26,15 +25,6 @@ function StepDetails({ progress }: { progress: TaskProgress }) {
       {step.started_at && <small>开始于 {stamp(step.started_at)}</small>}
       {step.finished_at && <small>结束于 {stamp(step.finished_at)}</small>}
     </li>)}</ol>
-  </section>;
-}
-
-export function ControlCenter({ api, onClose }: { api: ApiClient; onClose: () => void }) {
-  const [tab,setTab] = useState<'tasks'|'knowledge'>('tasks');
-  return <section className="control-center" aria-label="科研管理中台">
-    <header className="control-heading"><div><p className="control-eyebrow">RESEARCH OPERATIONS</p><h1>科研管理中台</h1><p>在同一处查看分析与文献处理任务。</p></div><button onClick={onClose}>返回聊天</button></header>
-    <nav className="control-center-tabs" role="tablist" aria-label="中台模块"><button id="control-tasks-tab" role="tab" aria-controls="control-panel" aria-selected={tab==='tasks'} onClick={()=>setTab('tasks')}>任务中心</button><button id="control-knowledge-tab" role="tab" aria-controls="control-panel" aria-selected={tab==='knowledge'} onClick={()=>setTab('knowledge')}>知识库运营</button></nav>
-    <div id="control-panel" role="tabpanel" aria-labelledby={tab==='tasks'?'control-tasks-tab':'control-knowledge-tab'}>{tab==='tasks'?<TaskMonitor api={api}/>:<KnowledgeOperations api={api}/>}</div>
   </section>;
 }
 

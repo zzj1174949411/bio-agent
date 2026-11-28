@@ -22,6 +22,17 @@
 
 边界：当前确定性获取面向 GEO 编号/已有数据集文件，未新增任意 URL 下载器；无法唯一定位目标时询问目标或文件名，不能把它说成权限问题。用户另一个聊天同时执行 Task81 清理，必须保留其未提交文件和进度段，不能混入本编号任务提交。用户 `renv/activate.R` 原 SHA-256 和 screenshots 保留。
 
+## Task81 全仓代码清理
+
+用户授权通读项目并删除无用代码，按[独立清理计划](../superpowers/plans/2026-11-28-code-cleanup.md)执行单个 Task81。工作区为 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，起点 `4adc8e4`。结构及引用扫描读取 561 个代码/测试文件、92,609 行，再对删除候选做上下文和动态调用核验；这不是对所有路径正确性的逐行证明。删除 8 个无调用的后端辅助项、ResourcePanel/布局常量及专属测试、旧中台包装器、无用 API 封装/导入/prop/样式和一条重复 E2E mock。21 个代码/测试文件共增加 20 行、删除 153 行，净减少 133 行；保留实际 TaskMonitor 及原有效断言、全部现用入口、迁移、legacy 恢复、R 和复现脚本。后端/前端独立只读差异复核通过。
+
+验证：后端核心 **228 passed / 1 skipped**；相关 API/MCP **21 passed**（5 个既有 OpenAPI 重复 ID 警告）；前端 **51 files / 190 passed**，TypeScript/build 通过，最终 Ruff 与 mypy **185 源文件**通过。删除前后端定向基线为 244 passed / 1 skipped，前端 53 files / 193 passed；移除的 3 项只对应废弃组件/常量/页签，现用监控断言保留。
+
+**全仓门禁尚未全绿：** Playwright 60 passed / 18 failed / 5 skipped；18 失败全部在清理前副本同样复现，涉及旧知识库入口、折叠控件、滚动与字号。完整单元分组为 1151 passed / 5 failed / 2 skipped，期间 Task80.11 继续演进；失败函数随后当前/清理前均为 6 passed，不能将首次全量写成通过。全量合跑曾停滞；集成/评测/e2e 分组 420s 到期停止，实际观察 179 passed / 1 failed，尚未完成集合。唯一聊天工作流失败在保留原路径的清理前对照中同样复现（MODEL_INTERNAL_ERROR 对 DATASET_NOT_SELECTED）。Windows 沙盒 asyncio/socketpair 停滞有 faulthandler 证据；恢复并发两条单独运行在清理前后均通过。真实日志和有效/无效对照区别见计划及 ignored `data/cleanup/`。
+
+起初 Task80.10 的未提交文件由原聊天独立提交为 `e107c90`，并继续修改 Task80.11 的 finalize/geo_context/turns 与测试；本任务没有覆盖或代为提交它们，不重启现用 8000 服务，不 push，不发起付费模型请求。用户 renv 原 SHA-256 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A` 保持一致。全量浏览器测试重生成 root screenshots 下 4 张既有测试截图，本轮未提前备份，已告知用户；截图保留在本地且不提交。下一步仍由原聊天完成 Task80.11；清理不自动领取新编号任务。
+
+
 ## 2026-11-28 新版工作台本地测试启动
 
 用户明确要求完成后打开 Agent 自测。本轮在既有 feature worktree 启动已验收实现，未修改实现代码或发送模型测试消息。入口为 `http://127.0.0.1:8000/agent/`，启动时源码提交 `704f6a7`（实现及修复为 `856c820` / `9f858a4`），launcher PID 29676、Uvicorn PID 39684。源码使用本 worktree 的 `src`，重新构建的静态文件为 `frontend/dist`，显式启用 harness v2，R_LIBS 指向既有 R 4.5 项目库；只绑定本机 127.0.0.1。

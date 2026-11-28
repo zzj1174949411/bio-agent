@@ -1,16 +1,12 @@
 .model-center-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; }
 .model-center-heading h2 { font-size:24px; margin:0 0 6px; }
-.model-center-heading p,.model-sync-status,.model-center-caption { color:var(--muted); }
+.model-center-heading p,.model-center-caption { color:var(--muted); }
 .model-center-layout { display:grid; grid-template-columns:minmax(230px,.55fr) minmax(0,1.45fr); gap:24px; margin:20px 0; align-items:start; }
 .model-center-layout>aside { display:grid; gap:10px; }
 .model-directory-item { display:grid; gap:5px; text-align:left; padding:16px; overflow-wrap:anywhere; }
 .model-directory-item[aria-pressed=true] { border-color:#2563eb; background:#eff6ff; }
 .model-directory-item strong { font-size:15px; }
 .model-directory-item span,.model-directory-item small { color:var(--muted); font-size:13px; }
-.model-center .settings { margin:0; max-width:none; display:block; padding:22px; background:#fff; border:1px solid var(--line); border-radius:12px; }
-.model-center .settings>label { display:grid; gap:7px; margin:14px 0; }
-.model-center .settings input,.model-center .settings select { width:100%; }
-.model-center .settings h2 { margin-top:0; font-size:20px; }
 .model-center-notice { padding:12px 16px; border-radius:8px; background:#eff6ff; color:#245a9b; font-size:14px; }
 .model-center-caption { font-size:13px; line-height:1.7; }
 .model-center .button-row { display:flex; flex-wrap:wrap; gap:10px; }

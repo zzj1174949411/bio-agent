@@ -30,11 +30,6 @@ def ensure_workbench_owner(request: Request, response: Response) -> str:
     return _owner_hash(token)
 
 
-def workbench_owner_hash(request: Request) -> str | None:
-    token = _workbench_owner(request)
-    return _owner_hash(token) if token is not None else None
-
-
 def _owner_hash(token: str) -> str:
     return sha256(token.encode("ascii")).hexdigest()
 

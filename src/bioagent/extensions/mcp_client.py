@@ -8,8 +8,8 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Any, Protocol, cast
@@ -592,16 +592,3 @@ class McpClientAdapter:
                 raise McpClientError("MCP_SECRET_UNAVAILABLE")
             resolved[key] = value
         return resolved
-
-
-@asynccontextmanager
-async def open_mcp_session(
-    config: McpServerConfig,
-    *,
-    secret_resolver: SecretResolver | None = None,
-) -> AsyncIterator[object]:
-    """Internal helper useful for embedding the adapter in an application."""
-    adapter = McpClientAdapter(secret_resolver=secret_resolver)
-    context = adapter._build_session(config)
-    async with context as session:
-        yield session

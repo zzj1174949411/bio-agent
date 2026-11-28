@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 from bioagent.extensions.models import McpServerConfig, SkillRecord, SkillSnapshot
 from bioagent.extensions.policy import ExtensionError, ToolDescriptor
-from bioagent.extensions.skills import SkillValidationError, validate_turn_snapshots
+from bioagent.extensions.skills import SkillValidationError
 from bioagent.workbench.store import WorkbenchStore
 
 
@@ -197,21 +197,6 @@ class SkillStore:
             row = self._db.execute(
                 "SELECT record FROM skill_snapshots WHERE skill_id=? AND sha256=?",
                 (str(record.id), record.sha256),
-            ).fetchone()
-        if row is None:
-            raise SkillValidationError("SKILL_SNAPSHOT_MISSING")
-        return SkillSnapshot.model_validate_json(row[0])
-
-    def load_turn_snapshots(self, identities: tuple[UUID, ...]) -> tuple[SkillSnapshot, ...]:
-        snapshots = tuple(self.load_enabled(identity) for identity in identities)
-        return validate_turn_snapshots(snapshots)
-
-    def load_snapshot(self, identity: UUID, sha256: str) -> SkillSnapshot:
-        """Resolve a persisted historical snapshot for an already-created turn only."""
-        with self._lock:
-            row = self._db.execute(
-                "SELECT record FROM skill_snapshots WHERE skill_id=? AND sha256=?",
-                (str(identity), sha256),
             ).fetchone()
         if row is None:
             raise SkillValidationError("SKILL_SNAPSHOT_MISSING")

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { ControlCenter } from './ControlCenter';
+import { TaskMonitor } from './ControlCenter';
 import type { ApiClient } from '../../api/client';
 
 const snapshot = {
@@ -10,16 +10,9 @@ const snapshot = {
   counts: { RUNNING: 1, QUEUED: 0, WAITING: 0, FAILED: 0, SUCCEEDED: 0, CANCELLED: 0, PREPARING: 0, UNKNOWN: 0 },
 };
 
-test('opens knowledge operations tab', async () => {
-  const api = { controlSnapshot: vi.fn().mockResolvedValue(snapshot), controlKnowledge: vi.fn().mockResolvedValue({observed_at:'2026-11-12T00:00:00Z',bases:[],bases_truncated:false,scope_total:0,status_counts:{},filtered_total:0,items:[],limit:25,offset:0}) } as unknown as ApiClient;
-  render(<ControlCenter api={api} onClose={() => {}} />);
-  fireEvent.click(screen.getByRole('tab',{name:'知识库运营'}));
-  expect(await screen.findByRole('heading',{name:'知识库运营'})).toBeTruthy();
-});
-
 test('shows source stages, filters and explains monitoring limits', async () => {
   const api = { controlSnapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as ApiClient;
-  render(<ControlCenter api={api} onClose={() => {}} />);
+  render(<TaskMonitor api={api} />);
   fireEvent.click(await screen.findByRole('button', { name: '查看任务 one' }));
   expect(screen.getByText('WARN')).toBeTruthy();
   expect(screen.getByText(/不证明进程仍存活/)).toBeTruthy();
@@ -30,7 +23,7 @@ test('shows source stages, filters and explains monitoring limits', async () => 
 
 test('refresh failure keeps historical snapshot and disables real-time claims', async () => {
   const load = vi.fn().mockResolvedValueOnce(snapshot).mockRejectedValue(new Error('private-key'));
-  render(<ControlCenter api={{ controlSnapshot: load } as unknown as ApiClient} onClose={() => {}} />);
+  render(<TaskMonitor api={{ controlSnapshot: load } as unknown as ApiClient} />);
   await screen.findByRole('button', { name: '查看任务 one' });
   await waitFor(() => expect(screen.getByRole('button', { name: '刷新任务' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
@@ -41,7 +34,7 @@ test('refresh failure keeps historical snapshot and disables real-time claims', 
 
 test('first failure and partial source results are not empty success', async () => {
   const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ...snapshot, sources: [{ ...snapshot.sources[0], availability: 'UNAVAILABLE' }] });
-  render(<ControlCenter api={{ controlSnapshot: load } as unknown as ApiClient} onClose={() => {}} />);
+  render(<TaskMonitor api={{ controlSnapshot: load } as unknown as ApiClient} />);
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', '无法读取任务，请检查本地后端后重试。');
   fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
   expect(await screen.findByText(/部分来源不可用/)).toBeTruthy();
@@ -50,7 +43,7 @@ test('first failure and partial source results are not empty success', async () 
 test('does not overlap refreshes and ignores completion after unmount', async () => {
   let finish!: (value: typeof snapshot) => void;
   const load = vi.fn().mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-  const view = render(<ControlCenter api={{ controlSnapshot: load } as unknown as ApiClient} onClose={() => {}} />);
+  const view = render(<TaskMonitor api={{ controlSnapshot: load } as unknown as ApiClient} />);
   expect(screen.getByRole('button', { name: '刷新任务' }).hasAttribute('disabled')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
   expect(load).toHaveBeenCalledTimes(1);
@@ -71,7 +64,7 @@ test('research and workflow tasks keep their source labels and source record evi
       { ...snapshot.tasks[0], id: 'workflow:flow', native_id: 'flow', source_id: 'workflow', kind: 'workflow', evidence_status: 'SOURCE_RECORD' },
     ],
   }) } as unknown as ApiClient;
-  render(<ControlCenter api={api} onClose={() => {}} />);
+  render(<TaskMonitor api={api} />);
   await screen.findByRole('button', { name: '查看任务 paper' });
   const list = within(screen.getByLabelText('任务列表'));
   expect(list.getByText('Bio-Agent 分析流程')).toBeTruthy();
@@ -94,7 +87,7 @@ test('task rows identify the research and show its actual current operation', as
     ] },
   };
   const api = { controlSnapshot: vi.fn().mockResolvedValue({ ...snapshot, tasks: [current] }) } as unknown as ApiClient;
-  render(<ControlCenter api={api} onClose={() => {}} />);
+  render(<TaskMonitor api={api} />);
   const open = await screen.findByRole('button', { name: '查看任务 Law v2 论文逐图复现' });
   const list = within(screen.getByLabelText('任务列表'));
   expect(list.getByText('论文验证 / GSE63310')).toBeTruthy();

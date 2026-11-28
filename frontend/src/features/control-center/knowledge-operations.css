@@ -24,7 +24,5 @@
 .knowledge-operation-detail dd { margin:5px 0 0; font-size:13px; }
 .knowledge-operation-detail p { font-size:13px; color:var(--muted); line-height:1.7; }
 .knowledge-operation-pagination { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin:24px 0; font-size:13px; }
-.control-center-tabs { display:flex; gap:8px; border-bottom:1px solid var(--line); margin-bottom:22px; padding-bottom:12px; }
-.control-center-tabs [aria-selected=true] { color:#285d49; background:#eaf0eb; }
 @media(max-width:900px) { .knowledge-operation-body { grid-template-columns:minmax(0,1fr); } .knowledge-operation-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:480px) { .knowledge-operation-filters { align-items:stretch; } .knowledge-operation-filters label { flex:1 1 100%; } .knowledge-operation-filters select, .knowledge-operation-filters input:not([type=checkbox]) { max-width:100%; } }

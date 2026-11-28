@@ -11,7 +11,6 @@ for(const width of [1280,390]) test(`knowledge operations versions, paging and o
     const url=new URL(route.request().url()),path=url.pathname;
     if(path.endsWith('/bootstrap'))return route.fulfill({json:{csrf_token:'fixture'}});
     if(path.endsWith('/control-center/snapshot'))return route.fulfill({json:{observed_at:'2026-11-12T00:00:00Z',sources:[],tasks:[],counts:{}}});
-    if(path.endsWith('/control-center/snapshot'))return route.fulfill({json:{observed_at:'2026-11-12T00:00:00Z',sources:[],tasks:[],counts:{}}});
     if(path.endsWith('/control-center/knowledge')){
       if(offline)return route.fulfill({status:503,json:{detail:{code:'KNOWLEDGE_MONITOR_UNAVAILABLE'}}});
       if(url.searchParams.get('failed_only')==='true')seenFailureFilter=true;

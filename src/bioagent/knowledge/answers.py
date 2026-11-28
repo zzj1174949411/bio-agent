@@ -45,18 +45,6 @@ visual understanding was not_performed. Do not infer exact chart values or treat
 Citation ownership validation is not proof that the answer correctly interprets the paper."""
 
 
-def _evidence(hit: SearchHit) -> dict[str, Any]:
-    return {
-        "chunk_id": str(hit.chunk.id),
-        "text": hit.chunk.text,
-        "context": hit.chunk.context,
-        "section": hit.chunk.section,
-        "page": hit.reference.page,
-        "kind": hit.chunk.kind,
-        "visual_semantics": "not_performed",
-    }
-
-
 def answer_messages(
     question: str, hits: tuple[SearchHit, ...], navigation: tuple[WikiNavigation, ...]
 ) -> list[BaseMessage]:
