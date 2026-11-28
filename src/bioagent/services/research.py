@@ -438,6 +438,20 @@ _CORE_HUMAN_ENSEMBL: dict[str, tuple[str, str]] = {
     "ENSG00000171862": ("PTEN", "phosphatase and tensin homolog"),
 }
 _ENSEMBL_RE = re.compile(r"^(ENSG[0-9]{6,})(?:\.[0-9]+)?$", re.IGNORECASE)
+_CANONICAL_CELL_SIGNATURES: dict[str, tuple[str, ...]] = {
+    "T cell": ("CD3D", "CD3E", "CD3G", "IL7R", "CCR7", "CD2", "TRAC", "LTB"),
+    "CD8+ T / Cytotoxic T cell": ("CD8A", "CD8B", "GZMK", "GZMA", "CCL5"),
+    "NK cell": ("NKG7", "GNLY", "KLRD1", "KLRB1", "PRF1", "GZMB", "NCAM1"),
+    "B cell": ("MS4A1", "CD79A", "CD79B", "CD19", "BANK1", "CD74", "HLA-DRA"),
+    "Monocyte / Macrophage": (
+        "LYZ", "CD14", "S100A8", "S100A9", "FCGR3A", "MS4A7", "CST3", "CD68",
+    ),
+    "Dendritic cell": ("FCER1A", "CLEC10A", "CLEC9A", "ITGAX", "LILRA4"),
+    "Megakaryocyte / Platelet": ("PPBP", "PF4", "GNG11", "SDPR", "TUBB1"),
+    "Epithelial cell": ("EPCAM", "KRT8", "KRT18", "KRT19", "CDH1", "MUC1"),
+    "Fibroblast / Stromal": ("COL1A1", "COL1A2", "DCN", "LUM", "ACTA2", "FAP"),
+    "Endothelial cell": ("PECAM1", "VWF", "CDH5", "CLDN5", "ENG", "KDR"),
+}
 
 
 def _find_org_hs_sqlite() -> Path | None:
@@ -587,24 +601,132 @@ def _enrich_summary(directory: Path, summary: dict[str, JsonValue], alpha: float
 
     markers_path = directory / "markers.csv"
     if markers_path.is_file():
-        by_cluster: dict[str, int] = {}
-        top_markers: list[JsonValue] = []
+        _annotate_scrna_clusters(directory, summary)
+
+
+def _annotate_scrna_clusters(directory: Path, summary: dict[str, JsonValue]) -> None:
+    import csv
+
+    markers_path = directory / "markers.csv"
+    clusters_path = directory / "clusters.csv"
+    sig_path = directory / "signature_scores.csv"
+
+    cluster_counts: dict[str, int] = {}
+    if clusters_path.is_file():
+        with clusters_path.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                cid = (row.get("cluster") or "").strip()
+                if cid:
+                    cluster_counts[cid] = cluster_counts.get(cid, 0) + 1
+
+    custom_candidates: dict[str, str] = {}
+    if sig_path.is_file():
+        with sig_path.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                cid = (row.get("cluster") or "").strip()
+                label = (row.get("reference_label") or "").strip()
+                cand = (row.get("candidate") or "").strip().upper()
+                if cid and label and cand == "TRUE" and cid not in custom_candidates:
+                    custom_candidates[cid] = label
+
+    raw_rows: list[tuple[str, str, str]] = []
+    if markers_path.is_file():
         with markers_path.open(encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f):
-                cluster = (row.get("cluster") or "").strip()
+                cid = (row.get("cluster") or "").strip()
                 gene = (row.get("gene") or "").strip()
-                if not cluster or not gene or by_cluster.get(cluster, 0) >= 2:
+                padj = (row.get("p_val_adj") or "").strip()
+                if cid and gene:
+                    raw_rows.append((cid, gene, padj))
+
+    ens_map = _resolve_gene_annotations([g for _, g, _ in raw_rows])
+    by_cluster_count: dict[str, int] = {}
+    top_markers: list[JsonValue] = []
+    cluster_genes: dict[str, list[str]] = {}
+    for cid, gene, padj in raw_rows:
+        sym = ens_map.get(gene, (gene, ""))[0]
+        if sym not in cluster_genes.setdefault(cid, []):
+            cluster_genes[cid].append(sym)
+        if by_cluster_count.get(cid, 0) < 2 and len(top_markers) < 10:
+            by_cluster_count[cid] = by_cluster_count.get(cid, 0) + 1
+            top_markers.append({"cluster": cid, "gene": sym, "p_val_adj": padj})
+    if top_markers:
+        summary["top_markers"] = top_markers
+
+    all_clusters = sorted(
+        set(cluster_counts) | set(cluster_genes) | set(custom_candidates),
+        key=lambda c: (int(c) if c.isdigit() else 999999, c),
+    )
+    annotations: list[JsonValue] = []
+    for cid in all_clusters:
+        genes = cluster_genes.get(cid, [])
+        top_3: list[JsonValue] = list(genes[:3])
+        if cid in custom_candidates:
+            predicted = custom_candidates[cid]
+            source = "custom_gmt"
+            matched: list[JsonValue] = list(top_3)
+        else:
+            upper_to_orig = {g.upper(): g for g in genes}
+            rank_map = {g.upper(): idx for idx, g in enumerate(genes)}
+            best_label = ""
+            best_key = (0, 0.0)
+            best_matched: list[str] = []
+            for label, sig_genes in _CANONICAL_CELL_SIGNATURES.items():
+                hits = [upper_to_orig[g] for g in sig_genes if g in upper_to_orig]
+                if not hits:
                     continue
-                by_cluster[cluster] = by_cluster.get(cluster, 0) + 1
-                top_markers.append({
-                    "cluster": cluster,
-                    "gene": gene,
-                    "p_val_adj": (row.get("p_val_adj") or "").strip(),
-                })
-                if len(top_markers) >= 10:
-                    break
-        if top_markers:
-            summary["top_markers"] = top_markers
+                score = sum(1.0 / (1.0 + rank_map[g.upper()] * 0.15) for g in hits)
+                key = (len(hits), score)
+                if key > best_key:
+                    best_key = key
+                    best_label = label
+                    best_matched = hits
+            if best_label:
+                predicted = best_label
+                source = "canonical_markers"
+                matched = list(best_matched)
+            else:
+                predicted = f"Cluster {cid} ({genes[0]})" if genes else f"Cluster {cid}"
+                source = "top_marker"
+                matched = []
+        annotations.append({
+            "cluster": cid,
+            "cell_count": cluster_counts.get(cid, 0),
+            "predicted_cell_type": predicted,
+            "source": source,
+            "top_markers": top_3,
+            "matched_markers": matched,
+        })
+    if annotations:
+        summary["cluster_annotations"] = annotations
+
+
+def _cluster_annotations_section(summary: Mapping[str, JsonValue]) -> str:
+    raw = summary.get("cluster_annotations")
+    if not isinstance(raw, list):
+        return ""
+    items = [r for r in raw if isinstance(r, dict)]
+    if not items:
+        return ""
+    trs_list: list[str] = []
+    for r in items:
+        top_m = r.get("top_markers")
+        top_str = ", ".join(str(x) for x in top_m) if isinstance(top_m, list) else ""
+        mat_m = r.get("matched_markers")
+        mat_str = ", ".join(str(x) for x in mat_m) if isinstance(mat_m, list) and mat_m else "-"
+        trs_list.append(
+            f"<tr><td><code>{escape(str(r.get('cluster', '')))}</code></td>"
+            f"<td>{escape(str(r.get('cell_count', '')))}</td>"
+            f"<td><strong>{escape(str(r.get('predicted_cell_type', '')))}</strong></td>"
+            f"<td>{escape(top_str)}</td>"
+            f"<td>{escape(mat_str)}</td></tr>"
+        )
+    return (
+        "<section><h2>Single-Cell Cluster Annotations &amp; Top Markers</h2>"
+        "<table><thead><tr><th>Cluster</th><th>Cells</th><th>Predicted Cell Type</th>"
+        "<th>Top Markers</th><th>Matched Signature Genes</th></tr></thead>"
+        f"<tbody>{''.join(trs_list)}</tbody></table></section>"
+    )
 
 
 def _top_features_section(summary: Mapping[str, JsonValue]) -> str:
@@ -688,10 +810,12 @@ def _report(directory: Path, run: ResearchRun, summary: Mapping[str, JsonValue])
     method = _LABELS[run.plan.kind]
     paragraphs = "".join(f"<p>{escape(note)}</p>" for note in notes)
     top_section = _top_features_section(summary)
+    cluster_section = _cluster_annotations_section(summary)
     return (
         '<!DOCTYPE html><html lang="en"><meta charset="utf-8">'
         f"<title>{method}</title><body><h1>{method}</h1>"
-        f"{paragraphs}{top_section}<table>{rows}</table>{''.join(images)}</body></html>"
+        f"{paragraphs}{top_section}{cluster_section}"
+        f"<table>{rows}</table>{''.join(images)}</body></html>"
     )
 
 

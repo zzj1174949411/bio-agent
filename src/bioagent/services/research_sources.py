@@ -290,6 +290,12 @@ def _build_mex_public(extra_gene: str | None = None) -> dict[str, bytes]:
         for gene in range(1, genes + 1)
     )
     symbols = [f"MT-CO{i}" if i <= 3 else f"GENE{i}" for i in range(1, genes + 1)]
+    t_markers = ("CD3D", "CD3E", "IL7R", "CCR7", "CD2", "TRAC")
+    b_markers = ("MS4A1", "CD79A", "CD79B", "CD19", "BANK1", "CD74")
+    for idx, sym in enumerate(t_markers, start=3):
+        symbols[idx] = sym
+    for idx, sym in enumerate(b_markers, start=25):
+        symbols[idx] = sym
     if extra_gene and extra_gene not in symbols:
         symbols[9] = extra_gene
     features = "".join(

@@ -582,3 +582,24 @@ def test_ensembl_gene_ids_are_annotated_with_symbols_in_tables_summary_and_repor
     assert tp53_row["gene_symbol"] == "TP53"
     assert "TP53" in outputs["report.html"].text
     assert "EGFR" in outputs["report.html"].text
+
+
+def test_scrna_automatic_canonical_cell_type_annotation_and_report_table(workbench):
+    client, root, _ = workbench
+    imported = client.post(
+        f"{root}/public/import",
+        json={"source_id": "10x-pbmc-3k-reference", "plan": {"kind": "scrna", "min_genes": 20}},
+    )
+    assert imported.status_code == 201, imported.text
+    state, outputs = finish(client, root, imported.json())
+    annotations = state["summary"].get("cluster_annotations")
+    assert isinstance(annotations, list) and len(annotations) >= 2
+    predicted_types = {item["predicted_cell_type"] for item in annotations}
+    assert {"T cell", "B cell"} <= predicted_types
+    assert sum(int(item["cell_count"]) for item in annotations) == 64
+    report_text = outputs["report.html"].text
+    assert "Single-Cell Cluster Annotations" in report_text
+    assert "T cell" in report_text
+    assert "B cell" in report_text
+    assert "CD3D" in report_text
+    assert "MS4A1" in report_text

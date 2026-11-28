@@ -2,6 +2,14 @@
 
 **最后更新：** 2026-11-28
 
+## Task86 单细胞自动细胞类型注释、内置标准 Marker 签名库与报告集成
+
+按 [Task86 计划](../superpowers/plans/2026-11-28-task86-scrna-cell-type-annotation.md) 完成单个编号任务，起点 `143cba5`：
+
+1. **内置核心细胞类型 Marker 签名库與双模自动注释**：在 `src/bioagent/services/research.py` 新增 `_CANONICAL_CELL_SIGNATURES`（覆盖 `T cell`、`CD8+ T / Cytotoxic T cell`、`NK cell`、`B cell`、`Monocyte / Macrophage`、`Dendritic cell`、`Megakaryocyte / Platelet`、`Epithelial cell`、`Fibroblast / Stromal`、`Endothelial cell` 10 类常见免疫与组织细胞谱系）与 `_annotate_scrna_clusters`；优先读取自定义 `signature_scores.csv` 候选标签，未上传 `.gmt` 时自动基于 `markers.csv`（含 Ensembl → Symbol 自动解析）按秩加权匹配内置谱系 Marker，结合 `clusters.csv` 细胞计数生成 `summary["cluster_annotations"]`。
+2. **单细胞 HTML 报告与公开 PBMC 参考集升级**：在 `report.html` 新增 `Single-Cell Cluster Annotations & Top Markers` 汇总表格（含 Cluster、Cells、Predicted Cell Type、Top Markers、Matched Signature Genes）；在 `src/bioagent/services/research_sources.py` 的 `_build_mex_public` 中注入真实 PBMC T 细胞（`CD3D`、`CD3E`、`IL7R`、`CCR7`、`CD2`、`TRAC`）与 B 细胞（`MS4A1`、`CD79A`、`CD79B`、`CD19`、`BANK1`、`CD74`）Marker 基因。
+3. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **20 passed in 33.67s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
 ## Task83–85 整体复盘
 
 按协作规则每完成 3 个编号任务（Task83、Task84、Task85）暂停并进行整体复盘：
