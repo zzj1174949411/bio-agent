@@ -10,6 +10,13 @@ const mainFileLabels = new Map([
   ["report.html", "查看分析报告"],
   ["differential.csv", "差异表达结果"],
   ["volcano.png", "查看火山图"],
+  ["umap.png", "查看单细胞 UMAP 图"],
+  ["markers.csv", "细胞簇特征基因"],
+  ["spatial_domains.png", "查看空间表达域图"],
+  ["spatial_gene.png", "查看空间基因表达图"],
+  ["variants.png", "查看变异质控图"],
+  ["missingness.png", "查看缺失率图"],
+  ["pathways.png", "查看通路富集图"],
 ]);
 
 export function ChatResearch({ api, chat, revision, busy, onRevise }: Props) {
@@ -24,7 +31,7 @@ export function ChatResearch({ api, chat, revision, busy, onRevise }: Props) {
       try {
         const records = await api.researchHistory(chat, controller.signal);
         if (controller.signal.aborted) return;
-        const current = records.find(record => record.chat_binding) ?? null;
+        const current = records.find(record => record.chat_binding) ?? records[0] ?? null;
         setRun(current);
         if (current?.status === "QUEUED" || current?.status === "RUNNING") {
           next = setTimeout(() => void load(), 1000);
@@ -36,7 +43,7 @@ export function ChatResearch({ api, chat, revision, busy, onRevise }: Props) {
     void load();
     return () => { controller.abort(); clearTimeout(next); };
   }, [api, chat, revision, active]);
-  if (!run?.chat_binding) return null;
+  if (!run) return null;
   const binding = run.chat_binding;
   const mainFiles = [...mainFileLabels.keys()].flatMap(name =>
     run.artifacts.filter(file => file.name === name));
@@ -51,15 +58,17 @@ export function ChatResearch({ api, chat, revision, busy, onRevise }: Props) {
   };
   return <section className="card" aria-label="科研方案">
     <h3>{run.plan.kind} {run.status === "COMPLETED" ? "结果" : "方案"}</h3>
-    <p>{binding.goal}</p>
-    <p>{binding.rationale}</p>
+    {binding ? <>
+      <p>{binding.goal}</p>
+      <p>{binding.rationale}</p>
+    </> : run.source ? <p>{run.source.accession} · {run.source.processing}</p> : null}
     <details><summary>方法参数、输入与软件版本</summary>
       <dl>{Object.entries(run.plan).filter(([key]) => key !== "kind").map(([key, value]) =>
         <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl>
-      <ul>{Object.entries(binding.environment).map(([name, version]) =>
-        <li key={name}>{name} {version}</li>)}</ul>
-      <ul>{Object.entries(binding.files).map(([slot, [, hash]]) =>
-        <li key={slot}>{slot} · <code>{hash}</code></li>)}</ul>
+      {binding && <ul>{Object.entries(binding.environment).map(([name, version]) =>
+        <li key={name}>{name} {version}</li>)}</ul>}
+      <ul>{Object.entries(binding ? binding.files : run.input_hashes).map(([slot, value]) =>
+        <li key={slot}>{slot} · <code>{Array.isArray(value) ? value[1] : value}</code></li>)}</ul>
     </details>
     {run.status === "AWAITING_APPROVAL" && <div>
       <button type="button" disabled={busy || submitting} onClick={() => void decide(true)}>批准并运行科研方案</button>

@@ -337,9 +337,13 @@ def _research_tool() -> dict[str, object]:
         "name": "plan_research",
         "description": (
             "Prepare one local research plan for user approval using verified downloaded "
-            "GEO file IDs by required input slot. This action never executes it. "
-                "Use mapped_import_id for an approved sample mapping already in READY state. "
-            "Explain exact method choice and ask for missing or ambiguous evidence."
+            "GEO file IDs by required input slot (edger, limma-voom, batch, pathway, scrna "
+            "Seurat clustering/UMAP/markers, spatial Visium domains/Moran's I, proteomics "
+            "limma, genome VCF QC, or paper reproduction). For a single downloaded bulk count "
+            "or proteomics matrix without a separate metadata file, pass files={'counts': id} "
+            "(or {'abundance': id}) and optional sample_groups mapping column names or prefixes "
+            "to numerator/denominator groups; the server automatically slices the matrix and "
+            "builds metadata.txt. This action never executes R without approval."
         ),
         "parameters": schema,
     }}
@@ -516,9 +520,16 @@ class ConfiguredChatFactory:
                     "planning tool when inputs are ready, and ask only about unresolved "
                     "scientific choices. Current tool contracts override older assistant "
                     "claims about unavailable methods or figures. "
-                    "Use plan_research for registered research methods when the input "
-                    "contract and observed packages support them. Installed packages alone "
-                    "do not establish input suitability or an executable adapter. "
+                    "Use plan_research for registered research methods (edger, limma-voom, "
+                    "batch correction, pathway ORA, scrna Seurat QC/PCA/clustering/UMAP/markers, "
+                    "spatial Visium spot QC/expression domains/Moran's I, proteomics limma, "
+                    "genome VCF QC, and paper reproduction) when the input contract and observed "
+                    "packages support them. For a single downloaded bulk count or proteomics "
+                    "matrix with group-identifiable column names (such as CC vs LuC), you can "
+                    "call plan_research directly with files={'counts': import_id} and "
+                    "sample_groups (or prefix-matched numerator/denominator) to slice columns "
+                    "and auto-generate metadata. Installed packages alone do not establish input "
+                    "suitability or an executable adapter. "
                     "Accept the research goal and available file or source first. The upload "
                     "inspection entry accepts any filename and reports findings and advice. "
                     "Do not require users to rename columns or prepare a fixed template before "
@@ -2238,6 +2249,7 @@ class TurnService:
                     files=action.files, mapped_import_id=action.mapped_import_id, active=active,
                     required_version=constraint.version
                     if constraint and constraint.mode == "required" else None,
+                    sample_groups=action.sample_groups,
                 )
         except ResearchError as error:
             details = {

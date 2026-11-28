@@ -273,6 +273,87 @@ def _file_hash(path: Path) -> str:
         return digest.hexdigest()
 
 
+def _slice_single_matrix(
+    raw_content: bytes,
+    plan: BulkPlan | ProteomicsPlan,
+    sample_groups: Mapping[str, str] | None = None,
+) -> tuple[bytes, bytes]:
+    import csv
+    from io import StringIO
+
+    text = raw_content.decode("utf-8-sig")
+    first_line = text.splitlines()[0] if text else ""
+    delim = "\t" if "\t" in first_line else ","
+    reader = csv.reader(StringIO(text), delimiter=delim)
+    try:
+        header = next(reader)
+    except StopIteration as error:
+        raise ResearchError("RESEARCH_INPUT_INVALID") from error
+    if len(header) < 5:
+        raise ResearchError("RESEARCH_TWO_GROUPS_REQUIRED")
+
+    id_title = "protein_id" if isinstance(plan, ProteomicsPlan) else "feature_id"
+    explicit = dict(sample_groups or {})
+    selected_idx: list[int] = []
+    selected_names: list[str] = []
+    assigned_groups: list[str] = []
+    used_names: set[str] = set()
+
+    for idx, col in enumerate(header[1:], start=1):
+        clean_name = col.split(" ")[0].strip()
+        if not clean_name or clean_name in used_names:
+            continue
+        group = explicit.get(col) or explicit.get(clean_name)
+        if group not in {plan.numerator, plan.denominator}:
+            prefix_match = re.match(r"^([A-Za-z]+)", clean_name)
+            prefix = prefix_match.group(1).casefold() if prefix_match else ""
+            col_lower = clean_name.casefold()
+            num_lower = plan.numerator.casefold()
+            den_lower = plan.denominator.casefold()
+            if prefix == num_lower or col_lower.startswith(num_lower):
+                group = plan.numerator
+            elif prefix == den_lower or col_lower.startswith(den_lower):
+                group = plan.denominator
+            elif prefix and (prefix in explicit or prefix.upper() in explicit):
+                mapped = explicit.get(prefix) or explicit.get(prefix.upper())
+                if mapped in {plan.numerator, plan.denominator}:
+                    group = mapped
+        if group in {plan.numerator, plan.denominator}:
+            selected_idx.append(idx)
+            selected_names.append(clean_name)
+            assigned_groups.append(group)
+            used_names.add(clean_name)
+
+    if (
+        assigned_groups.count(plan.numerator) < 2
+        or assigned_groups.count(plan.denominator) < 2
+    ):
+        raise ResearchError("GEO_SAMPLE_MAPPING_REQUIRED")
+
+    matrix_out = StringIO()
+    mw = csv.writer(matrix_out, delimiter="\t", lineterminator="\n")
+    mw.writerow([id_title, *selected_names])
+    seen_features: set[str] = set()
+    for row in reader:
+        if len(row) != len(header):
+            raise ResearchError("RESEARCH_INPUT_INVALID")
+        fid = row[0].strip()
+        if not fid or fid in seen_features:
+            continue
+        seen_features.add(fid)
+        mw.writerow([fid, *[row[i].strip() for i in selected_idx]])
+    if len(seen_features) < 3:
+        raise ResearchError("RESEARCH_TOO_FEW_GENES")
+
+    meta_out = StringIO()
+    metaw = csv.writer(meta_out, delimiter="\t", lineterminator="\n")
+    metaw.writerow(["sample_id", plan.factor])
+    for name, grp in zip(selected_names, assigned_groups, strict=True):
+        metaw.writerow([name, grp])
+
+    return matrix_out.getvalue().encode("utf-8"), meta_out.getvalue().encode("utf-8")
+
+
 def expected_uploads(plan: ResearchPlan) -> tuple[frozenset[str], frozenset[str]]:
     return _INPUTS[plan.kind]
 
@@ -521,13 +602,25 @@ class ResearchService:
         goal: str, rationale: str, source_id: UUID, files: Mapping[str, UUID],
         active: Callable[[], bool], mapped_import_id: UUID | None = None,
         required_version: str | None = None,
+        sample_groups: Mapping[str, str] | None = None,
     ) -> ResearchRun:
         if self._geo is None or self._selected_source is None:
             raise ResearchError("RESEARCH_SOURCE_UNAVAILABLE")
         if self._selected_source(chat) != source_id:
             raise ResearchError("RESEARCH_SOURCE_CHANGED", 409)
         required, optional = expected_uploads(plan)
-        mapped_slots = {"counts", "metadata"} if mapped_import_id else set()
+        primary_slot = "abundance" if isinstance(plan, ProteomicsPlan) else "counts"
+        auto_slice_single = (
+            isinstance(plan, BulkPlan | ProteomicsPlan)
+            and mapped_import_id is None
+            and "metadata" not in files
+            and primary_slot in files
+        )
+        mapped_slots = (
+            {"counts", "metadata"}
+            if mapped_import_id
+            else {"metadata"} if auto_slice_single else set()
+        )
         if (files.keys() & mapped_slots or not required <= files.keys() | mapped_slots
                 or not files.keys() | mapped_slots <= required | optional):
             raise ResearchError("RESEARCH_UPLOADS_INVALID")
@@ -580,6 +673,14 @@ class ResearchService:
             uploads[slot] = content
             evidence[slot] = identity, item.sha256
             urls[slot] = item.candidate.url
+        if auto_slice_single and isinstance(plan, BulkPlan | ProteomicsPlan):
+            sliced_matrix, sliced_meta = _slice_single_matrix(
+                uploads[primary_slot], plan, sample_groups
+            )
+            uploads[primary_slot] = sliced_matrix
+            uploads["metadata"] = sliced_meta
+            evidence["metadata"] = evidence[primary_slot]
+            urls["metadata"] = urls[primary_slot]
         binding = ResearchChatBinding(
             turn_id=turn, input_revision=revision, user_message_id=user_message,
             goal=goal, rationale=rationale, source_id=source_id, files=evidence, file_urls=urls,

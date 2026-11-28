@@ -29,6 +29,8 @@ class TaskSummary(Record):
     status: Status
     stage: str
     title: str | None = Field(default=None, max_length=400)
+    project_id: str | None = None
+    conversation_id: str | None = None
     project_title: str | None = None
     conversation_title: str | None = None
     progress: TaskProgress | None = None

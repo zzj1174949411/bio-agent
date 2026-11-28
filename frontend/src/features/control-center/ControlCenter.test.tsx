@@ -79,6 +79,7 @@ test('research and workflow tasks keep their source labels and source record evi
 
 test('task rows identify the research and show its actual current operation', async () => {
   const current = { ...snapshot.tasks[0], source_id: 'research', title: 'Law v2 论文逐图复现',
+    project_id: 'proj-1', conversation_id: 'chat-1',
     project_title: '论文验证', conversation_title: 'GSE63310',
     progress: { completed_steps: 1, total_steps: 3, updated_at: snapshot.observed_at, steps: [
       { id: 'load', title: '读取原始计数', state: 'COMPLETED', started_at: snapshot.observed_at, finished_at: snapshot.observed_at },
@@ -98,4 +99,6 @@ test('task rows identify the research and show its actual current operation', as
   expect(detail.getByText('limma-voom 拟合')).toBeTruthy();
   expect(detail.getByText('尚未开始')).toBeTruthy();
   expect(detail.getByText('正在执行')).toBeTruthy();
+  const jump = detail.getByRole('link', { name: /在 Agent 中打开对话/ });
+  expect(jump.getAttribute('href')).toBe('/agent/?project=proj-1&chat=chat-1');
 });

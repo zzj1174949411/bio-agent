@@ -41,14 +41,29 @@ _STAGES = {
 }
 
 
-def _context(deps: DependencyContainer, identity: UUID | None) -> tuple[str | None, str | None]:
+def _context(
+    deps: DependencyContainer, identity: UUID | None
+) -> tuple[str | None, str | None, str | None, str | None]:
     if identity is None:
-        return None, None
+        return None, None, None, None
     try:
         chat = deps.workbench.get_conversation(identity)
-        return deps.workbench.get_project(chat.project_id).title, chat.title
-    except WorkbenchError:
-        return None, None
+        project = deps.workbench.get_project(chat.project_id)
+        return str(project.id), str(chat.id), project.title, chat.title
+    except (WorkbenchError, ValueError):
+        return None, None, None, None
+
+
+def _run_chat_id(state: dict[str, JsonValue]) -> UUID | None:
+    agent_ctx = state.get("agent_context")
+    if isinstance(agent_ctx, dict):
+        cid = agent_ctx.get("conversation_id")
+        if isinstance(cid, str):
+            try:
+                return UUID(cid)
+            except ValueError:
+                return None
+    return None
 
 
 def _stage(status: str, progress: TaskProgress | None = None) -> str:
@@ -85,19 +100,22 @@ def _analysis_title(state: dict[str, JsonValue]) -> str:
 
 def read_runs(deps: DependencyContainer) -> SourceBatch:
     result = list_runs(deps)
-    tasks = [
-        TaskSummary(
+    tasks = []
+    for item in result.runs:
+        state = deps.run_repository.read(item.run_id)
+        project_id, chat_id, project, chat = _context(deps, _run_chat_id(state))
+        tasks.append(TaskSummary(
             id=f"bioagent:{item.run_id}", source_id="bioagent", native_id=item.run_id,
             kind="analysis", raw_status=item.status.value,
             status=normalize_status("bioagent", item.status.value, item.evidence_status),
-            title=_analysis_title(deps.run_repository.read(item.run_id)),
+            title=_analysis_title(state),
+            project_id=project_id, conversation_id=chat_id,
+            project_title=project, conversation_title=chat,
             stage=_stage(item.status.value),
             updated_at=item.index_updated_at,
             qc_status=item.qc_status.value if item.qc_status else None,
             evidence_status=item.evidence_status,
-        )
-        for item in result.runs
-    ]
+        ))
     known = {item.native_id for item in tasks}
     for issue in result.issues:
         if issue.run_id not in known:
@@ -128,12 +146,14 @@ def read_rag(deps: DependencyContainer) -> SourceBatch:
 def read_research(deps: DependencyContainer) -> SourceBatch:
     tasks = []
     for run in deps.research.monitor_runs():
-        project, chat = _context(deps, run.chat)
+        project_id, chat_id, project, chat = _context(deps, run.chat)
         tasks.append(TaskSummary(
             id=f"research:{run.id}", source_id="research", native_id=str(run.id),
             kind="research", raw_status=run.status,
             status=normalize_status("research", run.status, "SOURCE_RECORD"),
-            title=_research_title(run), project_title=project, conversation_title=chat,
+            title=_research_title(run),
+            project_id=project_id, conversation_id=chat_id,
+            project_title=project, conversation_title=chat,
             stage=_stage(run.status, run.progress), progress=run.progress,
             artifact_count=len(run.artifacts) if run.status == "COMPLETED" else None,
             started_at=run.progress.steps[0].started_at if run.progress else None,
@@ -148,7 +168,7 @@ def read_research(deps: DependencyContainer) -> SourceBatch:
 def read_workflows(deps: DependencyContainer) -> SourceBatch:
     tasks = []
     for run in deps.workflows.store.monitor_runs():
-        project, chat = _context(deps, run.conversation_id)
+        project_id, chat_id, project, chat = _context(deps, run.conversation_id)
         state = {step.step_id: step for step in run.steps}
         progress = TaskProgress(steps=tuple(
             ProgressStep(id=entry.step.id, title=entry.step.title, state=state[entry.step.id].state)
@@ -158,7 +178,10 @@ def read_workflows(deps: DependencyContainer) -> SourceBatch:
             id=f"workflow:{run.id}", source_id="workflow", native_id=str(run.id),
             kind="workflow", raw_status=run.status,
             status=normalize_status("workflow", run.status, "SOURCE_RECORD"),
-            title=run.title, project_title=project, conversation_title=chat, progress=progress,
+            title=run.title,
+            project_id=project_id, conversation_id=chat_id,
+            project_title=project, conversation_title=chat,
+            progress=progress,
             stage=_stage(run.status, progress), updated_at=run.updated_at,
             evidence_status="SOURCE_RECORD",
         ))

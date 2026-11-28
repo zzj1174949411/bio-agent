@@ -71,6 +71,7 @@ class PlanResearchAction(_Action):
     rationale: str = Field(min_length=1, max_length=4000)
     files: dict[str, UUID] = Field(max_length=8)
     mapped_import_id: UUID | None = None
+    sample_groups: dict[str, str] = Field(default_factory=dict, max_length=200)
 
 
 class McpCallAction(_Action):

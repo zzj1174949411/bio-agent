@@ -265,6 +265,28 @@ def test_public_catalog_import_creates_an_approval_bound_to_source(workbench, mo
     assert outputs["manifest.json"].json()["source"] == draft["source"]
 
 
+@pytest.mark.parametrize(("kind", "source_id", "extra"), [
+    ("edger", "gse60450", {"factor": "condition", "numerator": "AD", "denominator": "Control"}),
+    ("scrna", "10x-pbmc-3k-reference", {"min_genes": 20}),
+    ("spatial", "10x-mouse-kidney-coronal", {"min_genes": 20, "gene": "GENE1"}),
+    ("proteomics", "cptac-tumor-normal-lfq", {
+        "factor": "condition", "numerator": "Tumor", "denominator": "Normal",
+    }),
+])
+def test_all_omics_curated_public_sources_are_importable(workbench, kind, source_id, extra):
+    client, root, _ = workbench
+    catalog = client.get(f"{root}/public", params={"kind": kind, "q": ""}).json()
+    matched = next((item for item in catalog["items"] if item["source_id"] == source_id), None)
+    assert matched is not None and matched["importable"] is True
+    imported = client.post(f"{root}/public/import", json={
+        "source_id": source_id, "plan": {"kind": kind, **extra},
+    })
+    assert imported.status_code == 201, imported.text
+    draft = imported.json()
+    assert draft["status"] == "AWAITING_APPROVAL"
+    assert draft["source"]["source_id"] == source_id
+
+
 def test_pride_search_returns_accessions_and_keeps_verified_fallback(workbench, monkeypatch):
     client, root, _ = workbench
 
@@ -349,3 +371,70 @@ def test_paper_preparation_binds_the_original_files_to_approval(workbench, monke
     assert rejected.status_code == 409
     assert rejected.json()["detail"]["code"] == "RESEARCH_INPUT_CHANGED"
     assert not (folder / "logs").exists()
+
+
+def test_propose_from_geo_slices_single_matrix_and_builds_metadata(workbench, tmp_path):
+    from datetime import UTC, datetime
+    from uuid import UUID, uuid4
+
+    from bioagent.geo.models import Compression, DataKind, GeoCandidate, GeoSource
+    from bioagent.geo.service import GeoDownloadEvidence
+    from bioagent.services.input_inspection import inspect_download
+    from bioagent.services.research import BulkPlan
+
+    client, root, _ = workbench
+    deps = client.app.state.dependencies
+    chat_id = UUID(root.split("/")[5])
+    matrix_lines = ["Gene,CC30_S1,CC48_S2,CC62_S3,LuC36_S1,LuC37_S2,LuC42_S3,GC10_S1,GC11_S2"]
+    for g in range(1, 25):
+        cc_val = 120 if g <= 8 else 45
+        luc_val = 25 if g <= 8 else 140
+        matrix_lines.append(
+            f"ENSG{g:08d},{cc_val},{cc_val+3},{cc_val-2},{luc_val},{luc_val+4},{luc_val-1},80,82"
+        )
+    raw_bytes = ("\n".join(matrix_lines) + "\n").encode("utf-8")
+    matrix_path = tmp_path / "GSE349075_gene_counts_raw_geo.csv"
+    matrix_path.write_bytes(raw_bytes)
+
+    inspected = inspect_download(matrix_path)
+    assert len(inspected["all_sample_headers"]) == 8
+    assert inspected["column_prefix_counts"] == {"CC": 3, "LUC": 3, "GC": 2}
+
+    source_id = uuid4()
+    candidate_id = uuid4()
+    import_id = uuid4()
+    candidate = GeoCandidate(
+        id=candidate_id, source_id=source_id, accession="GSE349075", file_name=matrix_path.name,
+        url="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE349nnn/GSE349075/suppl/" + matrix_path.name,
+        data_kind=DataKind.RAW_COUNTS, compression=Compression.NONE, size_bytes=len(raw_bytes),
+        evidence=("Raw gene count matrix",),
+    )
+    geo_source = GeoSource(
+        id=source_id, accession="GSE349075", title="Multi-cancer counts",
+        organisms=("Homo sapiens",), platforms=("GPL24676",), candidates=(candidate,), samples=(),
+        retrieved_at=datetime.now(UTC),
+    )
+
+    class FakeGeo:
+        def verified_download(self, chat, src, imp):
+            assert (chat, src, imp) == (chat_id, source_id, import_id)
+            return GeoDownloadEvidence(
+                id=import_id, source=geo_source, candidate=candidate,
+                sha256=sha256(raw_bytes).hexdigest(), path=matrix_path,
+            )
+
+    deps.workbench.set_geo_source(chat_id, source_id)
+    deps.research.bind_geo(
+        FakeGeo(),
+        lambda c: source_id if c == chat_id else None,
+        lambda _binding: True,
+    )
+    run = deps.research.propose_from_geo(
+        chat_id,
+        BulkPlan(kind="edger", factor="condition", numerator="LuC", denominator="CC"),
+        turn=uuid4(), revision=1, user_message=uuid4(),
+        goal="Compare LuC vs CC", rationale="Use LuC and CC columns from GSE349075",
+        source_id=source_id, files={"counts": import_id}, active=lambda: True,
+    )
+    assert run.status == "AWAITING_APPROVAL"
+    assert set(run.input_hashes) == {"counts", "metadata"}

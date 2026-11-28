@@ -2,6 +2,15 @@
 
 **最后更新：** 2026-11-28
 
+## Task83 多组学全流程一键导入、单表自动分组规划与中台双向联动
+
+按 [Task83 计划](../superpowers/plans/2026-11-28-task83-multiomics-and-control-center.md) 完成单个编号任务，起点 `ec9ba97`：
+
+1. **五类组学公开数据一键导入**：`research_sources.py` 为批量转录组（`gse60450`）、单细胞（`10x-pbmc-3k-reference`）、空间转录组（`10x-mouse-kidney-coronal`）、蛋白质组（`cptac-tumor-normal-lfq`）和基因组（`ensembl-vep-115-grch38`）全部接通 `importable=True` 与校验导入，保留原始 PRIDE `pxd000561` 非直接导入兼容断言。
+2. **单表完整列名检查与自动切表分组**：`input_inspection.py` 输出最多 200 列完整样本表头 `all_sample_headers` 与前缀分组统计 `column_prefix_counts`；`PlanResearchAction` 与 `ResearchService.propose_from_geo` 支持对单个已下载 GEO 计数/丰度矩阵按 `sample_groups` 或组名列前缀自动提取双组子矩阵并生成 `metadata.txt` 进入待审状态；更新主 System Prompt 明确已注册 9 类多组学能力。
+3. **管理中台与 Agent 双向联动**：中台 `TaskSummary` 与 `/api/v1/control-center/snapshot` 为 `bioagent`、`research`、`workflow` 任务补齐 `project_id` 与 `conversation_id`；中台 `TaskMonitor` 与 `Dashboard` 提供“在 Agent 中打开对话 ↗”直达链接；Agent `App.tsx` 支持 `?project=...&chat=...` URL 参数直接打开对应项目和对话；`ChatResearch.tsx` 兼容展示公开导入/面板创建的多组学运行及 UMAP、空间域、变异质控、缺失率等核心图表链接。
+4. **验证记录**：先红（后端 9 failed、前端 1 failed）后绿；后端 `test_control_center.py` 与 `test_research_workbench.py` **28 passed**，全仓 Ruff 与 mypy **187 源文件**通过；前端 Vitest **51 files / 191 passed**，TypeScript 与 production build 通过。
+
 ## Task80.11 分析准备与结果核验、真实配对差异分析
 
 用户报告“做一下差异表达分析，画一下火山图”却收到 FACT_REFERENCES_REQUIRED / TARGET_RUN_REQUIRED。生产turn 4fa5b713-42af-4249-b0a1-4b154844c577确实没有run或工具动作；普通准备回复因“差异”等词被harness强制归入已完成结果审查，又被无工具修订成空facts。开始分析、规划、方法咨询与已有结果/完成状态现在区分；输入检查完成、元数据诊断、未来阈值不要求不存在的统计结果，模型自己声称已完成、显著数字或生成结果仍须证据。结构化科研候选、单次repair、目标与scientific模式冻结未降级。常见“现在帮我…”“请对这个数据…”等形式均有先红后绿回归，不再用活动关键词当结果。

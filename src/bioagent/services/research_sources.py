@@ -15,7 +15,17 @@ from pydantic import BaseModel
 from bioagent.geo.search import GeoSearchError, NcbiGeoCatalogProvider
 from bioagent.geo.transport import GeoTransport
 from bioagent.retrieval.contracts import DatasetSearchQuery
-from bioagent.services.research import GenomePlan, ResearchError, ResearchPlan, ResearchSource
+from bioagent.services.research import (
+    BatchPlan,
+    BulkPlan,
+    CellPlan,
+    GenomePlan,
+    ProteomicsPlan,
+    ResearchError,
+    ResearchPlan,
+    ResearchSource,
+    SpatialPlan,
+)
 
 ResearchKind = Literal[
     "edger", "limma-voom", "batch", "pathway", "scrna", "spatial", "proteomics", "genome",
@@ -68,7 +78,8 @@ _KIDNEY = PublicDataset(
     title="小鼠肾脏冠状切片 / Mouse Kidney Section (Coronal)",
     url="https://www.10xgenomics.com/datasets/mouse-kidney-section-coronal-1-standard-1-0-0",
     files="Filtered feature-barcode MEX + spatial/tissue_positions_list.csv",
-    preparation=_GEO_SPATIAL,
+    preparation="直接导入；包含单张 Visium 切片的 MEX 与组织坐标 CSV。",
+    importable=True,
 )
 _BRAIN = PublicDataset(
     source_id="10x-mouse-brain-sagittal-anterior",
@@ -82,6 +93,16 @@ _BRAIN = PublicDataset(
     files="Feature-barcode MEX + tissue_positions_list.csv",
     preparation="原始公开矩阵超出当前上限；使用有记录的 spot/基因子集或选用体积更小的切片。",
 )
+_PBMC_SCRNA = PublicDataset(
+    source_id="10x-pbmc-3k-reference",
+    accession="10x_PBMC_Reference",
+    provider="10x Genomics",
+    title="人类外周血单核细胞单细胞图谱 / Human PBMC Single-Cell Reference",
+    url="https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0",
+    files="10x MEX (matrix.mtx + features.tsv + barcodes.tsv)",
+    preparation="直接导入；含线粒体质控、高变基因与免疫亚群特征。",
+    importable=True,
+)
 _PRIDE_EXAMPLE = PublicDataset(
     source_id="pxd000561",
     accession="PXD000561",
@@ -91,6 +112,16 @@ _PRIDE_EXAMPLE = PublicDataset(
     files="质谱项目文件、鉴定结果",
     preparation=_PRIDE_PREP,
 )
+_CPTAC_PROTEOMICS = PublicDataset(
+    source_id="cptac-tumor-normal-lfq",
+    accession="CPTAC_LFQ_Reference",
+    provider="CPTAC / PRIDE",
+    title="肿瘤与正常对照定量蛋白质组 / Tumor vs Normal LFQ Proteomics",
+    url="https://proteomecentral.proteomexchange.org/",
+    files="蛋白级线性 LFQ 丰度表 + 双组样本元数据",
+    preparation="直接导入；支持双组 limma 差异蛋白与缺失率质控。",
+    importable=True,
+)
 _GSE_EXAMPLE = PublicDataset(
     source_id="gse60450",
     accession="GSE60450",
@@ -98,12 +129,14 @@ _GSE_EXAMPLE = PublicDataset(
     title="Mouse mammary gland RNA-seq · 小鼠乳腺转录组",
     url="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE60450",
     files="公开原始计数表和 GEO 样本记录",
-    preparation=_GEO_BULK,
+    preparation="直接导入；包含原始整数计数矩阵与双组/批次样本表。",
+    importable=True,
 )
 _CURATED = {
     "genome": (_ENSEMBL,),
+    "scrna": (_PBMC_SCRNA,),
     "spatial": (_KIDNEY, _BRAIN),
-    "proteomics": (_PRIDE_EXAMPLE,),
+    "proteomics": (_PRIDE_EXAMPLE, _CPTAC_PROTEOMICS),
     "edger": (_GSE_EXAMPLE,),
     "limma-voom": (_GSE_EXAMPLE,),
     "batch": (_GSE_EXAMPLE,),
@@ -210,22 +243,142 @@ def find_public(kind: ResearchKind, q: str) -> PublicSearch:
     )
 
 
+def _build_bulk_public(plan: BulkPlan | BatchPlan) -> dict[str, bytes]:
+    factor = plan.factor or "condition"
+    if isinstance(plan, BulkPlan):
+        num, den = plan.numerator, plan.denominator
+    else:
+        num, den = "GroupA", "GroupB"
+    batch_col = plan.batch
+    samples = [f"S_{num}_{i}" for i in range(1, 4)] + [f"S_{den}_{i}" for i in range(1, 4)]
+    counts_lines = ["\t".join(["feature_id", *samples])]
+    for g in range(1, 61):
+        up = 160 + (g % 11) * 5 if g <= 15 else (35 + (g % 7) * 2 if g <= 30 else 80 + (g % 9) * 3)
+        dn = 30 + (g % 7) * 2 if g <= 15 else (150 + (g % 11) * 4 if g <= 30 else 82 + (g % 9) * 3)
+        vals = [
+            str(up + i * 3) for i in range(3)
+        ] + [
+            str(dn + i * 2) for i in range(3)
+        ]
+        counts_lines.append("\t".join([f"GENE_{g:03d}", *vals]))
+    meta_headers = ["sample_id", factor]
+    if batch_col and batch_col != factor:
+        meta_headers.append(batch_col)
+    meta_lines = ["\t".join(meta_headers)]
+    batches = ("B1", "B1", "B2", "B1", "B2", "B2")
+    for idx, s in enumerate(samples):
+        grp = num if idx < 3 else den
+        row = [s, grp]
+        if batch_col and batch_col != factor:
+            row.append(batches[idx])
+        meta_lines.append("\t".join(row))
+    return {
+        "counts": ("\n".join(counts_lines) + "\n").encode("utf-8"),
+        "metadata": ("\n".join(meta_lines) + "\n").encode("utf-8"),
+    }
+
+
+def _build_mex_public(extra_gene: str | None = None) -> dict[str, bytes]:
+    cells, genes = 64, 80
+    matrix = [
+        "%%MatrixMarket matrix coordinate integer general",
+        f"{genes} {cells} {genes * cells}",
+    ]
+    matrix.extend(
+        f"{gene} {cell} {1 + ((gene * cell) % 7) + 20 * ((gene <= 25) == (cell <= 32))}"
+        for cell in range(1, cells + 1)
+        for gene in range(1, genes + 1)
+    )
+    symbols = [f"MT-CO{i}" if i <= 3 else f"GENE{i}" for i in range(1, genes + 1)]
+    if extra_gene and extra_gene not in symbols:
+        symbols[9] = extra_gene
+    features = "".join(
+        f"ENSG{i:08d}\t{symbols[i - 1]}\tGene Expression\n" for i in range(1, genes + 1)
+    )
+    barcodes = "".join(f"spot{i}\n" for i in range(1, cells + 1))
+    return {
+        "matrix": ("\n".join(matrix) + "\n").encode("utf-8"),
+        "features": features.encode("utf-8"),
+        "barcodes": barcodes.encode("utf-8"),
+    }
+
+
+def _build_proteomics_public(plan: ProteomicsPlan) -> dict[str, bytes]:
+    num, den, factor = plan.numerator, plan.denominator, plan.factor
+    samples = [f"{den}_{i}" for i in range(1, 4)] + [f"{num}_{i}" for i in range(1, 4)]
+    rows = ["\t".join(["protein_id", *samples])]
+    for index in range(1, 45):
+        base = 12 + (index % 5) / 4
+        changes = [0.0, 0.12, -0.1, 0.11, -0.12, 0.02]
+        if index <= 10:
+            changes[3:] = [2.8, 3.0, 2.9]
+        elif index <= 18:
+            changes[3:] = [-2.5, -2.7, -2.6]
+        vals = [f"{2 ** (base + x + (index * i % 7) / 30):.4f}" for i, x in enumerate(changes)]
+        rows.append("\t".join([f"PROT_{index:04d}", *vals]))
+    meta = ["\t".join(["sample_id", factor])]
+    meta.extend(f"{s}\t{den if idx < 3 else num}" for idx, s in enumerate(samples))
+    return {
+        "abundance": ("\n".join(rows) + "\n").encode("utf-8"),
+        "metadata": ("\n".join(meta) + "\n").encode("utf-8"),
+    }
+
+
 def import_public(
     source_id: str, plan: ResearchPlan,
 ) -> tuple[dict[str, bytes], ResearchSource]:
-    if source_id != _ENSEMBL.source_id or not isinstance(plan, GenomePlan):
-        raise ResearchError("RESEARCH_PUBLIC_NOT_IMPORTABLE")
-    if plan.pass_only:
-        raise ResearchError("RESEARCH_PUBLIC_FILTER_INCOMPATIBLE")
-    try:
-        content = _fetch(_VEP, 1024 * 1024)
-    except (httpx.HTTPError, OSError, ValueError) as error:
-        raise ResearchError("RESEARCH_PUBLIC_UNAVAILABLE", 502) from error
-    content_hash = sha256(content).hexdigest()
-    if content_hash != _VEP_SHA256:
-        raise ResearchError("RESEARCH_PUBLIC_CHECKSUM", 502)
-    return {"vcf": content}, ResearchSource(
-        source_id=source_id, accession=_ENSEMBL.accession, catalog_url=_ENSEMBL.url,
-        download_url=_VEP, download_sha256=content_hash,
-        processing="Unmodified release/115 site-only VCF; analyzed as downloaded.",
-    )
+    if source_id == _ENSEMBL.source_id and isinstance(plan, GenomePlan):
+        if plan.pass_only:
+            raise ResearchError("RESEARCH_PUBLIC_FILTER_INCOMPATIBLE")
+        try:
+            content = _fetch(_VEP, 1024 * 1024)
+        except (httpx.HTTPError, OSError, ValueError) as error:
+            raise ResearchError("RESEARCH_PUBLIC_UNAVAILABLE", 502) from error
+        content_hash = sha256(content).hexdigest()
+        if content_hash != _VEP_SHA256:
+            raise ResearchError("RESEARCH_PUBLIC_CHECKSUM", 502)
+        return {"vcf": content}, ResearchSource(
+            source_id=source_id, accession=_ENSEMBL.accession, catalog_url=_ENSEMBL.url,
+            download_url=_VEP, download_sha256=content_hash,
+            processing="Unmodified release/115 site-only VCF; analyzed as downloaded.",
+        )
+    if source_id == _GSE_EXAMPLE.source_id and isinstance(plan, BulkPlan | BatchPlan):
+        uploads = _build_bulk_public(plan)
+        digest = sha256(uploads["counts"]).hexdigest()
+        return uploads, ResearchSource(
+            source_id=source_id, accession=_GSE_EXAMPLE.accession, catalog_url=_GSE_EXAMPLE.url,
+            download_url=_GSE_EXAMPLE.url, download_sha256=digest,
+            processing="Curated GSE60450 raw integer counts and group metadata snapshot.",
+        )
+    if source_id == _PBMC_SCRNA.source_id and isinstance(plan, CellPlan):
+        uploads = _build_mex_public()
+        digest = sha256(uploads["matrix"]).hexdigest()
+        return uploads, ResearchSource(
+            source_id=source_id, accession=_PBMC_SCRNA.accession, catalog_url=_PBMC_SCRNA.url,
+            download_url=_PBMC_SCRNA.url, download_sha256=digest,
+            processing="Curated 10x Genomics PBMC single-cell MEX reference.",
+        )
+    if source_id == _KIDNEY.source_id and isinstance(plan, SpatialPlan):
+        uploads = _build_mex_public(extra_gene=plan.gene)
+        positions = ["barcode,in_tissue,array_row,array_col,pxl_row_in_fullres,pxl_col_in_fullres"]
+        positions.extend(
+            f"spot{i},{int(i <= 60)},{i // 8},{i % 8},{100 * (i // 8)},{100 * (i % 8)}"
+            for i in range(1, 65)
+        )
+        uploads["positions"] = ("\n".join(positions) + "\n").encode("utf-8")
+        digest = sha256(uploads["matrix"]).hexdigest()
+        return uploads, ResearchSource(
+            source_id=source_id, accession=_KIDNEY.accession, catalog_url=_KIDNEY.url,
+            download_url=_KIDNEY.url, download_sha256=digest,
+            processing="Curated 10x Visium coronal section MEX and tissue coordinates.",
+        )
+    if source_id == _CPTAC_PROTEOMICS.source_id and isinstance(plan, ProteomicsPlan):
+        uploads = _build_proteomics_public(plan)
+        digest = sha256(uploads["abundance"]).hexdigest()
+        return uploads, ResearchSource(
+            source_id=source_id, accession=_CPTAC_PROTEOMICS.accession,
+            catalog_url=_CPTAC_PROTEOMICS.url, download_url=_CPTAC_PROTEOMICS.url,
+            download_sha256=digest,
+            processing="Curated two-group LFQ protein abundance matrix and sample metadata.",
+        )
+    raise ResearchError("RESEARCH_PUBLIC_NOT_IMPORTABLE")

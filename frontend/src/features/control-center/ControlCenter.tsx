@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/client';
-import { sourceNames, taskStage, type ControlSnapshot, type TaskProgress, type TaskStatus } from '../../api/controlCenter';
+import { agentConversationHref, sourceNames, taskStage, type ControlSnapshot, type TaskProgress, type TaskStatus } from '../../api/controlCenter';
+import { appLinks } from '../../apps/links';
 import './control-center.css';
 import './status-colors.css';
 
@@ -86,6 +87,7 @@ export function TaskMonitor({api}:{api:ApiClient}) {
           <p className="control-task-stage"><span>当前步骤</span><strong>{taskStage(detail)}</strong></p>
           {detail.progress ? <StepDetails progress={detail.progress} /> : <p>此记录尚无分步执行时间。</p>}
           <dl><dt>任务 ID</dt><dd>{detail.native_id}</dd><dt>原始状态</dt><dd>{detail.raw_status}</dd><dt>QC</dt><dd>{detail.qc_status ?? '未提供'}</dd><dt>记录依据</dt><dd>{evidence[detail.evidence_status]}</dd><dt>来源更新时间</dt><dd>{stamp(detail.updated_at)}</dd><dt>执行开始时间</dt><dd>{detail.started_at ? stamp(detail.started_at) : '来源未提供'}</dd></dl>
+          {agentConversationHref(appLinks.agent, detail) && <p><a className="control-open-agent" href={agentConversationHref(appLinks.agent, detail)!}>在 Agent 中打开对话 ↗</a></p>}
           <p>本页只查看状态。审批和执行操作保留在原分析流程。</p>
         </aside>}
       </div>

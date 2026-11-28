@@ -134,8 +134,21 @@ def test_research_tasks_are_visible_without_executing_or_exposing_inputs(
         assert task["evidence_status"] == "SOURCE_RECORD"
         assert task["started_at"] is None
         assert task["title"] == "VCF 变异质控"
+        assert task["project_id"] == str(project.id)
+        assert task["conversation_id"] == str(chat.id)
         assert task["project_title"] == "private project"
         assert task["conversation_title"] == "private question"
+        # Purged or missing workbench conversations must not mark research source UNAVAILABLE.
+        orphan_run = deps.research.create(uuid4(), GenomePlan(kind="genome"), {
+            "vcf": b"orphan-input",
+        })
+        after_orphan = client.get("/api/v1/control-center/snapshot").json()
+        research_src = next(s for s in after_orphan["sources"] if s["id"] == "research")
+        assert research_src["availability"] != "UNAVAILABLE"
+        orphan_task = next(
+            t for t in after_orphan["tasks"] if t["native_id"] == str(orphan_run.id)
+        )
+        assert orphan_task["project_id"] is None and orphan_task["conversation_id"] is None
         assert response.json()["counts"][expected] == 1
         for private in ("private-input-only", run.digest):
             assert private not in response.text

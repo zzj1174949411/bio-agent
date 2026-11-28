@@ -17,8 +17,19 @@ export interface ControlTask {
   raw_status: string; status: TaskStatus; stage: string; updated_at: string | null; started_at: string | null;
   qc_status: 'PASS' | 'WARN' | 'FAIL' | null;
   evidence_status: 'VERIFIED' | 'INDEX_ONLY' | 'INVALID' | 'SOURCE_RECORD';
-  title?: string | null; project_title?: string | null; conversation_title?: string | null;
+  title?: string | null; project_id?: string | null; conversation_id?: string | null;
+  project_title?: string | null; conversation_title?: string | null;
   progress?: TaskProgress | null; artifact_count?: number | null;
+}
+export function agentConversationHref(
+  agentBase: string,
+  task: Pick<ControlTask, 'project_id' | 'conversation_id'>,
+): string | null {
+  if (!task.conversation_id) return null;
+  const params = new URLSearchParams();
+  if (task.project_id) params.set('project', task.project_id);
+  params.set('chat', task.conversation_id);
+  return `${agentBase}${agentBase.includes('?') ? '&' : '?'}${params.toString()}`;
 }
 export function taskStage(task: ControlTask): string {
   return task.progress?.steps.find(step => ['STARTING', 'RUNNING', 'FAILED', 'INTERRUPTED', 'NEEDS_REVIEW'].includes(step.state))?.title ?? task.stage;

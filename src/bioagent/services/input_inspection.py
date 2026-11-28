@@ -3,13 +3,25 @@
 import csv
 import gzip
 import math
+import re
 import zlib
+from collections import Counter
 from io import BytesIO
 from pathlib import Path
 
 from bioagent.services.datasets import DatasetImportError
 
 _INSPECTION_BYTES = 128 * 1024
+
+
+def _column_prefix_counts(sample_headers: list[str]) -> dict[str, int]:
+    counts: Counter[str] = Counter()
+    for col in sample_headers:
+        token = col.split(" ")[0].strip()
+        match = re.match(r"^([A-Za-z]+)", token)
+        if match:
+            counts[match.group(1).upper()] += 1
+    return {k: v for k, v in counts.items() if v >= 2}
 
 
 def inspect_download(path: Path) -> dict[str, object]:
@@ -54,12 +66,15 @@ def inspect_download(path: Path) -> dict[str, object]:
     except (DatasetImportError, csv.Error) as error:
         code = error.code if isinstance(error, DatasetImportError) else "MATRIX_INVALID_CSV"
         return {**scope, **unreadable_advice(sample, code)}
+    sample_headers = [cell[:80] for cell in rows[0][1:201]]
     return {
         **scope, **inspection_advice(rows),
         "summary": (
             f"已检查{'文件前缀的' if truncated else ''} {len(rows) - 1} 行、{len(rows[0])} 列。"
         ),
         "headers": [cell[:160] for cell in rows[0][:12]],
+        "all_sample_headers": sample_headers,
+        "column_prefix_counts": _column_prefix_counts(sample_headers),
         "preview": [[cell[:160] for cell in row[:12]] for row in rows[1:4]],
     }
 
