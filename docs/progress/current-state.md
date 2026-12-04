@@ -2,6 +2,16 @@
 
 **最后更新：** 2026-12-04
 
+## Task90 AIDD 分子 QC、适用域（Tanimoto AD）与 PAINS/ADMET 确定性校验工具及 Skill 封装
+
+按 [Task90 计划](../superpowers/plans/2026-12-04-task90-aidd-molecule-audit-and-skill.md) 完成单个编号任务，起点 `709f81b`：
+
+1. **双后端确定性 AIDD 分子审计算子（`src/bioagent/tools/aidd_qc.py`）**：优先使用 RDKit（Morgan ECFP4、MW/LogP/TPSA、PAINS Catalog），未安装 RDKit 时自动回退至零依赖确定性 SMILES 分子图引擎（`builtin_smiles_graph`，基于 6 轮 Weisfeiler-Lehman 置换不变结构哈希与 2048-bit 圆形子结构指纹），并在全部结果、报告与 `manifest.json` 中显式声明 `chemistry_backend` 证据边界。
+2. **全链路化学审计护栏**：支持非法 SMILES / 多组分盐（`.`）/ 非小分子过滤、候选库内部与训练集结构级去重（`REJECT_DUPLICATE`、`REJECT_TRAINING_OVERLAP`）、图模式 PAINS 警报拦截（醌类、邻苯二酚、罗丹宁、迈克尔受体烯酮、芳香硝基、酰卤、环氧基、醛基、腙类等）、训练集最近邻 Tanimoto 适用域门控（`IN_DOMAIN >= 0.40` / `BORDERLINE 0.30–0.40` / `OUT_OF_DOMAIN < 0.30`）、高预测活性域外冲突警报（`HIGH_SCORE_OUT_OF_DOMAIN_RISK`）及对接 `redock_rmsd > 2.0 Å` 警报（`REDOCK_RMSD_FAIL`）；输出 `aidd_audit_results.csv`、`aidd_audit_summary.json`、`aidd_audit_report.md` 及绑定输入/输出 SHA-256 的 `manifest.json`。
+3. **原生可发现 Skill 与一键 CLI**：新增 `skills/aidd-molecule-audit/SKILL.md` + `protocol.md`（通过 `SkillCatalog` 扫描、哈希冻结与 `<!-- bioagent:include protocol.md -->` 校验）及 `scripts/run_aidd_audit.py`。
+4. **验证记录**：先红（`ModuleNotFoundError`）后绿；`test_aidd_qc.py` 与 `test_skills.py` **15 passed / 1 skipped**（Windows 无目录符号链接权限）；全仓 Ruff 与 mypy（**189 源文件**）通过；`scripts/run_aidd_audit.py` CLI 实跑输出完整 CSV/JSON/Markdown 与 SHA-256 manifest（`data/aidd_audit/task90-demo/out`）。
+5. **下一步**：领取 **Task91（Docker 容器化一键部署 + 作品集架构文档与 Task89–91 三任务整体复盘）**。
+
 ## Task89 分组反转确定性校验与统一 Agent 量化 Benchmark 评测报表
 
 按 [Task89 计划](../superpowers/plans/2026-12-04-task89-agent-benchmark-and-direction-validator.md) 完成单个编号任务，起点 `d3392ef`：
