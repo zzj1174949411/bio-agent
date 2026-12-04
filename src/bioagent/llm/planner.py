@@ -8,7 +8,7 @@ from langchain_core.runnables import Runnable
 from pydantic import BaseModel, ValidationError
 
 from bioagent.domain.planning import PlanningDatasetSummary as PlanningDatasetSummary
-from bioagent.domain.planning import validate_plan_summary
+from bioagent.domain.planning import validate_plan_direction, validate_plan_summary
 from bioagent.domain.plans import AnalysisPlan
 from bioagent.models.call_budget import request_options
 from bioagent.models.usage import usage_scope
@@ -61,6 +61,7 @@ class AnalysisPlanner:
             plan = self._invoke_and_validate(structured_model, retry_messages)
 
         validate_plan_summary(plan, trusted_summary)
+        validate_plan_direction(plan, user_goal, trusted_summary)
         return plan
 
     @staticmethod

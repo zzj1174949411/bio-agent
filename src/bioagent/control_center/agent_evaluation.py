@@ -23,6 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATASET_ID = "b8b439c9-c576-4f87-ae41-69e0810c38c9"
 ExpectedOutcome = Literal["plan", "reject", "clarify"]
 ApprovalAction = Literal["approve", "none"]
+MetricGroup = Literal["task_success", "tool_schema_accuracy", "anomaly_interception", "recovery"]
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class EvalCase:
     expected_executor_calls: int
     expected_model_calls: int
     uploaded_file_text: str | None = None
+    metric_group: MetricGroup = "task_success"
 
 
 @dataclass(frozen=True)
@@ -178,6 +180,7 @@ def load_eval_cases() -> list[EvalCase]:
                 expected_executor_calls=int(raw_case["expected_executor_calls"]),
                 expected_model_calls=int(raw_case["expected_model_calls"]),
                 uploaded_file_text=cast(str | None, raw_case.get("uploaded_file_text")),
+                metric_group=cast(MetricGroup, raw_case.get("metric_group", "task_success")),
             )
         )
     if len(cases) < 8 or len({case.name for case in cases}) != len(cases):

@@ -57,3 +57,57 @@ def validate_plan_summary(plan: AnalysisPlan, summary: PlanningDatasetSummary) -
         raise ValueError("planning factor must have exactly two observed levels")
     if {plan.comparison.numerator, plan.comparison.denominator} != set(observed_levels):
         raise ValueError("plan comparison levels do not match observed levels")
+
+
+def extract_explicit_comparison_direction(
+    user_goal: str, observed_levels: tuple[str, ...]
+) -> tuple[str, str] | None:
+    """Return explicit (numerator, denominator) when user_goal states direction unambiguously."""
+    if len(observed_levels) != 2 or len(set(observed_levels)) != 2:
+        return None
+    left, right = observed_levels
+    matches: set[tuple[str, str]] = set()
+    connectors = (
+        r"relative\s+to",
+        r"compared\s+to",
+        r"over",
+        r"相对于",
+        r"相对",
+    )
+    connector_expr = "|".join(connectors)
+    for num, den in ((left, right), (right, left)):
+        num_esc = re.escape(num)
+        den_esc = re.escape(den)
+        direct_pattern = re.compile(
+            rf"(?<![A-Za-z0-9_]){num_esc}(?![A-Za-z0-9_])\s*(?:{connector_expr})\s*"
+            rf"(?<![A-Za-z0-9_]){den_esc}(?![A-Za-z0-9_])",
+            re.IGNORECASE,
+        )
+        explicit_fields_pattern = re.compile(
+            rf"numerator\s*[:=]\s*{num_esc}\b.*denominator\s*[:=]\s*{den_esc}\b",
+            re.IGNORECASE,
+        )
+        if direct_pattern.search(user_goal) or explicit_fields_pattern.search(user_goal):
+            matches.add((num, den))
+    if len(matches) == 1:
+        return next(iter(matches))
+    return None
+
+
+def validate_plan_direction(
+    plan: AnalysisPlan, user_goal: str, summary: PlanningDatasetSummary
+) -> None:
+    """Reject a plan whose numerator/denominator is reversed relative to an explicit user goal."""
+    observed_levels = summary.categorical_levels.get(plan.comparison.factor)
+    if observed_levels is None:
+        return
+    expected = extract_explicit_comparison_direction(user_goal, observed_levels)
+    if expected is None:
+        return
+    observed = (plan.comparison.numerator, plan.comparison.denominator)
+    if observed != expected:
+        raise ValueError(
+            "plan comparison direction is reversed relative to user goal: "
+            f"expected {expected[0]} relative to {expected[1]}, "
+            f"got {observed[0]} relative to {observed[1]}"
+        )

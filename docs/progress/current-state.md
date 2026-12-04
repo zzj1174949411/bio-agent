@@ -1,6 +1,16 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-11-28
+**最后更新：** 2026-12-04
+
+## Task89 分组反转确定性校验与统一 Agent 量化 Benchmark 评测报表
+
+按 [Task89 计划](../superpowers/plans/2026-12-04-task89-agent-benchmark-and-direction-validator.md) 完成单个编号任务，起点 `d3392ef`：
+
+1. **分组比较方向反转的确定性 Validator**：在 `src/bioagent/domain/planning.py` 新增 `extract_explicit_comparison_direction` 与 `validate_plan_direction`，并接入 `src/bioagent/llm/planner.py`；当 `user_goal` 明确声明比较方向（如 `AD relative to Control`、`Control over AD`、`AD 相对 Control`）而 LLM 生成分子/分母反转计划时直接拒绝，对歧义表述（如 `Compare AD and Control.`）返回 `None` 保留 HITL 澄清，绝不猜测。
+2. **评测基准扩充至 10 条策略 + 16 条轨迹（共 26 用例）**：在 `evals/cases.yaml` 与 `src/bioagent/control_center/agent_evaluation.py` 新增 `reversed_comparison_direction`（分组反转拦截）和 `dataset_id_hallucination`（数据集 ID 幻觉拦截）用例及 `metric_group` 标签；中台 `/api/v1/control-center/evaluations/agent-baseline` 自动升级为 10 项校验。
+3. **统一四维量化 Benchmark 评分器与 CLI**：新增 `src/bioagent/control_center/agent_benchmark.py` 与 `scripts/run_agent_benchmark.py`，一键输出 JSON + Markdown 评测报表（含任务成功率、工具/计划 Schema 准确率、异常/幻觉/分组反转拦截率、有界恢复率、Bad Case 归因表与 `offline_mock_deterministic` 证据边界声明）。
+4. **验证记录**：先红（collection `ModuleNotFoundError`）后绿；受影响 6 套件（`test_planning.py`、`test_planner.py`、`test_planner_cases.py`、`test_agent_benchmark.py`、`test_evaluation_center_api.py`、`test_harness_evaluation.py`）**42 passed in 33.66s**；全仓 Ruff 与 mypy（**188 源文件**）通过；实跑 `scripts/run_agent_benchmark.py` 输出 **26 / 26 (100.0%)**（`task_success_rate` 4/4、`tool_schema_accuracy` 5/5、`anomaly_interception_rate` 11/11、`recovery_rate` 6/6，0 bad cases；产物位于 ignored `data/benchmarks/task89-benchmark.{json,md}`）。
+5. **下一步**：领取 **Task90（AIDD 分子 QC、适用域 Tanimoto AD 与 PAINS/ADMET 确定性校验工具及 Skill 封装）**。
 
 ## Task86–88 整体复盘
 
