@@ -47,3 +47,26 @@ test('overview includes research and workflows in Agent metrics', async () => {
   expect(recent.textContent).toContain('Bio-Agent 分析流程');
   expect(recent.textContent).toContain('Bio-Agent 多步骤工作流');
 });
+
+test('consolidates redundant tabs into 5 unified hubs without duplicate clock header', async () => {
+  const api = {
+    controlSnapshot: vi.fn().mockResolvedValue(tasks),
+    controlKnowledge: vi.fn().mockResolvedValue(knowledge),
+    profiles: vi.fn().mockResolvedValue({ items: [] }),
+    modelConnections: vi.fn().mockResolvedValue({ items: [] }),
+    usage: vi.fn().mockResolvedValue({ items: [], total: 0, summary: {} }),
+    prices: vi.fn().mockResolvedValue({ items: [] }),
+    aiddRuns: vi.fn().mockResolvedValue({ items: [] }),
+  } as unknown as ApiClient;
+  render(<Dashboard api={api} />);
+
+  // Redundant giant clock header removed
+  expect(document.querySelector('.wall-clock')).toBeNull();
+  const tabs = screen.getAllByRole('tab').map((el) => el.textContent);
+  expect(tabs).toEqual(['总览与任务', 'AIDD 分子审计', '知识运营', '模型与用量', '评测中心']);
+
+  // Model & Usage consolidated into one hub with segmented toggle
+  fireEvent.click(screen.getByRole('tab', { name: '模型与用量' }));
+  expect(await screen.findByRole('button', { name: '模型与 API' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '用量与费用' })).toBeTruthy();
+});

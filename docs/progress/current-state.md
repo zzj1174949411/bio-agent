@@ -2,6 +2,15 @@
 
 **最后更新：** 2026-12-07
 
+## Task93 统一全站科学工作台 UI、精简合并中台冗余信息与同窗口一体化导航
+
+按 [Task93 计划](../superpowers/plans/2026-12-07-task93-unified-ui-and-console-consolidation.md) 完成单个编号任务，起点 `62d0fae`：
+
+1. **统一全站 Scientific Teal + Slate 设计语言**：将 `/agent/`（`agent-shell.css`）、`/control-center/`（`dashboard.css`）、`/knowledge/`（`portal.css`）与 AIDD 审计台（`aidd-audit.css`）全部统一为主色 `#0f766e`、冷灰画布 `#f6f8fb`、1px 细边框 `#dbe3ef` 与 56px 紧凑顶栏；主样式产物 `main-*.css` 体积缩减约 20%（`39.69 kB → 31.78 kB`）。
+2. **消除管理中台冗余堆叠（`Dashboard.tsx`）**：移除重复的大号时钟顶栏、`wall-intro` 横幅与冗余分布图墙，将 7 个分散页签合并为 **5 个清晰中心**（`总览与任务`、`AIDD 分子审计`、`知识运营`、`模型与用量`（内部分段切换模型与费用，兼容 `#models` / `#usage`）、`评测中心`），并将 `任务监控` 内聚在 `总览与任务` 中按需展开。
+3. **同窗口无缝跨模块切换**：在 `/agent/` 顶栏（`App.tsx`）新增一体化模块切换条（`生信对话` / `AIDD 审计` / `知识库` / `管理中台`），移除侧边栏重复链接与 `target="_blank"` 弹窗式新标签页跳转。
+4. **验证记录**：先红（1 failed）后绿；前端全量 Vitest **52 files / 193 passed**，`tsc --noEmit` 与 Vite 生产构建通过（`150ms`）。
+
 ## Task92 AIDD 分子审计 API 与 LiveDesign 风格 Web UI 工作台
 
 按 [Task92 计划](../superpowers/plans/2026-12-07-task92-aidd-web-ui.md) 完成单个编号任务，起点 `e734563`：
