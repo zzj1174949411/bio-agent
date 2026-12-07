@@ -42,6 +42,22 @@ export class ApiClient {
   savePrice(payload:import('./usage').PricePayload):Promise<import('./usage').PriceVersion> {return this.request('/control-center/prices',{method:'POST',body:JSON.stringify(payload)});}
   controlKnowledge(query: URLSearchParams, signal?: AbortSignal): Promise<import('./controlKnowledge').KnowledgeSnapshot> { return this.request(`/control-center/knowledge?${query}`, { signal }); }
   controlSnapshot(): Promise<import('./controlCenter').ControlSnapshot> { return this.request('/control-center/snapshot'); }
+  aiddRuns(): Promise<{ items: import('./aidd').AiddRunSummary[] }> { return this.request('/control-center/aidd/runs'); }
+  aiddRun(runId: string): Promise<import('./aidd').AiddAuditRun> { return this.request(`/control-center/aidd/runs/${encodeURIComponent(runId)}`); }
+  runAiddDemo(): Promise<import('./aidd').AiddAuditRun> { return this.request('/control-center/aidd/demo', { method: 'POST', body: '{}' }); }
+  async runAiddUpload(form: FormData): Promise<import('./aidd').AiddAuditRun> {
+    const response = await fetch(`${this.base}/control-center/aidd/audit`, {
+      method: 'POST',
+      headers: this.csrf ? { 'X-CSRF-Token': this.csrf } : {},
+      body: form,
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as ErrorBody;
+      throw new ApiError(body.detail?.code ?? 'REQUEST_FAILED', response.status);
+    }
+    return (await response.json()) as import('./aidd').AiddAuditRun;
+  }
+  aiddArtifactUrl(runId: string, name: string): string { return `${this.base}/control-center/aidd/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(name)}`; }
   evidenceSelection(chat:string):Promise<Conversation> {return this.request(`/workbench/conversations/${chat}/evidence-selection`);}
   evidenceBundle(chat:string,id:string):Promise<import('./evidence').EvidenceBundle> {return this.request(`/workbench/conversations/${chat}/evidence-bundles/${id}`);}
   createEvidenceBundle(chat:string,turn:string,ask:string,ids:string[]):Promise<import('./evidence').EvidenceBundle> {return this.request(`/workbench/conversations/${chat}/evidence-bundles`,{method:'POST',body:JSON.stringify({turn_id:turn,ask_id:ask,chunk_ids:ids})});}

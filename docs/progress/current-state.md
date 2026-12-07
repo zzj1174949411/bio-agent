@@ -2,6 +2,14 @@
 
 **最后更新：** 2026-12-07
 
+## Task92 AIDD 分子审计 API 与 LiveDesign 风格 Web UI 工作台
+
+按 [Task92 计划](../superpowers/plans/2026-12-07-task92-aidd-web-ui.md) 完成单个编号任务，起点 `e734563`：
+
+1. **受保护 AIDD 审计 API（`src/bioagent/api/aidd_routes.py`）**：挂载于 `/api/v1/control-center/aidd`（自动继承本地 Host/Origin/CSRF 保护），支持 `POST /demo`（10 分子 ABL1 激酶示例库一键审计，覆盖推荐类似物、训练集泄漏、重复条目、高分域外 OOD 陷阱、PAINS 醌/邻苯二酚、Bad RMSD 与盐/非法 SMILES）、`POST /audit`（自定义候选与训练集 CSV 上传及阈值配置）、`GET /runs`、`GET /runs/{run_id}` 及 `GET /runs/{run_id}/artifacts/{name}`（白名单下载 CSV/Markdown/JSON/SHA-256 `manifest.json`）。
+2. **LiveDesign / Benchling 风格 AIDD Web UI（`frontend/src/features/control-center/AiddAuditCenter.tsx` + `aidd-audit.css`）**：在科研管理中台 `Dashboard.tsx` 新增 `AIDD 分子审计`（`#aidd`）页签并在 `ProjectSidebar.tsx` 新增直达入口；提供一键 ABL1 示例审计、自定义 CSV 上传、Evidence Boundary 与 SHA-256 产物下载条、6 阶段可视化筛选漏斗、按决策/风险过滤的候选分子筛选表（含 0.30/0.40 阈值刻度的 Tanimoto AD 进度条与 PAINS/OOD 风险徽章）以及分子详情抽屉。
+3. **验证记录**：先红（后端 404、前端缺模块）后绿；后端 `test_aidd_api.py` + `test_aidd_qc.py` **5 passed in 7.74s**；全仓 Ruff 与 mypy（**190 源文件**）通过；前端 Vitest **52 files / 192 passed**，`tsc --noEmit` 与 Vite 生产构建通过（`673ms`）。
+
 ## Task89–91 整体复盘
 
 按协作规则每完成 3 个编号任务（Task89、Task90、Task91）暂停并进行整体复盘：
