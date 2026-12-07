@@ -11,7 +11,13 @@ from uuid import uuid4
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
-from bioagent.tools.aidd_qc import MAX_FILE_BYTES, AiddAuditError, run_aidd_audit
+from bioagent.tools.aidd_qc import (
+    DEMO_ABL1_CANDIDATES_CSV,
+    DEMO_ABL1_TRAINING_CSV,
+    MAX_FILE_BYTES,
+    AiddAuditError,
+    run_aidd_audit,
+)
 
 router = APIRouter(prefix="/api/v1/control-center/aidd", tags=["aidd"])
 
@@ -22,27 +28,6 @@ _ALLOWED_ARTIFACTS = frozenset({
     "aidd_audit_report.md",
     "manifest.json",
 })
-
-_DEMO_TRAINING_CSV = (
-    "molecule_id,smiles,pic50\n"
-    "CHEMBL941_Imatinib,Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,8.10\n"
-    "CHEMBL1421_Dasatinib_Ref,Cc1cccc(Cl)c1NC(=O)c1cnc(Nc2cc(C)nc(N3CCN(CCO)CC3)n2)s1,8.95\n"
-    "CHEMBL939_Gefitinib_Ref,COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OCCCN1CCOCC1,6.40\n"
-)
-
-_DEMO_CANDIDATES_CSV = (
-    "molecule_id,smiles,predicted_pic50,active_prob,vina_score,redock_rmsd\n"
-    "ABL1_IMATINIB_ET,Cc1ccc(NC(=O)c2ccc(CN3CCN(CC)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,8.15,0.95,-12.4,0.38\n"
-    "ABL1_IMATINIB_PR,Cc1ccc(NC(=O)c2ccc(CN3CCN(CCC)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,7.88,0.91,-11.7,0.44\n"
-    "ABL1_BAD_RMSD,Cc1ccc(NC(=O)c2ccc(CN3CCN(CCCC)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,7.62,0.88,-10.9,3.35\n"
-    "ABL1_TRAIN_LEAK,CN1CCN(Cc2ccc(C(=O)Nc3ccc(C)c(Nc4nccc(-c5cccnc5)n4)c3)cc2)CC1,8.20,0.97,-13.2,0.34\n"
-    "ABL1_DUP_ENTRY,Cc1ccc(NC(=O)c2ccc(CN3CCN(CC)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,8.15,0.95,-12.4,0.38\n"
-    "DRUG_OOD_TRAP,CCCCCCCCCCCC(=O)O,8.42,0.92,-6.1,0.85\n"
-    "DRUG_QUINONE_PAINS,O=C1C=CC(=O)C=C1CCc1ccccc1,7.55,0.84,-8.4,0.72\n"
-    "DRUG_CATECHOL_PAINS,Oc1c(O)ccc(CCC(=O)O)c1,7.18,0.81,-7.9,0.78\n"
-    "DRUG_SALT_MIX,CC(=O)Oc1ccccc1C(=O)O.[Na+],6.10,0.45,-5.8,0.95\n"
-    "DRUG_MALFORMED,C1CC(O)N,5.00,0.10,-4.0,1.10\n"
-)
 
 
 def _aidd_root(request: Request) -> Path:
@@ -130,8 +115,8 @@ def run_aidd_demo(request: Request) -> dict[str, Any]:
     inputs_dir.mkdir(parents=True, exist_ok=True)
     candidates_path = inputs_dir / "abl1_demo_candidates.csv"
     training_path = inputs_dir / "abl1_demo_training.csv"
-    candidates_path.write_text(_DEMO_CANDIDATES_CSV, encoding="utf-8")
-    training_path.write_text(_DEMO_TRAINING_CSV, encoding="utf-8")
+    candidates_path.write_text(DEMO_ABL1_CANDIDATES_CSV, encoding="utf-8")
+    training_path.write_text(DEMO_ABL1_TRAINING_CSV, encoding="utf-8")
 
     summary = run_aidd_audit(
         candidates_path,

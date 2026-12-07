@@ -2,6 +2,31 @@
 
 **最后更新：** 2026-12-07
 
+## Task92–94 整体复盘
+
+按协作规则每完成 3 个编号任务（Task92、Task93、Task94）暂停并进行整体复盘：
+
+1. **已完成“多组学生信 + AIDD 药物发现”一体化产品与对话工具闭环**：
+   - **Task92（`62d0fae`）**：落地受保护的 AIDD 分子审计 API（`/api/v1/control-center/aidd/*`）与 LiveDesign / Benchling 风格前端交互工作台（`AiddAuditCenter.tsx`），支持一键 10 分子 ABL1 激酶陷阱示例审计、自定义候选/训练集 CSV 上传、6 阶段漏斗、Tanimoto AD 进度条、分子详情抽屉与 SHA-256 产物下载。
+   - **Task93（`727b6d3`）**：统一全站 4 套界面（`/agent/`、`/control-center/`、`/knowledge/`、`#aidd`）为同一 Scientific Teal + Slate 设计语言，移除中台冗余大号时钟与堆叠横幅，将 7 个分散页签合并为 5 个清晰中心（`总览与任务`、`AIDD 分子审计`、`知识运营`、`模型与用量`、`评测中心`），在 `/agent/` 顶栏建立同窗口无缝模块切换，主样式体积缩减约 20%。
+   - **Task94（本轮提交）**：把 `aidd_qc.py` 封装为路径钉死的本地 stdio MCP 服务（`examples/mcp/aidd_audit_server.py`），暴露 `aidd_molecule_audit`（批量候选库/零配置 ABL1 Demo）与 `aidd_audit_smiles`（聊天单条 SMILES 即时审计）两个结构化工具；接入 `/agent/` 原生 `McpClientAdapter` + `ToolGateway` + `ToolPolicy.CONFIRM` 人工审批门控，返回载荷严禁泄露本机绝对路径；并完成共享数据源去重（`aidd_routes.py` 与 MCP 共享 `DEMO_ABL1_*_CSV`）。
+2. **质量门禁与证据边界**：
+   - 本轮 Task 94 联合套件（`test_aidd_mcp_workflow.py`、`test_aidd_qc.py`、`test_aidd_api.py`、`test_container_deployment_contract.py`）**12 passed in 11.92s**；全仓 Ruff（含 `examples/mcp/aidd_audit_server.py`）零告警；`mypy --no-incremental src examples/mcp/aidd_audit_server.py` **191 源文件零错误**；Task 93 前端 Vitest **52 files / 193 passed** 与 Vite 构建通过，且已完成浏览器真实页面视觉验收。
+   - 证据边界保持清晰：AIDD 结果均显式标注 `chemistry_backend`（无 RDKit 时为 `builtin_smiles_graph`）；Benchmark `26 / 26` 为离线确定性 Mock 评测；Windows 本机未安装 Docker daemon，实际容器构建待 Linux/WSL 环境实跑。
+   - 保留用户未提交文件（`renv/activate.R`、`screenshots/`、`docs/reviews/2026-11-28-technical-debt-assessment.md`）未触碰。
+3. **下一步路线建议（暂停等待用户确认）**：
+   - 在实际研究或面试演示前，可直接在 `/agent/` → `设置 → MCP` 连接 `examples/mcp/aidd_audit_server.py`（零配置模式即可体验聊天审批调用 AIDD 审计）；
+   - 后续可按需选择：**（A）** 将 `ABL1_OpenCADD` 真实 2,039 个 Approved-drug 候选库接入 `aidd-molecule-audit` 进行真实数据审计并产出作品集案例报告；**（B）** 新增 RDKit 2D 分子结构 SVG 预览或 SMILES 骨架卡片渲染；**（C）** 在 WSL/Linux 实跑 `docker compose up --build` 完成容器真机核验。
+
+## Task94 AIDD 分子审计本地 MCP Server（`/agent/` 对话审批直连）
+
+按 [Task94 计划](../superpowers/plans/2026-12-07-task94-aidd-mcp-server.md) 完成单个编号任务，起点 `727b6d3`：
+
+1. **核心审计能力重构与单分子接口（`src/bioagent/tools/aidd_qc.py`、`src/bioagent/api/aidd_routes.py`）**：抽离共享常量 `DEMO_ABL1_TRAINING_CSV` / `DEMO_ABL1_CANDIDATES_CSV` 消除 API 与 MCP 双份定义；新增 `TrainingReferenceIndex`、`load_training_index`、`load_training_index_from_csv_text`、`run_aidd_demo_audit`、`audit_single_smiles` 以及 `_validate_thresholds` 确定性阈值校验与输入长度护栏。
+2. **路径钉死本地 stdio MCP Server（`examples/mcp/aidd_audit_server.py`）**：基于 `mcp.server.MCPServer` 暴露 `aidd_molecule_audit` 与 `aidd_audit_smiles` 两个结构化工具；文件路径仅由启动参数（`--candidates`、`--training`、`--output-dir`）钉死，未提供 `--candidates` 时自动运行内置 10 分子 ABL1 示例模式，输出载荷去绝对路径并限制条数上限。
+3. **文档与 E2E 审批验证**：新增接入指南 `docs/aidd-audit-mcp.md` 并更新 `README.md` 链接；`tests/e2e/test_aidd_mcp_workflow.py` 端到端验证了 `TurnService` + `ToolGateway` + `McpClientAdapter` 的 `ToolPolicy.CONFIRM` 审批中断/放行、无路径泄露、产物 `manifest.json` 写出、单条 SMILES 即时 PAINS/OOD 审计与零配置 Demo 模式。
+4. **验证记录**：先红（`ImportError`）后绿；联合套件（`test_aidd_mcp_workflow.py`、`test_aidd_qc.py`、`test_aidd_api.py`、`test_container_deployment_contract.py`）**12 passed in 11.92s**；全仓 Ruff 零告警；`mypy --no-incremental src examples/mcp/aidd_audit_server.py` **191 源文件零错误**。
+
 ## Task93 统一全站科学工作台 UI、精简合并中台冗余信息与同窗口一体化导航
 
 按 [Task93 计划](../superpowers/plans/2026-12-07-task93-unified-ui-and-console-consolidation.md) 完成单个编号任务，起点 `62d0fae`：

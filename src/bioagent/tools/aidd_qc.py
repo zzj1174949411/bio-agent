@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import math
 import re
@@ -15,7 +16,30 @@ from typing import Any
 
 MAX_FILE_BYTES = 32 * 1024 * 1024
 MAX_MOLECULES = 50_000
+MAX_INLINE_SMILES_CHARS = 1024
+MAX_MOLECULE_ID_CHARS = 128
 FP_NBITS = 2048
+
+DEMO_ABL1_TRAINING_CSV = (
+    "molecule_id,smiles,pic50\n"
+    "CHEMBL941_Imatinib,Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,8.10\n"
+    "CHEMBL1421_Dasatinib_Ref,Cc1cccc(Cl)c1NC(=O)c1cnc(Nc2cc(C)nc(N3CCN(CCO)CC3)n2)s1,8.95\n"
+    "CHEMBL939_Gefitinib_Ref,COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OCCCN1CCOCC1,6.40\n"
+)
+
+DEMO_ABL1_CANDIDATES_CSV = (
+    "molecule_id,smiles,predicted_pic50,active_prob,vina_score,redock_rmsd\n"
+    "ABL1_IMATINIB_ET,Cc1ccc(NC(=O)c2ccc(CN3CCN(CC)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,8.15,0.95,-12.4,0.38\n"
+    "ABL1_IMATINIB_PR,Cc1ccc(NC(=O)c2ccc(CN3CCN(CCC)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,7.88,0.91,-11.7,0.44\n"
+    "ABL1_BAD_RMSD,Cc1ccc(NC(=O)c2ccc(CN3CCN(CCCC)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,7.62,0.88,-10.9,3.35\n"
+    "ABL1_TRAIN_LEAK,CN1CCN(Cc2ccc(C(=O)Nc3ccc(C)c(Nc4nccc(-c5cccnc5)n4)c3)cc2)CC1,8.20,0.97,-13.2,0.34\n"
+    "ABL1_DUP_ENTRY,Cc1ccc(NC(=O)c2ccc(CN3CCN(CC)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1,8.15,0.95,-12.4,0.38\n"
+    "DRUG_OOD_TRAP,CCCCCCCCCCCC(=O)O,8.42,0.92,-6.1,0.85\n"
+    "DRUG_QUINONE_PAINS,O=C1C=CC(=O)C=C1CCc1ccccc1,7.55,0.84,-8.4,0.72\n"
+    "DRUG_CATECHOL_PAINS,Oc1c(O)ccc(CCC(=O)O)c1,7.18,0.81,-7.9,0.78\n"
+    "DRUG_SALT_MIX,CC(=O)Oc1ccccc1C(=O)O.[Na+],6.10,0.45,-5.8,0.95\n"
+    "DRUG_MALFORMED,C1CC(O)N,5.00,0.10,-4.0,1.10\n"
+)
 
 _ATOMIC_WEIGHTS: dict[str, float] = {
     "H": 1.008,
@@ -507,6 +531,29 @@ def tanimoto_similarity(fp_a: frozenset[int], fp_b: frozenset[int]) -> float:
     return round(len(fp_a & fp_b) / union, 4)
 
 
+@dataclass(frozen=True)
+class TrainingReferenceIndex:
+    training_sha256: str | None
+    backend: str
+    canonical_keys: dict[str, str]
+    fingerprints: tuple[tuple[str, frozenset[int]], ...]
+
+
+def _parse_csv_rows(text: str) -> list[dict[str, str]]:
+    reader = csv.DictReader(io.StringIO(text))
+    fields = list(reader.fieldnames or [])
+    if "smiles" not in fields:
+        raise AiddAuditError("AIDD_SMILES_COLUMN_REQUIRED")
+    rows: list[dict[str, str]] = []
+    for idx, row in enumerate(reader, start=1):
+        if idx > MAX_MOLECULES:
+            raise AiddAuditError("AIDD_ROW_LIMIT_EXCEEDED")
+        rows.append({k: (v or "").strip() for k, v in row.items() if k is not None})
+    if not rows:
+        raise AiddAuditError("AIDD_EMPTY_INPUT")
+    return rows
+
+
 def _read_molecule_csv(path: Path) -> tuple[str, list[dict[str, str]]]:
     resolved = path.resolve(strict=True)
     if path.is_symlink() or not resolved.is_file():
@@ -514,19 +561,75 @@ def _read_molecule_csv(path: Path) -> tuple[str, list[dict[str, str]]]:
     if resolved.stat().st_size > MAX_FILE_BYTES:
         raise AiddAuditError("AIDD_INPUT_TOO_LARGE")
     digest = _sha256_file(resolved)
-    with resolved.open(encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream)
-        fields = list(reader.fieldnames or [])
-        if "smiles" not in fields:
-            raise AiddAuditError("AIDD_SMILES_COLUMN_REQUIRED")
-        rows: list[dict[str, str]] = []
-        for idx, row in enumerate(reader, start=1):
-            if idx > MAX_MOLECULES:
-                raise AiddAuditError("AIDD_ROW_LIMIT_EXCEEDED")
-            rows.append({k: (v or "").strip() for k, v in row.items() if k is not None})
-    if not rows:
-        raise AiddAuditError("AIDD_EMPTY_INPUT")
-    return digest, rows
+    text = resolved.read_text(encoding="utf-8")
+    return digest, _parse_csv_rows(text)
+
+
+def _validate_thresholds(
+    *,
+    in_domain_threshold: float,
+    borderline_threshold: float,
+    min_heavy_atoms: int,
+    max_mw: float,
+    max_redock_rmsd: float,
+) -> None:
+    if (
+        not (
+            math.isfinite(in_domain_threshold)
+            and math.isfinite(borderline_threshold)
+            and math.isfinite(max_mw)
+            and math.isfinite(max_redock_rmsd)
+        )
+        or not (0.0 < borderline_threshold <= in_domain_threshold <= 1.0)
+        or min_heavy_atoms < 1
+        or max_mw <= 0.0
+        or max_redock_rmsd <= 0.0
+    ):
+        raise AiddAuditError("AIDD_THRESHOLDS_INVALID")
+
+
+def _build_training_index(
+    rows: list[dict[str, str]], training_sha256: str | None
+) -> TrainingReferenceIndex:
+    train_keys: dict[str, str] = {}
+    train_fps: list[tuple[str, frozenset[int]]] = []
+    backend_used = "builtin_smiles_graph"
+    for idx, row in enumerate(rows, start=1):
+        tid = row.get("molecule_id") or row.get("id") or f"TRAIN_{idx}"
+        smi = row["smiles"]
+        if not smi or "." in smi:
+            continue
+        try:
+            parsed = parse_molecule(smi)
+        except ValueError:
+            continue
+        backend_used = parsed.backend
+        train_keys.setdefault(parsed.canonical_key, tid)
+        train_fps.append((tid, parsed.fingerprint))
+    return TrainingReferenceIndex(
+        training_sha256=training_sha256,
+        backend=backend_used,
+        canonical_keys=train_keys,
+        fingerprints=tuple(train_fps),
+    )
+
+
+def load_training_index(training_path: Path | None) -> TrainingReferenceIndex:
+    if training_path is None:
+        return TrainingReferenceIndex(
+            training_sha256=None,
+            backend="builtin_smiles_graph",
+            canonical_keys={},
+            fingerprints=(),
+        )
+    digest, rows = _read_molecule_csv(training_path)
+    return _build_training_index(rows, digest)
+
+
+def load_training_index_from_csv_text(csv_text: str) -> TrainingReferenceIndex:
+    digest = _sha256_bytes(csv_text.encode("utf-8"))
+    rows = _parse_csv_rows(csv_text)
+    return _build_training_index(rows, digest)
 
 
 def _optional_float(row: dict[str, str], key: str) -> float | None:
@@ -591,10 +694,11 @@ def _render_aidd_markdown(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def run_aidd_audit(
-    candidates_path: Path,
+def _audit_candidate_rows(
+    cand_rows: list[dict[str, str]],
     *,
-    training_path: Path | None = None,
+    candidates_sha: str,
+    training_index: TrainingReferenceIndex,
     output_dir: Path | None = None,
     in_domain_threshold: float = 0.40,
     borderline_threshold: float = 0.30,
@@ -602,27 +706,17 @@ def run_aidd_audit(
     max_mw: float = 900.0,
     max_redock_rmsd: float = 2.0,
 ) -> dict[str, Any]:
-    """Run deterministic molecular QC, deduplication, Tanimoto AD, PAINS, and docking audit."""
-    candidates_sha, cand_rows = _read_molecule_csv(candidates_path)
-    training_sha: str | None = None
-    train_keys: dict[str, str] = {}
-    train_fps: list[tuple[str, frozenset[int]]] = []
-    backend_used = "builtin_smiles_graph"
-
-    if training_path is not None:
-        training_sha, train_rows = _read_molecule_csv(training_path)
-        for idx, row in enumerate(train_rows, start=1):
-            tid = row.get("molecule_id") or row.get("id") or f"TRAIN_{idx}"
-            smi = row["smiles"]
-            if not smi or "." in smi:
-                continue
-            try:
-                parsed = parse_molecule(smi)
-            except ValueError:
-                continue
-            backend_used = parsed.backend
-            train_keys.setdefault(parsed.canonical_key, tid)
-            train_fps.append((tid, parsed.fingerprint))
+    _validate_thresholds(
+        in_domain_threshold=in_domain_threshold,
+        borderline_threshold=borderline_threshold,
+        min_heavy_atoms=min_heavy_atoms,
+        max_mw=max_mw,
+        max_redock_rmsd=max_redock_rmsd,
+    )
+    training_sha = training_index.training_sha256
+    train_keys = training_index.canonical_keys
+    train_fps = training_index.fingerprints
+    backend_used = training_index.backend
 
     seen_candidates: dict[str, str] = {}
     audited_rows: list[dict[str, Any]] = []
@@ -859,3 +953,119 @@ def run_aidd_audit(
         )
 
     return summary
+
+
+def run_aidd_audit(
+    candidates_path: Path,
+    *,
+    training_path: Path | None = None,
+    output_dir: Path | None = None,
+    in_domain_threshold: float = 0.40,
+    borderline_threshold: float = 0.30,
+    min_heavy_atoms: int = 6,
+    max_mw: float = 900.0,
+    max_redock_rmsd: float = 2.0,
+    training_index: TrainingReferenceIndex | None = None,
+) -> dict[str, Any]:
+    """Run deterministic molecular QC, deduplication, Tanimoto AD, PAINS, and docking audit."""
+    candidates_sha, cand_rows = _read_molecule_csv(candidates_path)
+    resolved_index = (
+        training_index if training_index is not None else load_training_index(training_path)
+    )
+    return _audit_candidate_rows(
+        cand_rows,
+        candidates_sha=candidates_sha,
+        training_index=resolved_index,
+        output_dir=output_dir,
+        in_domain_threshold=in_domain_threshold,
+        borderline_threshold=borderline_threshold,
+        min_heavy_atoms=min_heavy_atoms,
+        max_mw=max_mw,
+        max_redock_rmsd=max_redock_rmsd,
+    )
+
+
+def run_aidd_demo_audit(
+    *,
+    output_dir: Path | None = None,
+    in_domain_threshold: float = 0.40,
+    borderline_threshold: float = 0.30,
+    min_heavy_atoms: int = 6,
+    max_mw: float = 900.0,
+    max_redock_rmsd: float = 2.0,
+    training_index: TrainingReferenceIndex | None = None,
+) -> dict[str, Any]:
+    """Audit the built-in 10-molecule ABL1 kinase demo cohort without touching disk inputs."""
+    candidates_sha = _sha256_bytes(DEMO_ABL1_CANDIDATES_CSV.encode("utf-8"))
+    cand_rows = _parse_csv_rows(DEMO_ABL1_CANDIDATES_CSV)
+    resolved_index = (
+        training_index
+        if training_index is not None
+        else load_training_index_from_csv_text(DEMO_ABL1_TRAINING_CSV)
+    )
+    return _audit_candidate_rows(
+        cand_rows,
+        candidates_sha=candidates_sha,
+        training_index=resolved_index,
+        output_dir=output_dir,
+        in_domain_threshold=in_domain_threshold,
+        borderline_threshold=borderline_threshold,
+        min_heavy_atoms=min_heavy_atoms,
+        max_mw=max_mw,
+        max_redock_rmsd=max_redock_rmsd,
+    )
+
+
+def audit_single_smiles(
+    smiles: str,
+    *,
+    molecule_id: str = "QUERY_MOL",
+    training_path: Path | None = None,
+    training_index: TrainingReferenceIndex | None = None,
+    in_domain_threshold: float = 0.40,
+    borderline_threshold: float = 0.30,
+    min_heavy_atoms: int = 6,
+    max_mw: float = 900.0,
+    predicted_pic50: float | None = None,
+    active_prob: float | None = None,
+    vina_score: float | None = None,
+    redock_rmsd: float | None = None,
+    max_redock_rmsd: float = 2.0,
+) -> dict[str, Any]:
+    """Audit a single inline SMILES string deterministically in memory."""
+    cleaned_smiles = smiles.strip()
+    cleaned_id = molecule_id.strip() or "QUERY_MOL"
+    if len(cleaned_smiles) > MAX_INLINE_SMILES_CHARS:
+        raise AiddAuditError("AIDD_SMILES_TOO_LONG")
+    if len(cleaned_id) > MAX_MOLECULE_ID_CHARS:
+        raise AiddAuditError("AIDD_MOLECULE_ID_TOO_LONG")
+    resolved_index = (
+        training_index if training_index is not None else load_training_index(training_path)
+    )
+    row = {
+        "molecule_id": cleaned_id,
+        "smiles": cleaned_smiles,
+        "predicted_pic50": "" if predicted_pic50 is None else str(predicted_pic50),
+        "active_prob": "" if active_prob is None else str(active_prob),
+        "vina_score": "" if vina_score is None else str(vina_score),
+        "redock_rmsd": "" if redock_rmsd is None else str(redock_rmsd),
+    }
+    summary = _audit_candidate_rows(
+        [row],
+        candidates_sha=_sha256_bytes(cleaned_smiles.encode("utf-8")),
+        training_index=resolved_index,
+        output_dir=None,
+        in_domain_threshold=in_domain_threshold,
+        borderline_threshold=borderline_threshold,
+        min_heavy_atoms=min_heavy_atoms,
+        max_mw=max_mw,
+        max_redock_rmsd=max_redock_rmsd,
+    )
+    return {
+        "status": "completed",
+        "schema_version": "aidd-single-audit.v1",
+        "chemistry_backend": summary["chemistry_backend"],
+        "training_sha256": summary["inputs"]["training_sha256"],
+        "thresholds": summary["thresholds"],
+        "result": summary["rows"][0],
+    }

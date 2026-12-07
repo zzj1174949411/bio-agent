@@ -45,7 +45,7 @@ flowchart TD
 ### 2. AIDD 分子审计与原生 Skill（`aidd-molecule-audit`）
 - **确定性双后端化学引擎（`src/bioagent/tools/aidd_qc.py`）**：环境安装 RDKit 时优先调用 RDKit（Morgan ECFP4、MW/LogP/TPSA、PAINS Catalog）；未安装时自动回退至零依赖确定性 SMILES 分子图引擎（`builtin_smiles_graph`，基于 6 轮 Weisfeiler-Lehman 置换不变结构哈希与 2048-bit 圆形子结构指纹），并在产物 `manifest.json` 显式标注 `chemistry_backend`。
 - **五层护栏**：非法/多组分/非小分子清洗 → 候选库内部与训练集结构级去重（防数据泄漏） → 图模式 PAINS/反应性基团警报拦截 → 训练集最近邻 Tanimoto 适用域门控（`IN_DOMAIN >= 0.40` / `BORDERLINE 0.30–0.40` / `OUT_OF_DOMAIN < 0.30`）与高分域外冲突警报（`HIGH_SCORE_OUT_OF_DOMAIN_RISK`） → 对接 `redock_rmsd > 2.0 Å` 警报。
-- **原生 Skill 与 CLI**：位于 `skills/aidd-molecule-audit/`（通过 `SkillCatalog` 扫描与 SHA-256 冻结校验），支持一行命令审计候选库：
+- **原生 Skill、Web 工作台与本地 MCP 三入口**：位于 `skills/aidd-molecule-audit/`（通过 `SkillCatalog` 扫描与 SHA-256 冻结校验），支持管理中台 [AIDD 分子审计工作台](http://127.0.0.1:8000/control-center/#aidd) 交互审计、`/agent/` 聊天直连本地 stdio MCP 服务（见 [AIDD MCP 接入指南](docs/aidd-audit-mcp.md)），以及一行 CLI 命令审计候选库：
 
 ```bash
 uv run python scripts/run_aidd_audit.py \
