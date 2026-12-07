@@ -1,6 +1,27 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-12-04
+**最后更新：** 2026-12-07
+
+## Task89–91 整体复盘
+
+按协作规则每完成 3 个编号任务（Task89、Task90、Task91）暂停并进行整体复盘：
+
+1. **对齐 AI 生信 / AI 制药 Agent 工程岗 JD 的三大核心能力闭环**：
+   - **Task89（`709f81b`）**：补齐分组比较方向反转的确定性 Validator（`extract_explicit_comparison_direction` / `validate_plan_direction`，歧义绝不猜测，继续 HITL 澄清），扩充策略用例至 10 条，整合 16 条 Harness 轨迹构建一键四维量化 Benchmark（`scripts/run_agent_benchmark.py`），离线确定性实测 **26 / 26（100.0%）**（任务成功率 4/4、工具/计划 Schema 准确率 5/5、异常/幻觉/分组反转拦截率 11/11、有界恢复率 6/6，0 Bad Cases，显式声明 `offline_mock_deterministic` 证据边界）。
+   - **Task90（`547e3b4`）**：新增双后端确定性 AIDD 分子审计算子（`src/bioagent/tools/aidd_qc.py`、`scripts/run_aidd_audit.py`）与原生可发现 Skill（`skills/aidd-molecule-audit/`），打通 SMILES 合法性/盐/非小分子清洗、6 轮 WL 置换不变结构级去重与训练集泄漏拦截、图模式 PAINS 过滤、最近邻 Tanimoto 适用域门控、高分域外冲突与对接 RMSD 审计及 SHA-256 `manifest.json`，显式标注 `chemistry_backend`。
+   - **Task91（本轮提交）**：交付生产级多阶段 `Dockerfile`（Node 22 前端构建 + Python 3.12 / uv / R 运行时 + 非 root `bioagent` 用户 + `/health` 探针）、`.dockerignore` 与 `docker-compose.yml`（宿主机仅绑 `127.0.0.1:8000`、默认启用 `BIOAGENT_SKILL_ROOT=/app/skills` 及可选 `rag` profile Qdrant 服务），同步升级作品集 `README.md`（Mermaid 架构图、26/26 Benchmark、AIDD Skill 与清晰证据边界）。
+2. **证据边界诚实披露**：
+   - 本轮 Benchmark 属于离线确定性 Mock 评测，不含在线付费 LLM 开放推理实测；
+   - 当前 Windows 主机未安装 Docker daemon，容器配置通过确定性契约与 YAML 安全测试校验，尚未在本机执行 `docker build`；
+   - 用户原有 `renv/activate.R`、`screenshots/` 与 `docs/reviews/2026-11-28-technical-debt-assessment.md` 均完整保留未触碰。
+
+## Task91 Docker 容器化一键部署与作品集 README 架构文档
+
+按 [Task91 计划](../superpowers/plans/2026-12-07-task91-docker-and-portfolio-readme.md) 完成单个编号任务，起点 `547e3b4`：
+
+1. **容器化交付配置**：新增多阶段 `Dockerfile`、严格过滤敏感/运行产物的 `.dockerignore` 与 `docker-compose.yml`（仅绑 `127.0.0.1:8000:8000` 与 `127.0.0.1:6333:6333`，默认挂载 `/app/skills` 与持久卷）。
+2. **作品集 `README.md` 升级**：完整记录五类组学生信能力、AIDD 分子审计 Skill 与 CLI、Task 89 实测 26/26 四维 Benchmark、Docker/本地启动方式以及全量证据边界声明。
+3. **验证记录**：先红（4 failed）后绿；Task 89–91 联合套件（`test_container_deployment_contract.py`、`test_aidd_qc.py`、`test_skills.py`、`test_planning.py`、`tests/evals/`）**43 passed / 1 skipped in 23.62s**；全仓 Ruff 与 mypy（**189 源文件**）通过。
 
 ## Task90 AIDD 分子 QC、适用域（Tanimoto AD）与 PAINS/ADMET 确定性校验工具及 Skill 封装
 

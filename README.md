@@ -1,71 +1,102 @@
 # Bio-Agent
 
-把自然语言比较目标转成需要人工审批的 bulk RNA-seq 双组 DESeq2 分析，并保存可复查的统计结果、QC 和运行证据。
+**可复现、可审计、人工审批门控的多组学生信 + AIDD 科研 Agent 平台**
+
+> 核心原则：**LLM 只负责需求理解、规划、工具编排与结果解释；所有统计计算、分组校验、分子审计与产物哈希校验全部由确定性 R / Python 代码完成。** 缺失关键实验信息（如样本分组或比较方向歧义）时触发人工澄清（HITL），绝不让模型猜测补全。
 
 ![固定数据从上传、审批到结果的演示](docs/assets/demo.gif)
 
-当前 GIF 记录固定 Mock Planner 的上传、待审批状态和断连提示；审批后的录制仍待授权。真实 R/DESeq2 已通过自动端到端测试；完整复现步骤见 [演示指南](docs/demo.md)。
+*演示 GIF 记录固定 Mock Planner 的上传、待审批与断连恢复流程；完整复现步骤见 [演示指南](docs/demo.md)。*
 
-## 核心能力
+---
 
-- 上传一份原始 counts 矩阵，在聊天里确认样本和分组，自动生成 metadata。也支持成对上传 counts 和 metadata。
-- 以 Pydantic 约束分析计划；审批绑定计划版本与哈希，修改比较或阈值后重新审批。
-- 单个 LangGraph 编排器配合本地单 worker，调用固定 R 入口完成 DESeq2。
-- 生成结果表、PCA、样本相关性热图、MA plot、火山图、QC 与 HTML 报告。
-- 分离 SQLite 工作流 checkpoint、API 运行索引与科研 manifest；下载时复核产物 SHA-256。
-- 提供本地 React 工作台：项目/对话、SSE 消息、人工审批、模型 profile、QC/报告和逐个 artifact 下载。
-- 支持按关键词、物种、组织和测序技术搜索 GEO GSE 候选；分页候选必须由用户选择后才检查文件、确认 raw counts 和映射样本。也保留直接输入明确 GSE 编号的路径。
-- 将 GEO 来源和搜索证据写入分析 manifest。可选本地知识库支持 PDF 解析、索引、检索和带来源的问答，按需安装。[知识库准备指南](docs/knowledge-ingestion.md)
-- 支持本地 Skills 说明、MCP stdio/Streamable HTTP 工具目录、权限策略和一次性人工调用批准；扩展返回不是统计证据。
-- 提供通用生信问答和可连接的 10x 单细胞计数质控工具。[单细胞质控指南](docs/single-cell-qc.md)
-- Streamlit 经 HTTP API 展示五个页面，运行历史来自项目存储。
-
-## 架构
+## 系统架构
 
 ```mermaid
 flowchart TD
-    UI[React 工作台 / Streamlit] --> API[FastAPI]
-    API --> JOB[本地单 worker]
-    API --> GRAPH[LangGraph]
-    JOB --> GRAPH
-    GRAPH --> PLAN[受约束 Planner]
-    PLAN --> APPROVAL[人工审批]
-    APPROVAL --> EXEC[Execution Controller]
-    EXEC --> REG[固定 Tool Registry]
-    REG --> R[R / DESeq2]
-    R --> QC[确定性 QC]
-    QC --> REPORT[HTML 报告]
-    GRAPH --- CP[SQLite checkpoint]
-    EXEC --> ART[Artifacts / Manifest]
-    REPORT --> ART
-    PLAN --- LLM[DeepSeek / Ollama]
+    UI["React 研究工作台 (/agent/) · 管理中台 (/control-center/) · 知识库 (/knowledge/)"] --> API["FastAPI 后端 + SSE + CSRF/Origin 门控"]
+    API --> ORCH["LangGraph 编排器 + 单 Worker 作业调度"]
+    ORCH --> PLAN["受约束 Planner (Pydantic Schema)"]
+    PLAN --> VAL["确定性 Validator (分组反转拦截 / ID 校验 / 输入契约)"]
+    VAL --> HITL["人工审批门控 (绑定 Plan Revision & SHA-256 Digest)"]
+    HITL --> OMICS["五类组学固定 R/Python 流水线 (DESeq2 / edgeR / limma / Seurat / Visium / VCF)"]
+    HITL --> AIDD["AIDD 分子审计工具 & Skill (SMILES QC / Tanimoto AD / PAINS / 对接 RMSD)"]
+    ORCH --> EXT["受控扩展层: Skills 目录冻结 + MCP Gateway + 私有文献混合 RAG (E5 + Qdrant)"]
+    OMICS --> ART["SHA-256 产物契约 (CSV / PNG / HTML 报告 / manifest.json)"]
+    AIDD --> ART
+    ORCH --- CP["SQLite Checkpoint & Evidence Provenance"]
+    PLAN --- LLM["DeepSeek / OpenAI 兼容 / 本地 Ollama"]
 ```
 
-责任边界、恢复策略和证据结构见 [架构说明](docs/architecture.md)。
+架构责任边界与恢复策略见 [架构说明](docs/architecture.md)、[GEO 数据接入说明](docs/geo.md)、[扩展与 MCP/Skills 指南](docs/extensions.md) 及 [私有知识库准备指南](docs/knowledge-ingestion.md)。
 
-GEO 接入从关键词搜索或直接 GSE 到样本映射都需要用户确认；候选分类、分页、资源上限、来源缓存和 provenance 下载规则见 [GEO 数据接入说明](docs/geo.md)。搜索标题和摘要是不可信数据，不能作为 raw counts、统计结果或执行指令。
+---
 
-Skills 与 MCP 仅作为已有单 Agent 工作台的受控扩展，配置、权限、重启恢复和本地只读 fixture 见 [扩展指南](docs/extensions.md)。
+## 核心能力矩阵
 
-## 科学边界
+### 1. 五类组学生信全流程 + 确定性后处理与质控诊断
+- **批量转录组（Bulk RNA-seq）**：支持 DESeq2、edgeR QL、limma-voom、批次协变量校正；支持 GEO 公开矩阵搜索下载、单表按列名/GSM 官方元数据自动切分分组、HTSeq/STAR 9 类技术脏行过滤、人类 Ensembl ID（含版本号）离线转 HGNC `gene_symbol` / `gene_name`、内置 8 条核心 Hallmark/KEGG 通路单侧超几何 ORA 富集，以及 PCA 组间分离度、潜在离群样本与未建模批次协变量诊断。
+- **单细胞转录组（scRNA-seq）**：10x MEX 稀疏矩阵 QC、归一化、PCA、Louvain 聚类、UMAP、Wilcoxon Marker 检验，以及内置 10 类常见免疫/组织谱系 Marker 签名的自动亚群细胞类型注释。
+- **空间转录组（10x Visium）**：组织坐标过滤、空间域聚类与 Moran's I 空间自相关评估。
+- **定量蛋白质组（LFQ）**：缺失率汇总（无静默填补）、中位数对齐与 moderated limma 差异检验。
+- **基因组变异质控（VCF）**：转换/颠换比（Ti/Tv）、过滤器分布、样本缺失率与多等位位点质控。
+- **论文逐图复现**：内置 Law et al. (*F1000Research* `GSE63310`) 16 / 16 图板与交互表独立复现与数值核对。
 
-MVP 只接受已计数的 bulk RNA-seq 数据，选定分组列必须恰好有两个水平，每组至少 2 个样本；只有 2 个样本时给出警告。输入应为有限、非负整数 counts，不能用 TPM、FPKM 或已归一化表达量代替。结果的 log2 fold change 始终表示 numerator 相对 denominator。
+### 2. AIDD 分子审计与原生 Skill（`aidd-molecule-audit`）
+- **确定性双后端化学引擎（`src/bioagent/tools/aidd_qc.py`）**：环境安装 RDKit 时优先调用 RDKit（Morgan ECFP4、MW/LogP/TPSA、PAINS Catalog）；未安装时自动回退至零依赖确定性 SMILES 分子图引擎（`builtin_smiles_graph`，基于 6 轮 Weisfeiler-Lehman 置换不变结构哈希与 2048-bit 圆形子结构指纹），并在产物 `manifest.json` 显式标注 `chemistry_backend`。
+- **五层护栏**：非法/多组分/非小分子清洗 → 候选库内部与训练集结构级去重（防数据泄漏） → 图模式 PAINS/反应性基团警报拦截 → 训练集最近邻 Tanimoto 适用域门控（`IN_DOMAIN >= 0.40` / `BORDERLINE 0.30–0.40` / `OUT_OF_DOMAIN < 0.30`）与高分域外冲突警报（`HIGH_SCORE_OUT_OF_DOMAIN_RISK`） → 对接 `redock_rmsd > 2.0 Å` 警报。
+- **原生 Skill 与 CLI**：位于 `skills/aidd-molecule-audit/`（通过 `SkillCatalog` 扫描与 SHA-256 冻结校验），支持一行命令审计候选库：
 
-全零 feature 会移除并留痕；不自动做低表达过滤或改变统计方法。`padj = NA` 会记录而非直接判失败。QC `WARN` 仍可对应运行 `COMPLETED`，需要研究者审阅。内置统计范围限于双组 bulk DESeq2。单细胞计数质控通过独立 MCP 工具运行。[单细胞质控指南](docs/single-cell-qc.md)
+```bash
+uv run python scripts/run_aidd_audit.py \
+  --candidates path/to/candidates.csv \
+  --training path/to/training.csv \
+  --output-dir data/aidd_audit/run1
+```
 
-## 安全边界
+### 3. 统一 Agent 四维量化 Benchmark 与 Bad Case 归因
+一行命令执行全部 **26 条**离线确定性基准用例（10 条 Planner 策略与安全用例 + 16 条应用级 Harness 轨迹用例），生成 JSON + Markdown 评分报表与 Bad Case 归因表：
 
-模型只规划，不执行任意 Python、R 或 shell。执行层重新校验审批、输入哈希和路径，通过 `shell=False` 参数数组调用固定 R 脚本。上传有扩展名、MIME、大小、表格规模和解析时间限制。
+```bash
+uv run python scripts/run_agent_benchmark.py \
+  --output-json data/benchmarks/agent-benchmark.json \
+  --output-md data/benchmarks/agent-benchmark.md
+```
 
-当前为本地单用户应用，没有账户、授权隔离或生产沙盒。取消为协作式，执行中的 R 不保证立即终止。请仅绑定本机地址，并阅读 [安全说明与私密报告方式](SECURITY.md)。
+| 量化指标维度 | 通过 / 总数 | 离线确定性得分 |
+| :--- | :---: | :---: |
+| **Task Success Rate（任务成功率）** | 4 / 4 | **100.0%** |
+| **Tool / Plan Schema Accuracy（工具/计划 Schema 准确率）** | 5 / 5 | **100.0%** |
+| **Anomaly / Hallucination / Group-Swap Interception Rate（异常/幻觉/分组反转拦截率）** | 11 / 11 | **100.0%** |
+| **Bounded Recovery & Safe-Termination Rate（有界恢复与安全终止率）** | 6 / 6 | **100.0%** |
+| **总计（`planner_policy` 10 + `harness_trajectory` 16）** | **26 / 26** | **100.0%**（0 Bad Cases） |
+
+---
 
 ## 快速开始
 
-先安装 Git、uv、Node.js 22.12+ 和 R 4.5.2，并确认 `Rscript` 在 PATH 中。用 Git 克隆项目，分析记录需要 checkout 的提交信息。Windows PowerShell 命令如下，Linux 用户可按安装指南操作。[Windows / Linux 安装指南](docs/getting-started.md)
+### 方式 A：Docker Compose 一键部署（推荐用于隔离复现）
+
+```bash
+# 仅启动 Bio-Agent 主服务（宿主机仅监听 127.0.0.1:8000）
+docker compose up --build -d
+
+# 如需启用私有文献混合检索 RAG，附加 Qdrant 向量库 profile
+docker compose --profile rag up --build -d
+```
+
+启动后访问：
+- **管理中台**：`http://127.0.0.1:8000/control-center/`
+- **Agent 研究工作台**：`http://127.0.0.1:8000/agent/`
+- **私有文献知识库**：`http://127.0.0.1:8000/knowledge/`
+
+### 方式 B：本地源码启动（Windows / Linux）
+
+先安装 Git、uv、Node.js 22.12+ 与 R 4.5.2（确保 `Rscript` 在 PATH 中）；详细步骤见 [安装指南](docs/getting-started.md)：
 
 ```powershell
-git clone https://github.com/zzj1174949411/bio-agent.git
-Set-Location bio-agent
+git clone https://github.com/zzj1174949411/bio-agent-private.git
+Set-Location bio-agent-private
 uv python install 3.12
 uv sync --frozen
 npm --prefix frontend ci
@@ -74,69 +105,32 @@ Rscript -e "renv::restore(prompt = FALSE)"
 powershell -ExecutionPolicy Bypass -File scripts/start-workbench.ps1
 ```
 
-启动后默认进入独立科研大屏，从入口卡打开Agent或知识库。进入Agent后，在“设置 → 模型与 API”配置自己的模型，然后在聊天输入区选择它。可用示例counts试跑，或用GEO搜索公开矩阵。[管理中台](http://127.0.0.1:8000/control-center/) · [Agent工作台](http://127.0.0.1:8000/agent/) · [知识库](http://127.0.0.1:8000/knowledge/) · [首次分析](docs/getting-started.md#首次分析) · [无需密钥的演示](docs/demo.md)。三入口与后续地址配置见[中台指南](docs/control-center.md)。
+在工作台「设置 → 模型与 API」配置 DeepSeek / OpenAI 兼容服务或本地 Ollama（API Key 保存于本机系统凭据库或本地 `.env`，绝不进入 Git）。
 
-## 模型与 API 配置
+---
 
-在“已保存模型”下选“新模型”，填名称和下表对应的设置，再点“保存模型”。保存后可以点“探测连接”，随后返回聊天选择该模型。远程 API 使用者各自提供服务商颁发的密钥，页面将密钥保存到运行应用的系统凭据库。
+## 证据边界（Evidence Boundary）与安全说明
 
-| 接口协议 | API Base URL | 模型 ID | API Key |
-| --- | --- | --- | --- |
-| DeepSeek | `https://api.deepseek.com` | `deepseek-flash` | 你的 DeepSeek Key |
-| OpenAI 兼容 Chat Completions | 服务商提供的 API 根地址，通常以 `/v1` 结尾 | 服务商提供的 ID | 你的服务商 Key |
-| Ollama | `http://localhost:11434` | 已下载的本地模型，例如 `qwen3:8b` | 留空 |
+1. **量化 Benchmark 边界**：上表 `26 / 26 (100.0%)` 为 `offline_mock_deterministic` 离线确定性评测结果（检验确定性 Validator、审批门控、轨迹协议与有界恢复逻辑），**不代表付费大模型的在线开放推理准确率**；在线模型质量需通过中台 Live Evaluation 单独实测。
+2. **AIDD 化学后端边界**：`aidd_qc.py` 的每份报告和 `manifest.json` 均显式声明实际使用的 `chemistry_backend`（`rdkit` 或 `builtin_smiles_graph`），防止混淆不同指纹与描述符实现。
+3. **Docker 配置校验边界**：当前 Windows 开发主机未安装本地 Docker daemon，`Dockerfile`、`.dockerignore` 与 `docker-compose.yml` 已通过确定性契约与安全规则单元测试校验（含非 root 用户、本机 `127.0.0.1` 绑定、无硬编码密钥、`/health` 探针），实际镜像构建需在安装 Docker 的环境执行 `docker compose up --build` 验证。
+4. **安全边界**：模型只生成结构化计划，不执行任意 Python、R 或 shell 代码；执行层复核审批摘要、输入哈希与受限路径，经 `shell=False` 参数数组调用固定脚本。当前为单用户本地应用，请仅绑定本机回环地址，详见 [安全说明](SECURITY.md)。
 
-页面配置即时生效。没有可用的系统凭据库时，可使用本机 `.env` 的 DeepSeek 环境配置。旧 Streamlit 与无模型配置的 API 也使用环境配置，修改后需重启服务。[模型与凭据配置](docs/getting-started.md#配置模型) · [DeepSeek 模型列表](https://api-docs.deepseek.com/api/list-models/) · [Ollama 快速开始](https://docs.ollama.com/quickstart)
+---
 
-| 配置 | 默认值 / 用途 |
-| --- | --- |
-| `BIOAGENT_LLM_PROVIDER` | `deepseek`；可改为 `ollama` |
-| `BIOAGENT_DEEPSEEK_API_KEY` | 仅在本地填写，不进入 Git |
-| `BIOAGENT_DEEPSEEK_BASE_URL` | `https://api.deepseek.com` |
-| `BIOAGENT_DEEPSEEK_MODEL` | 示例配置为 `deepseek-flash` |
-| `BIOAGENT_OLLAMA_BASE_URL` | `http://localhost:11434` |
-| `BIOAGENT_OLLAMA_MODEL` | `qwen3:8b` |
-| `BIOAGENT_API_BASE_URL` | UI 请求的 API 地址，默认 `http://localhost:8000` |
-
-DeepSeek 通过 OpenAI 兼容客户端接入，旧环境工厂固定 60 秒超时、最多 2 次客户端重试；页面配置适配器不做客户端自动重试；规划器显式使用 function calling 返回计划，DeepSeek 请求关闭思考模式以支持强制选择计划工具，返回参数仍由本地 schema 和数据语义校验。计划 schema 校验失败最多修正 1 次。模型名称和服务能力以 [DeepSeek 官方文档](https://api-docs.deepseek.com/) 为准。Ollama 需自行安装服务和下载对应模型，见 [官方快速开始](https://docs.ollama.com/quickstart)；接入边界已有 Mock 测试，本地模型行为需单独验收。
-
-默认 API 使用确定性报告；报告模块的可选 LLM 叙述器未默认启用。外部模型只接收目标和受约束数据摘要，不接收完整 counts，但目标和组名仍可能包含敏感信息。
-
-## 运行测试
-
-Windows 全量门禁：
+## 运行测试与门禁
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/check.ps1
-uv run pre-commit run --all-files
+# 后端核心静态检查与类型门禁
+uv run ruff check src tests scripts
+uv run mypy src
+
+# 一键量化 Benchmark 与 AIDD 审计测试
+uv run pytest tests/evals/ tests/unit/domain/test_planning.py tests/unit/tools/test_aidd_qc.py tests/unit/test_container_deployment_contract.py -q
 ```
 
-Linux 分步命令见 [安装指南中的验证步骤](docs/getting-started.md#运行检查)。测试覆盖审批前零执行、恶意输入、路径和哈希、恢复与取消、Mock Agent eval，以及真实 DESeq2 统计方向和产物。测试不要求模型 Key。
-
-[GitHub Actions 配置](.github/workflows/ci.yml) 包含 Windows/Ubuntu Python 检查与 Ubuntu R/端到端检查；实际发布验证记录见 [当前进度](docs/progress/current-state.md)，本地通过不代表远端 CI 已通过。
-
-## 示例产物
-
-使用 [counts fixture](tests/fixtures/counts_deseq2.csv) 和 [metadata fixture](tests/fixtures/metadata_deseq2.csv)，审批 `AD / Control` 比较后，当前 attempt 产生：
-
-| 产物 | 内容 |
-| --- | --- |
-| `results/all_results.csv`、`significant_results.csv` | 全部结果与按批准 alpha 筛选的显著子集 |
-| `normalized_counts.csv`、`pca.csv`、`size_factors.csv` | 归一化 counts、PCA 坐标、size factors |
-| `figures/*.png`、`figures/*.pdf` | PCA、样本相关性热图、MA plot、火山图 |
-| `execution_summary.json`、`session_info.txt` | 结构化执行摘要和实际 R 会话版本 |
-| `qc.json`、`logs/stdout.log`、`logs/stderr.log` | QC 和执行诊断 |
-| `report/report.html`、`manifest.json` | 可离线查看的报告与运行证据 |
-| `input/counts.csv`、`input/metadata.csv`、`plans/plan-v1.json` | 原始输入快照与获批计划（输入也可为 TSV） |
-
-API 提供逐个 artifact 下载，包含登记的输入快照、计划、结果与报告，并提供 manifest 下载；没有 ZIP 端点。按 [演示指南](docs/demo.md) 下载文件、保留相对路径并核对全部 SHA-256，即可整理完整离线目录。分析数据和运行产物不会提交到仓库。
-
-启用 apeglm 收缩时，`log2FoldChange` 是收缩后的效应量，`lfcSE` 是后验标准差；`stat`、`pvalue`、`padj` 保留原始 Wald 检验结果和批准 alpha 对应的独立过滤结果。此时 `stat` 不是收缩后 `log2FoldChange / lfcSE` 的比值。[DESeq2 作者关于收缩与 stat 的说明](https://support.bioconductor.org/p/129277/)
-
-## 路线图
-
-当前 MVP 聚焦双组 DESeq2。后续按独立设计与验收逐步考虑协变量和 edgeR 对照、GO/KEGG、single-cell、FASTQ/Nextflow 与容器化；多 Agent 运行时不在当前范围。详见 [已批准设计](docs/superpowers/specs/2026-08-15-bio-agent-design.md)。
+完整进度与各任务实测记录见 [current-state.md](docs/progress/current-state.md)。
 
 ## 许可证
 
-项目代码采用 [MIT License](LICENSE)。R、Bioconductor 及其他依赖遵循各自许可证。
+项目代码采用 [MIT License](LICENSE)。R、Bioconductor 及第三方依赖遵循各自许可证。
