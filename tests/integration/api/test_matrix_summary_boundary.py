@@ -138,6 +138,8 @@ def test_matrix_summary_matches_significant_table_and_report_at_alpha(tmp_path, 
         )
     assert response.status_code == 200, response.text
     actual = response.json()
+    assert actual["recommendations"]
+    assert any("QC" in text for text in actual["recommendations"])
     assert actual["significant_up"] == 1
     assert actual["significant_down"] == 1
     assert actual["significant_up"] + actual["significant_down"] == summary.significant_gene_count

@@ -5,7 +5,7 @@ import tempfile
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-from time import sleep
+from time import monotonic, sleep
 from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
@@ -120,7 +120,8 @@ class _Downloader:
 
 
 def _wait(read: Any) -> dict[str, object]:
-    for _ in range(200):
+    deadline = monotonic() + 20.0
+    while monotonic() < deadline:
         state = read()
         if state["status"] not in {
             "QUEUED",
@@ -131,7 +132,7 @@ def _wait(read: Any) -> dict[str, object]:
         }:
             return state
         sleep(0.01)
-    raise AssertionError("local GEO fixture did not reach a stable state")
+    raise AssertionError(f"local GEO fixture did not reach a stable state: {state['status']}")
 
 
 def _catalog() -> NcbiGeoCatalogProvider:

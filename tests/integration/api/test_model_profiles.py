@@ -1,5 +1,6 @@
 import json
 from unittest.mock import AsyncMock, Mock
+from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 from fastapi.testclient import TestClient
@@ -227,16 +228,21 @@ def test_validation_errors_never_echo_secret_input(client):
         assert secret not in response.text and "input" not in response.text
 
 
-def test_environment_profiles_cannot_be_changed(client):
+@pytest.mark.parametrize("provider", ["deepseek", "ollama"])
+def test_environment_entries_are_absent_and_old_ids_cannot_be_used(client, provider):
     headers = bootstrap(client)
-    profiles = client.get("/api/v1/model-profiles").json()["items"]
-    env = next(p for p in profiles if p["read_only"])
+    assert client.get("/api/v1/model-profiles").json()["items"] == []
+    assert client.get("/api/v1/model-connections").json()["items"] == []
+    identity = uuid5(NAMESPACE_URL, f"bioagent:environment:{provider}")
     response = client.put(
-        f"/api/v1/model-profiles/{env['id']}/credential",
+        f"/api/v1/model-profiles/{identity}/credential",
         headers=headers,
         json={"key": "synthetic-value"},
     )
-    assert response.status_code == 409
+    assert response.status_code == 404
+    probe = client.post(f"/api/v1/model-profiles/{identity}/test", headers=headers)
+    assert probe.json()["code"] == "MODEL_NOT_CONFIGURED"
+    client.constructor.assert_not_called()
     assert client.secrets.values == {}
 
 
@@ -270,7 +276,7 @@ def test_profile_pagination_and_limits(client):
     )
     assert second.status_code == 200
     ids = [p["id"] for p in first["items"] + second.json()["items"]]
-    assert len(ids) == len(set(ids)) == 5
+    assert len(ids) == len(set(ids)) == 3
     assert client.get("/api/v1/model-profiles?limit=101").status_code == 422
 
 

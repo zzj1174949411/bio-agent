@@ -10,6 +10,41 @@ from bioagent.retrieval.contracts import DatasetSearchQuery
 FIXTURES = Path("tests/fixtures/geo")
 
 
+def test_search_preserves_network_policy_failure_instead_of_blaming_query() -> None:
+    from bioagent.geo.transport import GeoTransportError
+
+    class RejectedTransport:
+        def get(self, *args, **kwargs):
+            raise GeoTransportError("DOWNLOAD_HOST_REJECTED")
+
+    with pytest.raises(GeoSearchError, match="^GEO_SEARCH_HOST_REJECTED$"):
+        NcbiGeoCatalogProvider(RejectedTransport()).search(DatasetSearchQuery(text="lung cancer"))
+
+
+def test_broad_query_returns_bounded_first_page_instead_of_failing() -> None:
+    summary = json.loads((FIXTURES / "search_esummary.json").read_text(encoding="utf-8"))
+
+    def respond(request):
+        payload = (
+            summary
+            if request.url.path.endswith("esummary.fcgi")
+            else {"esearchresult": {"count": "4756", "idlist": ["100", "200"]}}
+        )
+        return httpx.Response(200, json=payload, request=request)
+
+    catalog = NcbiGeoCatalogProvider(httpx.Client(transport=httpx.MockTransport(respond)))
+    page = catalog.search(DatasetSearchQuery(text="lung cancer"))
+    assert page.total == 100
+    assert len(page.items) == 2
+    assert page.next_page_token == "2"
+
+
+def test_keywords_are_not_forced_into_one_exact_sentence(provider) -> None:
+    catalog, requests = provider
+    catalog.search(DatasetSearchQuery(text="lung cancer"))
+    assert '"lung" AND "cancer"' in requests[0].url.params["term"]
+
+
 @pytest.fixture
 def provider() -> tuple[NcbiGeoCatalogProvider, list[httpx.Request]]:
     requests: list[httpx.Request] = []
@@ -31,9 +66,7 @@ def test_search_encodes_business_terms_filters_and_maps_deduplicated_hits(provid
     catalog, requests = provider
 
     page = catalog.search(
-        DatasetSearchQuery(
-            text='brain [bad] "term"', organism="Homo sapiens", technology="RNA-seq"
-        )
+        DatasetSearchQuery(text='brain [bad] "term"', organism="Homo sapiens", technology="RNA-seq")
     )
 
     assert [item.source_id for item in page.items] == ["GSE12345", "GSE23456"]

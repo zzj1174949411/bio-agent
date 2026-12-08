@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
@@ -69,12 +69,34 @@ class GeoClient:
         normalized = normalize_accession(accession)
         soft = self._fetch_soft(normalized)
         catalog = self._fetch_counts_catalog(normalized)
-        return _build_source(normalized, soft, catalog)
+        source = _build_source(normalized, soft, catalog)
+        query = urlencode({"acc": normalized, "targ": "all", "form": "text", "view": "brief"})
+        family = _candidate(
+            source.id, normalized, f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?{query}",
+            f"{normalized}_family.soft", None,
+            ("Official GEO SOFT series and sample metadata. Contains study and sample labels.",),
+        )
+        return source.model_copy(update={"candidates": (*source.candidates, family)})
 
     def _fetch_soft(self, accession: str) -> str:
+        try:
+            return self._fetch_soft_part(accession, "all")
+        except GeoDiscoveryError as error:
+            if str(error) != "GEO_METADATA_TOO_LARGE":
+                raise
+        # A family may include a huge platform probe table that discovery never
+        # needs. Keep the same bound and fetch series and sample metadata only.
+        series = self._fetch_soft_part(accession, "self")
+        samples = self._fetch_soft_part(accession, "gsm")
+        combined = series + "\n" + samples
+        if len(combined.encode("utf-8")) > _MAX_METADATA_BYTES:
+            raise GeoDiscoveryError("GEO_METADATA_TOO_LARGE")
+        return combined
+
+    def _fetch_soft_part(self, accession: str, target: str) -> str:
         response = self._get(
             "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi",
-            params={"acc": accession, "targ": "all", "form": "text", "view": "quick"},
+            params={"acc": accession, "targ": target, "form": "text", "view": "quick"},
             headers={"Accept": "text/plain"},
         )
         try:
@@ -89,11 +111,16 @@ class GeoClient:
     def _fetch_counts_catalog(self, accession: str) -> tuple[dict[str, Any], ...]:
         """Read NCBI's metadata catalog, never construct a candidate download URL."""
 
-        response = self._get(
-            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
-            params={"db": "gds", "term": f"{accession}[ACCN]", "retmode": "json"},
-            headers={"Accept": "application/json"},
-        )
+        try:
+            response = self._get(
+                "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+                params={"db": "gds", "term": f"{accession}[ACCN]", "retmode": "json"},
+                headers={"Accept": "application/json"},
+            )
+        except GeoTransportError as error:
+            if error.code in {"DOWNLOAD_TIMEOUT", "DOWNLOAD_DNS_FAILED", "DOWNLOAD_NETWORK_ERROR"}:
+                return ()
+            raise
         try:
             if response.status_code >= 400:
                 return ()
@@ -206,9 +233,21 @@ def _build_source(
 def _parse_soft(soft: str) -> tuple[dict[str, object] | None, tuple[GeoSample, ...]]:
     entities: list[dict[str, object]] = []
     current: dict[str, object] | None = None
+    table_entity: str | None = None
     for raw_line in soft.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
+            continue
+        if table_entity is not None:
+            if line.casefold() == f"!{table_entity}_table_end":
+                table_entity = None
+            continue
+        marker = re.fullmatch(r"!(series|sample|platform)_table_begin(?:\s*=.*)?", line,
+                              flags=re.IGNORECASE)
+        if marker is not None:
+            if current is None or str(current["entity"]).casefold() != marker[1].casefold():
+                raise GeoDiscoveryError("GEO_SOFT_INVALID")
+            table_entity = marker[1].casefold()
             continue
         if line.startswith("^"):
             name, value = _label_value(line[1:])
@@ -227,6 +266,8 @@ def _parse_soft(soft: str) -> tuple[dict[str, object] | None, tuple[GeoSample, .
             continue
         if current is None:
             raise GeoDiscoveryError("GEO_SOFT_INVALID")
+    if table_entity is not None:
+        raise GeoDiscoveryError("GEO_SOFT_INVALID")
     series = next((entity for entity in entities if entity["entity"] == "SERIES"), None)
     if series is not None and not isinstance(series["accession"], str):
         raise GeoDiscoveryError("GEO_SOFT_INVALID")
@@ -235,9 +276,10 @@ def _parse_soft(soft: str) -> tuple[dict[str, object] | None, tuple[GeoSample, .
 
 
 def _label_value(line: str) -> tuple[str, str]:
-    if " = " not in line:
+    if " =" not in line:
         raise GeoDiscoveryError("GEO_SOFT_INVALID")
-    name, value = line.split(" = ", maxsplit=1)
+    name, value = line.split(" =", maxsplit=1)
+    value = value.removeprefix(" ")
     if not name:
         raise GeoDiscoveryError("GEO_SOFT_INVALID")
     return name, value

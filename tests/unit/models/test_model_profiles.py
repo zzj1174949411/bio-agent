@@ -106,22 +106,12 @@ def test_store_revision_reopen_deletion_preserves_turn_snapshot(tmp_path):
         assert wb.get_turn(turn.id).model_snapshot.model == "a"
 
 
-def test_concurrent_revision_and_environment_profiles_are_read_only(tmp_path):
+def test_concurrent_profile_revision(tmp_path):
     path = tmp_path / "wb.sqlite"
     secrets = MemorySecrets()
     config = settings()
     config.deepseek_api_key = SecretStr("synthetic-env-value")
     with ModelProfileStore(path, config, secrets) as store:
-        env = next(p for p in store.list().items if p.read_only and p.provider == "deepseek")
-        assert store.request_config(env.id)[1].get_secret_value() == "synthetic-env-value"
-        for action in (
-            lambda: store.update(env.id, expected_revision=1, model="bad"),
-            lambda: store.delete(env.id, expected_revision=1),
-            lambda: store.set_credential(env.id, SecretStr("synthetic-value")),
-            lambda: store.delete_credential(env.id),
-        ):
-            with pytest.raises(ValueError, match="PROFILE_READ_ONLY"):
-                action()
         created = store.create(
             label="local", provider="ollama", model="a", base_url="http://localhost:11434"
         )
@@ -318,7 +308,7 @@ def test_structured_options_preserve_provider_contract():
     assert structured_options("ollama", "json_schema") == {"method": "function_calling"}
 
 
-def test_profiles_without_credentials_do_not_touch_keyring_and_delete_cleans_reference(tmp_path):
+def test_profiles_without_credentials_do_not_touch_keyring_and_connection_owns_deletion(tmp_path):
     secrets = MemorySecrets()
     with ModelProfileStore(tmp_path / "wb.sqlite", settings(), secrets) as store:
         created = store.create(
@@ -328,6 +318,9 @@ def test_profiles_without_credentials_do_not_touch_keyring_and_delete_cleans_ref
         saved = store.set_credential(created.id, SecretStr("synthetic-deletable"))
         assert saved.credential_ref and secrets.get(saved.credential_ref)
         store.delete(created.id, expected_revision=1)
+        assert secrets.get(saved.credential_ref) is not None
+        connection = store.connections.get(saved.connection_id)
+        store.connections.delete(connection.id, expected_revision=connection.revision)
         assert secrets.values == {}
 
 

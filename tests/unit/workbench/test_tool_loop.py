@@ -132,6 +132,37 @@ def test_budget_cannot_be_reset_by_tool_output():
         budget.consume(active_seconds=0)
 
 
+def test_tool_results_are_persisted_as_hidden_typed_context_and_read_by_id(tmp_path):
+    with WorkbenchStore(tmp_path / "wb") as store:
+        chat = store.create_conversation(store.create_project("RNA").id, "chat")
+        snapshot = TurnModelSnapshot(
+            provider="deepseek", model="deepseek-flash", base_url="https://api.deepseek.com",
+            revision=1, structured_method="function_calling", thinking="default",
+        )
+        turn = store.begin_turn(chat.id, uuid4(), "inspect", snapshot)
+        store.update_turn(turn.id, TurnStatus.RUNNING)
+        loop = ToolLoop(_Gateway(), _Skills(()), workbench=store)
+        calls = []
+
+        async def stream(messages):
+            calls.append(messages)
+            if len(calls) == 1:
+                yield {"kind": "mcp_call", "tool_name": "fixture.echo", "arguments": {}}
+            else:
+                assert messages[-1].context_kind == "tool_result"
+                yield "done"
+
+        asyncio.run(loop.run(stream, store.context_messages(chat.id),
+                             conversation_id=str(chat.id), turn_id=str(turn.id)))
+        record = store.context_messages(chat.id)[-1]
+        assert record.context_only is True
+        assert store.compactions.read_record(chat.id, record.id).content == record.content
+        assert record not in store.list_messages(chat.id).items
+        other = store.create_conversation(chat.project_id, "other")
+        with pytest.raises(WorkbenchError, match="CONTEXT_RECORD_NOT_FOUND"):
+            store.compactions.read_record(other.id, record.id)
+
+
 def test_budget_uses_real_deadline_and_rejects_invalid_duration():
     budget = TurnBudget(max_actions=8, max_active_seconds=1)
     with pytest.raises(TurnBudgetExceeded):

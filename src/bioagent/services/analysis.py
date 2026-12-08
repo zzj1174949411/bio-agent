@@ -9,6 +9,12 @@ from typing import TYPE_CHECKING, Any
 from bioagent.artifacts.manifest import AgentContext
 from bioagent.geo.repository import GeoRepository, GeoRepositoryError, GeoSourceRecord
 from bioagent.models.profiles import ModelError
+from bioagent.workflows.constraints import (
+    ToolConstraint,
+    ToolConstraintError,
+    check_tool,
+    requested_tool,
+)
 
 if TYPE_CHECKING:
     from bioagent.api.dependencies import DependencyContainer
@@ -25,10 +31,20 @@ class AnalysisService:
         goal: str,
         agent_context: Mapping[str, object] | None = None,
         planner: object | None = None,
+        tool_constraint: ToolConstraint | None = None,
         publication_guard: Callable[[str], AbstractContextManager[bool]] | None = None,
     ) -> str:
         # Importing the validation helper lazily avoids a route/service cycle.
         from bioagent.api.routes import _stored_validation
+
+        choice = tool_constraint or requested_tool(goal)
+        if choice is not None:
+            result = check_tool(
+                self._dependencies.capabilities, choice, "raw_counts", workflow_only=True,
+            )
+            if result.selected is None:
+                assert result.reason is not None
+                raise ToolConstraintError(result.reason)
 
         _, summary = _stored_validation(dataset_id, self._dependencies)
         context = self.build_agent_context(agent_context)

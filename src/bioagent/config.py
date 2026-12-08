@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     checkpoint_db: Path = Path("checkpoints.sqlite")
     workbench_db: Path = Path("data/workbench.sqlite")
+    harness_v2: bool = True
     knowledge_dir: Path | None = None
     knowledge_models_dir: Path = Path("data/knowledge-models")
     knowledge_embedding_models_dir: Path = Path("data/embedding-models")

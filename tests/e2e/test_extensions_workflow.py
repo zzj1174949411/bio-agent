@@ -6,17 +6,22 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from langchain_core.messages import AIMessageChunk
 
 from bioagent.extensions.gateway import ToolGateway
 from bioagent.extensions.mcp_client import McpClientAdapter
 from bioagent.extensions.models import HttpConfig, McpCallResult, McpServerConfig, McpTool
 from bioagent.extensions.policy import ExtensionError, ToolPolicy, arguments_hash
 from bioagent.extensions.store import SkillStore
+from bioagent.models.profiles import ModelProfile
 from bioagent.workbench.models import TurnStatus
 from bioagent.workbench.store import WorkbenchStore
+from bioagent.workbench.tool_loop import ToolLoop
+from bioagent.workbench.turns import ConfiguredChatFactory, TurnService
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "mcp" / "server.py"
@@ -158,3 +163,131 @@ def test_restart_revokes_pending_approval_and_records_unknown_outcome(tmp_path: 
     )
     restarted.close()
     workbench.close()
+
+
+def test_single_cell_qc_runs_after_approval_through_local_mcp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counts = tmp_path / "counts"
+    counts.mkdir()
+    (counts / "features.tsv").write_text("g1\tMT-ND1\ng2\tACTB\n", encoding="utf-8")
+    (counts / "barcodes.tsv").write_text("c1\nc2\n", encoding="utf-8")
+    (counts / "matrix.mtx").write_text(
+        "%%MatrixMarket matrix coordinate integer general\n2 2 3\n1 1 2\n2 1 8\n2 2 5\n",
+        encoding="utf-8",
+    )
+    server = McpServerConfig(
+        id=uuid4(),
+        label="Single-cell QC",
+        transport="stdio",
+        stdio={
+            "executable": sys.executable,
+            "argv": (
+                str(ROOT / "examples" / "mcp" / "single_cell_qc_server.py"),
+                "--counts-dir",
+                str(counts),
+            ),
+            "cwd": str(tmp_path),
+        },
+    )
+    store = SkillStore(tmp_path / "extensions.sqlite")
+    workbench = WorkbenchStore(tmp_path / "workbench.sqlite")
+
+    async def exercise() -> None:
+        project = workbench.create_project("QC fixture")
+        chat = workbench.create_conversation(project.id, "Single cell")
+        async with McpClientAdapter() as adapter:
+            await adapter.connect(server)
+            gateway = ToolGateway(store, adapter, workbench)
+            (descriptor,) = await gateway.refresh_server_tools(server)
+            assert descriptor.tool_name == "single_cell_counts_qc"
+            assert descriptor.policy is ToolPolicy.CONFIRM
+            profile = ModelProfile(
+                id=uuid4(), label="test", credential_ref="fixture", provider="ollama",
+                model="fixture", base_url="http://localhost:11434", revision=1,
+                structured_method="function_calling", thinking="default",
+            )
+            profiles = Mock()
+            profiles.request_config.return_value = (profile, None)
+            bound_tools = []
+
+            class Model:
+                def bind_tools(self, tools):
+                    bound_tools[:] = tools
+                    return self
+
+                async def astream(self, messages, **kwargs):
+                    assert kwargs["options"]["num_predict"] == 8192
+                    for message in messages:
+                        if message.content.startswith("[UNTRUSTED TOOL RESULT"):
+                            assert '"status": "completed"' in message.content
+                            assert '"total_counts": 15' in message.content
+                            assert '"median_detected_genes_per_cell": 1.5' in message.content
+                            assert '"median_mito_percent_nonempty_cells": 10' in message.content
+                            assert str(counts) not in message.content
+                            yield AIMessageChunk(content="QC complete")
+                            return
+                    yield AIMessageChunk(
+                        content="",
+                        tool_call_chunks=[
+                            {"name": "mcp_call", "args": '{"tool_name":"single_cell_',
+                             "id": "call-1", "index": 0}
+                        ],
+                    )
+                    yield AIMessageChunk(
+                        content="",
+                        tool_call_chunks=[
+                            {"name": None, "args": 'counts_qc","arguments":{}}',
+                             "id": None, "index": 0}
+                        ],
+                    )
+
+            monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Mock(return_value=Model()))
+            service = TurnService(
+                workbench, ConfiguredChatFactory(profiles, gateway=gateway),
+                tool_loop=ToolLoop(gateway, store), gateway=gateway,
+            )
+
+            async def wait_for_status(expected):
+                async with asyncio.timeout(10):
+                    while True:
+                        state = workbench.get_turn(turn.id)
+                        assert state.status != TurnStatus.FAILED, state.error_code
+                        if state.status == expected:
+                            return state
+                        await asyncio.sleep(0.01)
+
+            await service.start()
+            try:
+                turn = await service.submit(chat.id, uuid4(), "Run QC", profile.id)
+                waiting = await wait_for_status(TurnStatus.WAITING_USER)
+                approval = waiting.pending_tool_call
+                assert approval is not None
+                assert approval["qualified_name"] == descriptor.qualified_name
+                assert approval["arguments_hash"] == arguments_hash({})
+                assert not any(
+                    event.kind == "action.completed" for event in workbench.list_events(chat.id)
+                )
+                schema = next(
+                    t["function"] for t in bound_tools if t["function"]["name"] == "mcp_call"
+                )
+                assert schema["parameters"]["properties"]["tool_name"]["enum"] == [
+                    "single_cell_counts_qc"
+                ]
+                pending = waiting.pending_input
+                assert pending is not None
+                await service.respond(
+                    turn.id, pending.request_id, pending.revision, "clarify", "approve"
+                )
+                await wait_for_status(TurnStatus.COMPLETED)
+                events = workbench.list_events(chat.id)
+                assert sum(event.kind == "action.completed" for event in events) == 1
+                assert workbench.list_messages(chat.id).items[0].content == "QC complete"
+            finally:
+                await service.close()
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        store.close()
+        workbench.close()

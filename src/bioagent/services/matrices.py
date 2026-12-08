@@ -18,6 +18,7 @@ import psutil
 from pydantic import BaseModel, ConfigDict, Field
 
 from bioagent.services.datasets import DatasetImportError, DatasetImportService, ImportLimits
+from bioagent.services.input_inspection import inspection_advice, table_content, unreadable_advice
 from bioagent.workbench.store import WorkbenchStore
 
 
@@ -49,14 +50,17 @@ def _parse_worker(
     direction: str,
 ) -> None:
     try:
-        DatasetImportService._check_bytes(raw, suffix, limits)
+        raw, delimiter = table_content(raw, limits.max_bytes)
+        DatasetImportService._check_bytes(raw, ".csv" if delimiter == "," else ".tsv", limits)
         rows = list(
             csv.reader(
                 StringIO(raw.decode("utf-8-sig")),
-                delimiter="," if suffix == ".csv" else "\t",
+                delimiter=delimiter,
                 strict=True,
             )
         )
+        if len(rows) > limits.max_rows + 1 or any(len(row) > limits.max_columns for row in rows):
+            fail("DATASET_LIMIT_EXCEEDED")
         if len(rows) < 2 or not rows[0] or any(len(row) != len(rows[0]) for row in rows):
             fail("MATRIX_RAGGED_OR_EMPTY")
         if direction == "samples_rows":
@@ -107,8 +111,6 @@ class MatrixService:
             if self.importer
             else ImportLimits(10485760, 100000, 10000, 10)
         )
-        if suffix not in {".csv", ".tsv"}:
-            fail("MATRIX_CSV_TSV_ONLY")
         if len(raw) > limits.max_bytes:
             fail("UPLOAD_TOO_LARGE")
         receiver, sender = get_context("spawn").Pipe(duplex=False)
@@ -149,14 +151,30 @@ class MatrixService:
             temporary.cleanup()
 
     def upload(self, chat: str, raw: bytes, suffix: str) -> dict[str, Any]:
-        self.rows(raw, suffix)
+        try:
+            rows = self.rows(raw, suffix)
+            inspection = inspection_advice(rows)
+            inspection["headers"] = [cell[:160] for cell in rows[0][:12]]
+            inspection["preview"] = [[cell[:160] for cell in row[:12]] for row in rows[1:4]]
+            inspection["preview_scope"] = "最多 12 列、3 行，每个单元最多 160 字符。"
+            status = "DRAFT"
+        except DatasetImportError as error:
+            if error.code not in {
+                "INPUT_INVALID_GZIP", "INPUT_BINARY", "INPUT_SPECIAL_FORMAT",
+                "INPUT_UNRECOGNIZED_TABLE", "MATRIX_RAGGED_OR_EMPTY",
+                "EMPTY_UPLOAD", "MATRIX_INVALID_CSV_OR_LIMIT",
+            }:
+                raise
+            inspection = unreadable_advice(raw, error.code)
+            status = "INSPECTED"
         identity = str(uuid4())
         record = {
             "id": identity,
             "revision": 1,
             "sha256": sha256(raw).hexdigest(),
             "suffix": suffix,
-            "status": "DRAFT",
+            "status": status,
+            "inspection": inspection,
         }
         with self.db() as db:
             db.execute(
@@ -180,6 +198,8 @@ class MatrixService:
     def get(self, chat: str, identity: str, direction: str = "genes_rows") -> dict[str, Any]:
         with self.db() as db:
             raw, record = self.read(db, chat, identity)
+        if record["status"] == "INSPECTED":
+            return {**record, "headers": [], "row_count": 0, "preview": []}
         rows = self.rows(raw, record["suffix"], direction)
         return {**record, "headers": rows[0], "row_count": len(rows) - 1, "preview": rows[1:6]}
 
@@ -189,6 +209,20 @@ class MatrixService:
                 "SELECT id FROM matrices WHERE chat=? ORDER BY rowid DESC LIMIT 1", (chat,)
             ).fetchone()
         return self.get(chat, row[0]) if row else None
+
+    def context(self, chat: str) -> dict[str, Any] | None:
+        """Use the stored inspection without re-parsing the upload on every chat turn."""
+        with self.db() as db:
+            row = db.execute(
+                "SELECT id FROM matrices WHERE chat=? ORDER BY rowid DESC LIMIT 1", (chat,)
+            ).fetchone()
+            if row is None:
+                return None
+            _, record = self.read(db, chat, row[0])
+        inspection = record.get("inspection")
+        if inspection is None:
+            return None
+        return {"input_id": record["id"], "sha256": record["sha256"], "inspection": inspection}
 
     def normalize(
         self, raw: bytes, suffix: str, request: MatrixConfirmation

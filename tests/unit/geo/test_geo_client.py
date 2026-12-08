@@ -15,6 +15,49 @@ from bioagent.geo.models import DataKind
 FIXTURES = Path("tests/fixtures/geo")
 
 
+def test_series_reanalysis_table_markers_do_not_break_official_metadata():
+    # GSE349075 includes a named reused-data table and a bare end marker.
+    original = "^SERIES = GSE12345\n!Series_title = fixture\n!Series_overall_design = \n"
+    original += ("\n!series_table_begin = TABLE OF REANALYZED/REUSED DATA -\n"
+                 "#Accession = Reused accession\nGSE99999\n!series_table_end\n"
+                 "!Series_supplementary_file = ftp://ftp.ncbi.nlm.nih.gov/counts.tsv.gz\n")
+    parsed = _client(soft=original).discover("GSE12345")
+    assert parsed.accession == "GSE12345"
+    assert any(c.file_name == "counts.tsv.gz" for c in parsed.candidates)
+
+
+def test_large_platform_family_falls_back_to_bounded_series_and_sample_metadata(monkeypatch):
+    monkeypatch.setattr("bioagent.geo.client._MAX_METADATA_BYTES", 1024)
+    calls = []
+
+    def handler(request):
+        if "esummary" in request.url.path:
+            return httpx.Response(200, json={"records": []})
+        target = request.url.params["targ"]
+        calls.append(target)
+        if target == "all":
+            return httpx.Response(200, content=b"platform data omitted", headers={
+                "content-length": "100000000",
+            })
+        if target == "self":
+            return httpx.Response(200, text=(
+                "^SERIES = GSE12345\n!Series_title = paired lung study\n"
+                "!Series_supplementary_file = ftp://ftp.ncbi.nlm.nih.gov/counts.tsv.gz\n"
+            ))
+        assert target == "gsm"
+        return httpx.Response(200, text=(
+            "^SAMPLE = GSM123456\n!Sample_title = L511N\n"
+            "!Sample_characteristics_ch1 = tissue: normal lung\n"
+            "^SAMPLE = GSM123457\n!Sample_title = L511T\n"
+            "!Sample_characteristics_ch1 = tissue: lung tumor\n"
+        ))
+
+    source = GeoClient(httpx.Client(transport=httpx.MockTransport(handler))).discover("GSE12345")
+    assert calls == ["all", "self", "gsm"]
+    assert [sample.title for sample in source.samples] == ["L511N", "L511T"]
+    assert source.candidates[0].file_name == "counts.tsv.gz"
+
+
 def _client(
     soft: str | None = None,
     catalog: dict[str, object] | None = None,
@@ -216,7 +259,9 @@ def test_streaming_metadata_limit_stops_reading_and_closes(monkeypatch, declared
     with pytest.raises(GeoDiscoveryError, match="GEO_METADATA_TOO_LARGE"):
         GeoClient(transport).discover("GSE12345")
     assert body.closed
-    assert body.read_count == (0 if declared else 2)
+    # The bounded fallback retries only the smaller series endpoint; if that is
+    # also oversized it stops, with each response still limited to two blocks.
+    assert body.read_count == (0 if declared else 4)
 
 
 @pytest.mark.parametrize("phase", ["soft", "catalog"])

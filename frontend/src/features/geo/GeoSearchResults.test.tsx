@@ -46,6 +46,17 @@ const readySearch: GeoSearchState = {
 };
 
 describe("GeoSearchResults", () => {
+  it("keeps study abstracts collapsed while showing the accession and sample information", () => {
+    render(<GeoSearchResults search={readySearch} onSelect={vi.fn()} onNext={vi.fn()} onCancel={vi.fn()} onRetry={vi.fn()} />);
+    expect(screen.getByText("GSE111")).toBeVisible();
+    expect(screen.getByText(/12 个样本/)).toBeVisible();
+    expect(screen.getByText("Untrusted study summary").closest("details")).not.toHaveAttribute("open");
+  });
+  it("explains rejected DNS addresses without blaming search input", () => {
+    render(<GeoSearchResults search={{ ...readySearch, status: "FAILED", error_code: "GEO_SEARCH_HOST_REJECTED" }} onSelect={vi.fn()} onNext={vi.fn()} onCancel={vi.fn()} onRetry={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("DNS");
+    expect(screen.getByRole("alert")).toHaveTextContent("代理");
+  });
   it("shows normalized untrusted results and selects a server-owned GSE for inspection", () => {
     const onSelect = vi.fn();
     render(
@@ -60,7 +71,8 @@ describe("GeoSearchResults", () => {
 
     expect(screen.getByText("AD brain RNA-seq")).toBeInTheDocument();
     expect(screen.getByText("<untrusted GEO title>")).toBeInTheDocument();
-    expect(screen.getByText("还需检查 raw counts 与样本信息。")).toBeInTheDocument();
+    expect(screen.getByRole("list").tagName).toBe("OL");
+    expect(screen.getByText(/也可以在聊天中说/)).toHaveTextContent("选第 1 个");
     fireEvent.click(screen.getByRole("button", { name: "检查 GSE111 的可分析文件" }));
     expect(onSelect).toHaveBeenCalledWith("GSE111", readySearch.revision);
   });
@@ -93,7 +105,7 @@ describe("GeoSearchResults", () => {
       />,
     );
 
-    expect(screen.getByText("GEO_SEARCH_UNAVAILABLE")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("GEO_SEARCH_UNAVAILABLE");
     fireEvent.click(screen.getByRole("button", { name: "重试搜索" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });

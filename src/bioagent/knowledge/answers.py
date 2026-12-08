@@ -4,24 +4,31 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from typing import Any
 from uuid import UUID, uuid4
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from bioagent.knowledge.hybrid import HybridRetriever, context_payload
+from bioagent.knowledge.hybrid import HybridResult, HybridRetriever, context_payload
 from bioagent.knowledge.retrieval import RetrievalEngine
 from bioagent.knowledge.retrieval_models import (
     AskEvent,
     AskRequest,
     AskTask,
+    ContextAudit,
     EvaluationControls,
+    LocalEvidence,
     ModelAnswer,
+    RetrievalInfo,
     SearchHit,
+    SearchResponse,
+    WikiNavigation,
     WikiSnapshot,
 )
 from bioagent.knowledge.store import KnowledgeError, _now
 from bioagent.models.adapters import ModelAdapter, error_code
+from bioagent.models.call_budget import CallBudget, budget_scope, model_request
 from bioagent.models.diagnostics import diagnose
 from bioagent.models.evaluation_limits import bind_evaluation, validate_snapshot
 from bioagent.models.profiles import ModelSnapshot
@@ -38,16 +45,35 @@ visual understanding was not_performed. Do not infer exact chart values or treat
 Citation ownership validation is not proof that the answer correctly interprets the paper."""
 
 
-def _evidence(hit: SearchHit) -> dict[str, Any]:
-    return {
-        "chunk_id": str(hit.chunk.id),
-        "text": hit.chunk.text,
-        "context": hit.chunk.context,
-        "section": hit.chunk.section,
-        "page": hit.reference.page,
-        "kind": hit.chunk.kind,
-        "visual_semantics": "not_performed",
-    }
+def answer_messages(
+    question: str, hits: tuple[SearchHit, ...], navigation: tuple[WikiNavigation, ...]
+) -> list[BaseMessage]:
+    guidance = (
+        "\nWiki navigation is AI-derived, unreviewed and not an independent study. "
+        "Use it only as navigation; facts and numbers require the supplied original "
+        "evidence and its chunk citations. Preserve differing study conditions."
+    )
+    return [
+        SystemMessage(SYSTEM + (guidance if navigation else "")),
+        HumanMessage(json.dumps(
+            {"question": question, **context_payload(hits, navigation)}, ensure_ascii=False
+        )),
+    ]
+
+
+def checked_answer(
+    content: object, references: tuple[LocalEvidence, ...]
+) -> tuple[ModelAnswer, list[LocalEvidence]]:
+    if not isinstance(content, str):
+        raise KnowledgeError("MODEL_OUTPUT_INVALID")
+    try:
+        answer = ModelAnswer.model_validate_json(content)
+    except ValueError as error:
+        raise KnowledgeError("MODEL_OUTPUT_INVALID") from error
+    supplied = {ref.chunk_id: ref for ref in references}
+    if not set(answer.citations) <= supplied.keys():
+        raise KnowledgeError("EVIDENCE_INVALID")
+    return answer, [supplied[key] for key in dict.fromkeys(answer.citations)]
 
 
 class AnswerService:
@@ -107,6 +133,9 @@ class AnswerService:
         wiki: Any = None,
     ) -> None:
         self.engine, self.profiles, self.adapter = engine, profiles, adapter
+        self.resolve_bundles: (
+            Callable[[UUID, tuple[UUID, ...]], tuple[SearchHit, ...]] | None
+        ) = None
         if wiki is None:
             from bioagent.knowledge.wiki import WikiService
 
@@ -155,6 +184,7 @@ class AnswerService:
         # A successful answer cannot continue to serve deleted or superseded evidence.
         if task.status == "COMPLETED":
             try:
+                self._check_bundles(task)
                 self._check_source_epochs(task)
                 if task.evaluation is not None:
                     self._check_evaluation(task.evaluation, task.fixed_scope)
@@ -225,6 +255,9 @@ class AnswerService:
         snapshot: ModelSnapshot | None = None,
         model: Any = None,
         wiki_fixed: tuple[WikiSnapshot, ...] | None = None,
+        evidence_conversation_id: UUID | None = None,
+        evidence_bundle_ids: tuple[UUID, ...] = (),
+        parent_budget: CallBudget | None = None,
     ) -> AskTask:
         if len(self._tasks) >= 16:
             raise KnowledgeError("ASK_QUEUE_FULL")
@@ -253,6 +286,8 @@ class AnswerService:
         identity = uuid4()
         prefix = f"/api/v1/knowledge/asks/{identity}"
         task = AskTask(
+            evidence_conversation_id=evidence_conversation_id,
+            evidence_bundle_ids=evidence_bundle_ids,
             id=identity,
             status="QUEUED",
             model_profile_id=request.model_profile_id,
@@ -275,7 +310,7 @@ class AnswerService:
                 (str(identity), request.model_dump_json(), task.model_dump_json()),
             )
         self._event(str(identity), "status", {"status": "QUEUED"})
-        running = asyncio.create_task(self._run(str(identity), request, model))
+        running = asyncio.create_task(self._run_bound(str(identity), request, model, parent_budget))
         self._tasks[str(identity)] = running
         running.add_done_callback(lambda _: self._tasks.pop(str(identity), None))
         return task
@@ -301,6 +336,49 @@ class AnswerService:
         self._update(identity, status=status, **changes)
         self._event(identity, "status", {"status": status})
 
+    def _check_bundles(self, task: AskTask) -> tuple[SearchHit, ...]:
+        if not task.evidence_bundle_ids:
+            return ()
+        if self.resolve_bundles is None or task.evidence_conversation_id is None:
+            raise KnowledgeError("EVIDENCE_STALE")
+        return self.resolve_bundles(task.evidence_conversation_id, task.evidence_bundle_ids)
+
+    def _bundle_result(self, task: AskTask) -> HybridResult:
+        hits = self._check_bundles(task)
+        size = len(json.dumps(context_payload(hits, ()), ensure_ascii=False).encode("utf-8"))
+        if not hits or size > 24000:
+            raise KnowledgeError("EVIDENCE_LIMIT")
+        audit = ContextAudit(
+            original_sent=len(hits),
+            original_bytes=size,
+            context_bytes=size,
+            sent_chunk_ids=tuple(h.chunk.id for h in hits),
+            selection_version="explicit-bundles.v1",
+        )
+        return HybridResult(
+            SearchResponse(
+                code="OK",
+                items=hits,
+                retrieval=RetrievalInfo(
+                    method="explicit-bundles",
+                    model_identity="explicit-bundles",
+                    dimension=0,
+                    index_revisions=task.fixed_revisions or (),
+                    scope=task.fixed_scope,
+                ),
+            ),
+            (),
+            "rag",
+            None,
+            audit,
+        )
+
+    async def _run_bound(self, identity: str, request: AskRequest, model: Any,
+                         parent_budget: CallBudget | None) -> None:
+        # Explicit argument replaces any accidentally inherited context from submit().
+        with budget_scope(parent_budget):
+            await self._run(identity, request, model)
+
     async def _run(self, identity: str, request: AskRequest, prepared_model: Any = None) -> None:
         stage = "retrieving"
         try:
@@ -310,15 +388,19 @@ class AnswerService:
                 self._status(identity, "RETRIEVING")
                 task = self.get(identity)
                 self._check_source_epochs(task)
-                result = await asyncio.to_thread(
-                    self.hybrid.retrieve,
-                    request.question,
-                    [str(base) for base in request.knowledge_base_ids],
-                    request.mode,
-                    task.fixed_revisions or (),
-                    task.wiki_snapshot,
-                    request.evaluation.context_max_bytes if request.evaluation else 24000,
-                    strict=request.evaluation is not None,
+                result = (
+                    self._bundle_result(task)
+                    if task.evidence_bundle_ids
+                    else await asyncio.to_thread(
+                        self.hybrid.retrieve,
+                        request.question,
+                        [str(base) for base in request.knowledge_base_ids],
+                        request.mode,
+                        task.fixed_revisions or (),
+                        task.wiki_snapshot,
+                        request.evaluation.context_max_bytes if request.evaluation else 24000,
+                        strict=request.evaluation is not None,
+                    )
                 )
                 page = result.page
                 self._update(
@@ -355,28 +437,7 @@ class AnswerService:
                 for hit in page.items:
                     self.engine.validate(hit.reference, page.items)
                 # No tools, image payloads, original PDF, or whole-document upload.
-                messages = [
-                    SystemMessage(
-                        SYSTEM
-                        + (
-                            "\nWiki navigation is AI-derived, unreviewed and not an "
-                            "independent study. Use it only as navigation; facts and "
-                            "numbers require the supplied original "
-                            "evidence and its chunk citations. Preserve differing study conditions."
-                            if result.navigation
-                            else ""
-                        )
-                    ),
-                    HumanMessage(
-                        json.dumps(
-                            {
-                                "question": request.question,
-                                **context_payload(page.items, result.navigation),
-                            },
-                            ensure_ascii=False,
-                        )
-                    ),
-                ]
+                messages = answer_messages(request.question, page.items, result.navigation)
                 if request.evaluation is not None:
                     controls = request.evaluation
                     self._check_evaluation(controls, request.knowledge_base_ids)
@@ -386,7 +447,13 @@ class AnswerService:
                     self._update(identity, input_token_upper_bound=upper, input_bytes=input_bytes)
                 self.hybrid.check(task.wiki_snapshot, result.navigation)
                 self._check_source_epochs(task)
-                response = await model.ainvoke(messages)
+                self._check_bundles(task)
+                from bioagent.models.usage import usage_scope
+
+                with usage_scope(
+                    "evaluation" if request.evaluation else "rag_ask", task_id=identity,
+                ), model_request("knowledge"):
+                    response = await model.ainvoke(messages)
                 usage = getattr(response, "usage_metadata", None)
                 if isinstance(usage, dict) and all(
                     type(usage.get(key)) is int and usage[key] >= 0
@@ -399,22 +466,15 @@ class AnswerService:
                             for key in ("input_tokens", "output_tokens", "total_tokens")
                         },
                     )
-                if not isinstance(response.content, str):
-                    raise KnowledgeError("MODEL_OUTPUT_INVALID")
                 stage = "validating"
                 self._status(identity, "VALIDATING")
-                try:
-                    answer = ModelAnswer.model_validate_json(response.content)
-                except ValueError as error:
-                    raise KnowledgeError("MODEL_OUTPUT_INVALID") from error
-                refs = []
-                for key in dict.fromkeys(answer.citations):
-                    match = next((hit for hit in page.items if hit.chunk.id == key), None)
-                    if match is None:
-                        raise KnowledgeError("EVIDENCE_INVALID")
-                    self.engine.validate(match.reference, page.items)
-                    refs.append(match.reference)
+                answer, refs = checked_answer(
+                    response.content, tuple(hit.reference for hit in page.items)
+                )
+                for ref in refs:
+                    self.engine.validate(ref, page.items)
                 # Keep same lock order as retrieval: engine then knowledge transaction.
+                self._check_bundles(task)
                 with self.engine._lock, self.engine.store._db():
                     if request.evaluation is not None:
                         self._check_evaluation(request.evaluation, request.knowledge_base_ids)

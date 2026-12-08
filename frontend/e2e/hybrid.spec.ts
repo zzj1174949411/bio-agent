@@ -17,7 +17,7 @@ test("real hybrid chat freezes mode, restores selection, previews originals and 
       try { const task = await response.json(); if (task.status === "COMPLETED") tasks.push(task); } catch { /* Navigation discarded the response body. */ }
     }
   });
-  await page.goto(root);
+  await page.goto(root + "/agent/");
   await page.getByLabel("新建项目", { exact: true }).click();
   await page.getByLabel("新项目名称").fill(name); await page.getByRole("button", { name: "创建项目", exact: true }).click();
   await page.getByText("＋ 新建聊天", { exact: true }).click();
@@ -30,7 +30,7 @@ test("real hybrid chat freezes mode, restores selection, previews originals and 
   await expect(page.getByLabel("已保存模型")).not.toHaveValue("");
   await page.getByRole("button", { name: "返回聊天", exact: true }).click();
   await page.getByLabel("本轮模型").selectOption({ label: name });
-  await page.getByRole("button", { name: "知识库", exact: true }).click();
+  await page.goto(new URL("/knowledge/", page.url()).href);
   await page.getByLabel("新知识库名称").fill(name); await page.getByRole("button", { name: "创建知识库", exact: true }).click();
   await expect(page.getByLabel("本地 PDF")).toBeEnabled({ timeout: 30_000 });
   await page.getByLabel("本地 PDF").setInputFiles(["digital_twocolumn_figure_table.pdf", "scan_ocr.pdf", "cross_page_table.pdf"].map((file) => resolve(`../data/task38/samples/${file}`)));
@@ -44,7 +44,7 @@ test("real hybrid chat freezes mode, restores selection, previews originals and 
   await page.getByRole("button", { name: "预检 Wiki 构建", exact: true }).click();
   await page.getByRole("button", { name: "确认开始 Wiki 构建", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Wiki：COMPLETED" })).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "返回聊天", exact: true }).click();
+  await page.goto(new URL("/agent/", page.url()).href);
   await page.locator(".composer-knowledge summary").click();
   await page.getByLabel(`知识库 ${name}`, { exact: true }).check();
   await expect(page.getByLabel("文献检索模式")).toHaveValue("rag");
@@ -85,9 +85,9 @@ test("real hybrid chat freezes mode, restores selection, previews originals and 
   await page.getByRole("button", { name: "停止", exact: true }).click();
   await expect(page.getByLabel("文献检索模式")).toBeEnabled({ timeout: 10_000 });
   // A rebuild revokes both modes; retained SSE must not replay old answer text.
-  await page.getByRole("button", { name: "知识库", exact: true }).click(); await page.getByLabel("管理知识库").selectOption({ label: name });
+  await page.goto(new URL("/knowledge/", page.url()).href); await page.getByLabel("管理知识库").selectOption({ label: name });
   await documents.filter({ hasText: "digital_twocolumn_figure_table.pdf" }).getByRole("button", { name: "重建索引", exact: true }).click();
-  await page.getByRole("button", { name: "返回聊天", exact: true }).click();
+  await page.goto(new URL("/agent/", page.url()).href);
   await expect(page.getByLabel("文献回答").filter({ hasText: "证据已失效" })).toHaveCount(2, { timeout: 15_000 });
   expect(await (await page.request.get(root + ssePath)).text()).not.toContain("answer.delta");
   expect((await page.request.get(root + pdfPath!)).status()).toBe(409);

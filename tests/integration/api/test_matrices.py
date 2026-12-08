@@ -46,6 +46,19 @@ def test_matrix_preview_confirmation_and_restart(tmp_path):
     )
 
 
+def test_unknown_attachment_is_inspected_without_creating_statistical_run(tmp_path):
+    with TestClient(make_app(tmp_path), base_url="http://localhost") as client:
+        prefix = setup(client)
+        response = client.post(prefix, files={"file": ("paper.unfamiliar", b"%PDF-1.7\x00test")})
+        assert response.status_code == 201, response.text
+        record = response.json()
+        assert record["status"] == "INSPECTED"
+        assert "PDF" in record["inspection"]["summary"]
+        assert "run_id" not in record
+        assert client.get(prefix).json() == record
+        assert not list((tmp_path / "runs").glob("*/attempts/*"))
+
+
 def test_matrix_upload_above_chat_json_limit_keeps_upload_boundary(tmp_path):
     raw = b"gene,A,B,C,D\n" + b"".join(f"gene{i},100,200,300,400\n".encode() for i in range(3000))
     assert len(raw) > 32 * 1024
@@ -114,10 +127,10 @@ def test_http_owner_revision_raw_idempotency_and_restore(tmp_path):
         other = setup(client)
         assert client.get(other + "/" + draft["id"]).status_code == 422
         client.cookies.clear()
-        assert client.get(prefix).status_code == 403
+        assert client.get(prefix).status_code == 200
     with TestClient(make_app(tmp_path), base_url="http://localhost") as client:
-        # Missing owner never gains access after process recovery.
-        assert client.get(prefix).status_code == 403
+        # Workspace matrices survive cookie loss and process recovery.
+        assert client.get(prefix).status_code == 200
         client.cookies.update(cookies)
         restored = client.get(prefix)
         assert restored.json()["dataset_id"] == result.json()["dataset_id"]

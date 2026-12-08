@@ -4,12 +4,28 @@ import { ApiClient } from "../../api/client";
 import { MatrixImport, type MatrixDraft } from "./MatrixImport";
 
 const original: MatrixDraft = { id: "matrix-A", revision: 1, status: "DRAFT", sha256: "hash-A", headers: ["gene", "A", "B", "C", "D"], row_count: 4, preview: [["g1", "1", "2", "3", "4"]] };
-const chooseFile = (name: string) => fireEvent.change(screen.getByLabelText("单表达矩阵文件"), { target: { files: [new File(["counts"], name)] } });
+const chooseFile = (name: string) => fireEvent.change(screen.getByLabelText("输入文件"), { target: { files: [new File(["counts"], name)] } });
 const fillConfirmation = (samples = ["A", "B", "C", "D"]) => {
   samples.forEach((sample, index) => fireEvent.change(screen.getByLabelText(`分组 ${sample}`), { target: { value: index < 2 ? "control" : "treated" } }));
   for (const [label, value] of [["实验组", "treated"], ["对照组", "control"], ["矩阵来源", "raw counts source"], ["矩阵研究目标", "compare treated and control"]]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.change(screen.getByLabelText("数据类型"), { target: { value: "RAW_COUNTS" } });
 };
+
+test("any file can be inspected and unsupported content shows advice without counts controls", async () => {
+  const api = new ApiClient(); const question = vi.fn();
+  vi.spyOn(api, "matrixLatest").mockResolvedValue(null);
+  vi.spyOn(api, "matrixUpload").mockResolvedValue({ ...original, status: "INSPECTED", headers: [], preview: [], row_count: 0, inspection: { summary: "检测到 PDF 文档", recommendations: ["请将论文加入知识库以提取方法与数据来源。"] } });
+  const confirm = vi.spyOn(api, "matrixConfirm");
+  render(<MatrixImport api={api} chat="a" profile="p" onConfirmed={vi.fn()} onQuestion={question} />);
+  expect(screen.getByLabelText("输入文件")).not.toHaveAttribute("accept");
+  await act(async () => { chooseFile("paper.pdf"); });
+  expect(screen.getByText("检测到 PDF 文档")).toBeInTheDocument();
+  expect(screen.getByText("请将论文加入知识库以提取方法与数据来源。")).toBeInTheDocument();
+  expect(screen.queryByLabelText("数据类型")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "根据检查结果给出建议" }));
+  expect(question).toHaveBeenCalledWith(expect.stringContaining("检测到 PDF 文档"));
+  expect(confirm).not.toHaveBeenCalled();
+});
 
 test("failed replacement removes the previous matrix and allows retrying the same file", async () => {
   const api = new ApiClient(); const confirmed = vi.fn();
@@ -22,13 +38,13 @@ test("failed replacement removes the previous matrix and allows retrying the sam
   render(<MatrixImport api={api} chat="a" profile="p" onConfirmed={confirmed} />);
   await act(async () => { chooseFile("A.csv"); }); fillConfirmation();
   await act(async () => { chooseFile("B.csv"); });
-  expect(screen.getByLabelText("单表达矩阵文件")).toBeDisabled();
+  expect(screen.getByLabelText("输入文件")).toBeDisabled();
   await act(async () => { rejectUpload(new Error("MATRIX_UPLOAD_FAILED")); });
   expect(screen.getByRole("alert")).toHaveTextContent("MATRIX_UPLOAD_FAILED");
   expect(screen.queryByText(/hash-A/)).toBeNull();
   expect(screen.queryByRole("button", { name: "确认分组并生成待审批方案" })).toBeNull();
   expect(screen.queryByLabelText("分组 A")).toBeNull(); expect(confirm).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("单表达矩阵文件")).toHaveValue("");
+  expect(screen.getByLabelText("输入文件")).toHaveValue("");
   await act(async () => { chooseFile("B.csv"); });
   expect(upload).toHaveBeenCalledTimes(3); expect(screen.getByLabelText("分组 A")).toHaveValue("");
   fillConfirmation();
@@ -96,7 +112,7 @@ test("replacing a matrix clears old mappings and unmount discards late confirmat
   vi.spyOn(api, "matrixLatest").mockResolvedValue(null);
   vi.spyOn(api, "matrixUpload").mockResolvedValue({ id:"x",revision:1,status:"DRAFT",sha256:"hash",headers:["gene","A","B","C","D"],row_count:1,preview:[["g","1","2","3","4"]] });
   const { unmount } = render(<MatrixImport api={api} chat="a" profile="p" onConfirmed={confirmed} />);
-  const choose = () => fireEvent.change(screen.getByLabelText("单表达矩阵文件"), { target: { files: [new File(["a"],"m.csv")] } });
+  const choose = () => fireEvent.change(screen.getByLabelText("输入文件"), { target: { files: [new File(["a"],"m.csv")] } });
   await act(async () => { choose(); }); fireEvent.change(screen.getByLabelText("分组 A"), {target:{value:"old"}});
   await act(async () => { choose(); }); expect(screen.getByLabelText("分组 A")).toHaveValue("");
   fireEvent.change(screen.getByLabelText("数据类型"), {target:{value:"RAW_COUNTS"}}); fireEvent.change(screen.getByLabelText("矩阵来源"),{target:{value:"synthetic"}}); fireEvent.change(screen.getByLabelText("矩阵研究目标"),{target:{value:"test"}});

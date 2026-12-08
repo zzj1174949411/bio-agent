@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiClient } from "../../api/client";
+import { ArticleLibrary } from './ArticleLibrary';
 import { KnowledgeWiki } from "./KnowledgeWiki";
 import type { IndexState, KnowledgeBase, KnowledgeDocument, KnowledgeReady, KnowledgeUploadLimits } from "../../api/knowledge";
 
@@ -8,7 +9,7 @@ type UploadItem = { file: File; status: "pending" | "uploading" | "uploaded" | "
 const uploadStatus = { pending: "尚未上传", uploading: "上传中", uploaded: "已上传，解析状态见下方文献列表", failed: "上传失败" };
 const mib = (bytes: number) => bytes / 1024 ** 2;
 
-export function KnowledgeManager({ api, onChanged, onClose }: { api: ApiClient; onChanged: () => void; onClose: () => void }) {
+export function KnowledgeManager({ api, onChanged, onClose, closeLabel = '返回聊天' }: { api: ApiClient; onChanged: () => void; onClose: () => void; closeLabel?: string }) {
   const [bases, setBases] = useState<KnowledgeBase[]>([]); const [selected, setSelected] = useState("");
   const [wikiOpen, setWikiOpen] = useState(false);
   const [name, setName] = useState(""); const [rename, setRename] = useState(""); const [confirmDelete, setConfirmDelete] = useState(false);
@@ -71,7 +72,7 @@ export function KnowledgeManager({ api, onChanged, onClose }: { api: ApiClient; 
     void api.knowledgeDocuments(context.base).then((result) => { if (viewRevision.current === revision && !uploadRef.current) setDocuments(result.items); }).catch(() => undefined);
   };
   return <section className="knowledge-manager" aria-label="知识库管理">
-    <div className="settings-header"><h1>知识库管理</h1><button onClick={onClose}>返回聊天</button></div>
+    <div className="settings-header"><h1>知识库管理</h1><button onClick={onClose}>{closeLabel}</button></div>
     <p>PDF 在本机解析并建立索引。只有“可检索 READY”文献能参与回答。</p>
     <p><a href="/api/v1/workbench/knowledge-guide" target="_blank" rel="noreferrer">安装、准备模型与使用说明</a></p>
     <div className="knowledge-readiness">{[["本地解析", parser, parserError], ["本地检索", retrieval, retrievalError]].map(([label, value, failure]) => { const state = value as KnowledgeReady | null; return <p key={String(label)}>{String(label)}：{failure ? String(failure) : state?.ready ? "已就绪" : state?.code ?? "检查中…"}{state && !state.ready && <span>；请按安装说明准备依赖与权重。{state.prepare_command && <code>{state.prepare_command}</code>}</span>}</p>; })}</div>
@@ -82,6 +83,7 @@ export function KnowledgeManager({ api, onChanged, onClose }: { api: ApiClient; 
     <form className="knowledge-upload" onSubmit={(event) => { event.preventDefault(); void upload(); }}><label>本地 PDF{limits && `（每次最多 ${limits.max_files_per_selection} 份，每份 ${mib(limits.max_pdf_bytes)} MiB）`}<input aria-label="本地 PDF" aria-describedby="upload-feedback" type="file" multiple accept="application/pdf,.pdf" disabled={busy || !parser?.ready || !limits} onChange={(event) => { setStopped(false); setItems(Array.from(event.target.files ?? []).map((file) => ({ file, status: "pending" }))); }} /></label><button aria-describedby="upload-feedback" disabled={!canUpload || !pending.length}>上传并解析</button>{failed.length > 0 && <button type="button" disabled={!canUpload} onClick={() => void upload(true)}>重试失败文件</button>}{uploading && <button type="button" onClick={() => { if (uploadRef.current) uploadRef.current.stopped = true; setStopped(true); }}>停止后续上传</button>}</form>
     <div id="upload-feedback" role="status">{issues.map((issue) => <p key={issue}>{issue}</p>)}{items.length > 0 && <p>已选择 {items.length} 份 · 已上传 {uploadedCount}/{items.length} · 失败 {failed.length} · 跳过 {skippedCount}</p>}{stopped && <p>已停止后续上传；当前请求结束后停止。已上传文件的解析仍在队列中，可在文献列表取消。</p>}{!busy && items.length > 0 && !pending.length && !failed.length && <p>{skippedCount ? uploadedCount ? "其余文件已上传；请替换被跳过的文件。" : "没有可上传文件；请替换被跳过的文件。" : "所选文件已全部上传。"}</p>}</div>
     {items.length > 0 && <ul className="knowledge-files" aria-label="所选 PDF">{items.map((item, index) => <li key={index} className={fileIssue(item.file) || item.status === "failed" ? "warning" : ""}>{item.file.name} · {mib(item.file.size).toFixed(2)} MiB · {fileIssue(item.file) || uploadStatus[item.status]}{item.error && `：${item.error}`}</li>)}</ul>}
+    <ArticleLibrary key={selected} api={api} baseId={selected} />
     <div className="knowledge-documents">{documents.length === 0 && <p>此库暂无文献。</p>}{documents.map((doc) => { const index = indexes[doc.id]?.latest_job; const parsing = ["QUEUED", "PARSING"].includes(doc.status); const indexing = index && ["QUEUED", "INDEXING"].includes(index.status); return <article key={doc.id} className="knowledge-document"><h2>{doc.filename}</h2><p role="status">{statusName[doc.status] ?? doc.status} · {doc.status}</p><p>解析：{doc.job.stage} · {doc.job.progress}%{doc.job.error_code && ` · ${doc.job.error_code}`}</p>{index && <p>索引：{statusName[index.status]} · {index.progress}%{index.error_code && ` · ${index.error_code}`}</p>}{doc.warnings.length > 0 && <p className="hint">版面、OCR 或表格关联需要核对原文。</p>}<div className="knowledge-toolbar">{parsing && <button disabled={busy} onClick={() => void act(() => api.cancelKnowledgeJob(doc.job.id))}>取消解析</button>}{["FAILED", "CANCELLED"].includes(doc.status) && <button disabled={busy || !parser?.ready} onClick={() => void act(() => api.retryKnowledgeDocument(doc.id))}>重试解析</button>}{indexing ? <button disabled={busy} onClick={() => void act(() => api.cancelKnowledgeJob(index.id, true))}>取消索引</button> : doc.published_revision && <button disabled={busy || !retrieval?.ready} onClick={() => void act(() => api.indexKnowledgeDocument(doc.id))}>{doc.index_revision ? "重建索引" : index?.status === "FAILED" ? "重试索引" : "建立索引"}</button>}<button disabled={busy} onClick={() => void act(() => api.deleteKnowledgeDocument(doc.id))}>删除文献</button></div></article>; })}</div></>}
     {selected && <><button onClick={() => setWikiOpen((value) => !value)}>{wikiOpen ? "收起 Wiki" : "管理文献 Wiki"}</button>{wikiOpen && <KnowledgeWiki key={selected} api={api} base={selected} />}</>}
   </section>;

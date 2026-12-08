@@ -368,14 +368,3 @@ def _retry_after_seconds(value: str | None) -> float:
         return max(0.0, float(value))
     except ValueError:
         return 0.0
-
-
-def download_file(
-    transport: DownloadTransport | GeoTransport,
-    url: str,
-    destination: Path,
-    **kwargs: object,
-) -> DownloadResult:
-    """Functional convenience wrapper around :class:`GeoDownloader`."""
-
-    return GeoDownloader(transport).download(url, destination, **kwargs)  # type: ignore[arg-type]

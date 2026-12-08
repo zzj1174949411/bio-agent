@@ -1,0 +1,64 @@
+.chat-content[hidden] { display: none; }
+
+.research-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px clamp(14px, 4vw, 48px);
+}
+
+.research-main {
+  max-width: 900px;
+  display: grid;
+  gap: 16px;
+  margin-inline: auto;
+}
+
+.research-main h2, .research-card h3 { margin: 0; }
+.research-create > summary { cursor: pointer; }
+.research-create-fields { display: grid; gap: 16px; margin-top: 12px; }
+
+.research-card {
+  min-width: 0;
+  padding: clamp(12px, 3vw, 24px);
+  border: 1px solid var(--border, #78839955);
+  border-radius: 10px;
+}
+.research-card > button { margin-top: 10px; }
+.research-card p { margin-block: 10px; }
+
+.research-main label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin-block: 5px;
+}
+
+.research-main input, .research-main select {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.research-fields, .research-values, .research-plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 10px 16px;
+}
+
+.research-values { margin-block: 10px; }
+.research-values dt { font-size: 0.86rem; }
+.research-values dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.research-links { display: flex; flex-wrap: wrap; gap: 8px 16px; list-style: none; padding: 0; }
+.research-main .research-confirm { display: flex; gap: 8px; align-items: center; }
+.research-main .research-confirm input { width: auto; }
+.research-plots figure { margin: 0; min-width: 0; }
+.research-plots img { width: 100%; border-radius: 4px; background: white; }
+.research-search { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.research-search label { flex: 1 1 220px; }
+.research-search button { margin-bottom: 5px; }
+.research-sources { list-style: none; padding: 0; margin-bottom: 0; }
+.research-sources li { padding-block: 10px; border-top: 1px solid var(--border, #78839955); overflow-wrap: anywhere; }
+.research-paper h4 { margin-bottom: 4px; }
+.research-paper details { margin-block: 14px; }
+.research-paper summary { cursor: pointer; }

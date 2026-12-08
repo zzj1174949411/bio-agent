@@ -10,7 +10,7 @@ test("real local PDF to READY to chat evidence, selection restore and revocation
   const baseName = `UI 文献 ${Date.now()}`;
   const results: Record<string, unknown> = { baseName, started: new Date().toISOString(), events: [] };
   const observed: string[] = [];
-  await page.goto(root);
+  await page.goto(root + "/agent/");
   await page.getByLabel("新建项目", { exact: true }).click();
   await page.getByLabel("新项目名称").fill(baseName); await page.getByRole("button", { name: "创建项目", exact: true }).click();
   await page.getByText("＋ 新建聊天", { exact: true }).click();
@@ -23,7 +23,8 @@ test("real local PDF to READY to chat evidence, selection restore and revocation
   await expect(page.getByLabel("已保存模型")).not.toHaveValue("");
   await page.getByRole("button", { name: "返回聊天", exact: true }).click();
   await page.getByLabel("本轮模型").selectOption({ label: "本地验收 Mock" });
-  await page.getByRole("button", { name: "知识库", exact: true }).click();
+  await page.goto(new URL("/knowledge/", page.url()).href);
+  await page.getByRole("button", { name: "管理知识库", exact: true }).click();
   await page.getByLabel("新知识库名称").fill(baseName); await page.getByRole("button", { name: "创建知识库", exact: true }).click();
   await expect(page.getByLabel("管理知识库")).not.toHaveValue("");
   await expect(page.getByLabel("本地 PDF")).toBeEnabled({ timeout: 30_000 });
@@ -35,7 +36,7 @@ test("real local PDF to READY to chat evidence, selection restore and revocation
   for (const doc of await docs.all()) await doc.getByRole("button", { name: "建立索引", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "可检索 · READY" })).toHaveCount(3, { timeout: 60_000 });
   results.ready = new Date().toISOString();
-  await page.getByRole("button", { name: "返回聊天", exact: true }).click();
+  await page.goto(new URL("/agent/", page.url()).href);
   await page.locator(".composer-knowledge summary").click();
   await page.getByLabel(`知识库 ${baseName}`, { exact: true }).check();
   await expect(page.getByLabel(`知识库 ${baseName}`, { exact: true })).toBeChecked();
@@ -72,18 +73,21 @@ test("real local PDF to READY to chat evidence, selection restore and revocation
   await page.getByRole("button", { name: "文献对话", exact: true }).click(); await expect(page.getByLabel(`知识库 ${baseName}`, { exact: true })).toBeChecked();
   await page.reload(); await expect(page.getByLabel(`知识库 ${baseName}`, { exact: true })).toBeChecked(); await expect(page.getByLabel("文献回答").first()).toContainText("Mock 本地文献回答");
   await page.screenshot({ path: resolve(dir, "answer.png"), fullPage: true });
-  await page.getByRole("button", { name: "知识库", exact: true }).click();
+  await page.goto(new URL("/knowledge/", page.url()).href);
+  await page.getByRole("button", { name: "管理知识库", exact: true }).click();
   await page.getByLabel("管理知识库").selectOption({ label: baseName });
   await docs.filter({ hasText: "digital_twocolumn_figure_table.pdf" }).getByRole("button", { name: "重建索引", exact: true }).click();
-  await page.getByRole("button", { name: "返回聊天", exact: true }).click();
+  await page.goto(new URL("/agent/", page.url()).href);
   await expect(page.getByLabel("文献回答").filter({ hasText: "证据已失效" })).toHaveCount(2, { timeout: 15_000 });
   await expect(page.locator(".knowledge-answer-text")).toHaveCount(0);
   await page.getByLabel("消息", { exact: true }).fill("文献 Results table mass mg Figure Control treated 图表说明什么？"); await page.getByRole("button", { name: "发送", exact: true }).click();
   await expect(page.getByLabel("文献回答").last()).toContainText("引用验证完成", { timeout: 30_000 });
-  await page.getByRole("button", { name: "知识库", exact: true }).click(); await page.getByLabel("管理知识库").selectOption({ label: baseName });
+  await page.goto(new URL("/knowledge/", page.url()).href);
+  await page.getByRole("button", { name: "管理知识库", exact: true }).click();
+  await page.getByLabel("管理知识库").selectOption({ label: baseName });
   await expect(docs).toHaveCount(3);
   for (let remaining = 3; remaining > 0; remaining--) { await docs.first().getByRole("button", { name: "删除文献", exact: true }).click(); await expect(docs).toHaveCount(remaining - 1); }
-  await page.getByRole("button", { name: "返回聊天", exact: true }).click(); await expect(page.getByLabel("文献回答").filter({ hasText: "证据已失效" })).toHaveCount(3, { timeout: 15_000 });
+  await page.goto(new URL("/agent/", page.url()).href); await expect(page.getByLabel("文献回答").filter({ hasText: "证据已失效" })).toHaveCount(3, { timeout: 15_000 });
   expect(await (await page.request.get(eventsUrl)).text()).not.toContain("answer.delta");
   expect((await page.request.get(root + pdfUrl!.split("#")[0])).status()).toBe(409);
   await page.setViewportSize({ width: 390, height: 844 }); await expect(page.getByRole("textbox", { name: "消息" })).toBeVisible();

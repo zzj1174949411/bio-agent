@@ -3,9 +3,8 @@ import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 from uuid import uuid4
-
-from bioagent.tools.registry import ToolSpec
 
 _MINIMAL_ENV_KEYS = frozenset(
     {
@@ -83,12 +82,15 @@ class RCommand:
         rscript: str,
         entrypoint: Path,
         parameters: Path,
+        workspace_root: Path | None = None,
     ) -> "RCommand":
         if not rscript or Path(rscript).name != rscript:
             raise ValueError("rscript must be an executable name without a path")
         root = project_root.resolve()
         resolved_entrypoint = _resolve_within(root, entrypoint, label="entrypoint")
-        resolved_parameters = _resolve_within(root, parameters, label="parameters")
+        resolved_parameters = _resolve_within(
+            workspace_root or root, parameters, label="parameters"
+        )
         return cls((rscript, str(resolved_entrypoint), str(resolved_parameters)))
 
 
@@ -135,6 +137,14 @@ class RExecutionStartError(RRunnerError):
         super().__init__("R_EXECUTION_START_FAILED", "R process could not be started")
 
 
+class REntrypoint(Protocol):
+    @property
+    def entrypoint(self) -> Path: ...
+
+    @property
+    def timeout_seconds(self) -> int: ...
+
+
 class RRunner:
     def __init__(
         self,
@@ -142,8 +152,10 @@ class RRunner:
         project_root: Path,
         rscript: str,
         extra_env: Mapping[str, str] | None = None,
+        workspace_root: Path | None = None,
     ) -> None:
         self._project_root = project_root.resolve()
+        self._workspace_root = (workspace_root or project_root).resolve()
         self._rscript = rscript
         self._extra_env = dict(extra_env or {})
         disallowed_keys = set(self._extra_env) - _ALLOWED_EXTRA_ENV_KEYS
@@ -151,23 +163,48 @@ class RRunner:
             names = ", ".join(sorted(disallowed_keys))
             raise ValueError(f"extra environment variable is not allowed: {names}")
 
+    def _environment(self) -> dict[str, str]:
+        environment = {
+            key: value for key, value in os.environ.items() if key.upper() in _MINIMAL_ENV_KEYS
+        }
+        environment.update(self._extra_env)
+        return environment
+
+    def package_versions(self) -> dict[str, str]:
+        """Query the same R executable and libraries as the runner, with startup disabled."""
+        try:
+            completed = subprocess.run(
+                [self._rscript, "--vanilla",
+                 str(self._project_root / "r/research/inspect-runtime.R")],
+                shell=False, cwd=self._workspace_root, timeout=15, capture_output=True,
+                text=True, errors="replace", check=True, env=self._environment(),
+            )
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        versions = {}
+        for line in completed.stdout.splitlines():
+            name, tab, version = line.partition("\t")
+            if tab and name and version and "\t" not in version:
+                versions[name] = version
+        return versions if "R" in versions else {}
+
     def run(
         self,
         *,
-        spec: ToolSpec,
+        spec: REntrypoint,
         attempt_dir: Path,
         parameters: Path,
         cancelled: Callable[[], bool] | None = None,
     ) -> RRunResult:
         attempt = _resolve_within(
-            self._project_root,
+            self._workspace_root,
             attempt_dir,
             label="attempt directory",
         )
         if not attempt.is_dir():
             raise FileNotFoundError("attempt directory not found")
         parameter_path = _resolve_within(
-            self._project_root,
+            self._workspace_root,
             parameters,
             label="parameters",
         )
@@ -181,6 +218,7 @@ class RRunner:
             rscript=self._rscript,
             entrypoint=spec.entrypoint,
             parameters=parameter_path,
+            workspace_root=self._workspace_root,
         )
         if not Path(command.argv[1]).is_file():
             raise FileNotFoundError("R entrypoint not found")
@@ -194,10 +232,7 @@ class RRunner:
             self._write_logs(stdout_log, stderr_log, "", "")
             raise RExecutionCancelledError
 
-        environment = {
-            key: value for key, value in os.environ.items() if key.upper() in _MINIMAL_ENV_KEYS
-        }
-        environment.update(self._extra_env)
+        environment = self._environment()
         disabled_startup_file = log_dir / f".r-startup-disabled-{uuid4().hex}"
         environment.update(
             {
@@ -215,6 +250,7 @@ class RRunner:
                 timeout=spec.timeout_seconds,
                 capture_output=True,
                 text=True,
+                errors="replace",
                 check=False,
                 env=environment,
             )

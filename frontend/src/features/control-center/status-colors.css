@@ -1,0 +1,7 @@
+/* One status palette for badges, charts and legends; independent of data order. */
+.control-status { --status-ink:var(--status-neutral-ink,#526174); --status-surface:var(--status-neutral-surface,#edf1f6); --status-mark:var(--status-neutral-mark,#72849c); }
+.control-status:is([data-status=SUCCEEDED],[data-status=READY]) { --status-ink:var(--status-success-ink,#17644e); --status-surface:var(--status-success-surface,#e3f3ed); --status-mark:var(--status-success-mark,#228568); }
+.control-status[data-status=FAILED] { --status-ink:var(--status-danger-ink,#ac243c); --status-surface:var(--status-danger-surface,#fce8ec); --status-mark:var(--status-danger-mark,#d63650); }
+.control-status:is([data-status=RUNNING],[data-status=PARSING],[data-status=INDEXING]) { --status-ink:var(--status-active-ink,#245a9b); --status-surface:var(--status-active-surface,#e7effc); --status-mark:var(--status-active-mark,#3c7bca); }
+.control-status:is([data-status=WAITING],[data-status=PARSED],[data-status=UNKNOWN]) { --status-ink:var(--status-waiting-ink,#7d5313); --status-surface:var(--status-waiting-surface,#fff1d9); --status-mark:var(--status-waiting-mark,#b67a24); }
+.control-status:is([data-status=QUEUED],[data-status=PREPARING]) { --status-ink:var(--status-queued-ink,#6944a0); --status-surface:var(--status-queued-surface,#f0eafa); --status-mark:var(--status-queued-mark,#9269cc); }

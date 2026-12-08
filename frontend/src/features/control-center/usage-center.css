@@ -1,0 +1,23 @@
+.usage-center { min-width:0; }
+.usage-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.usage-heading h2 { font-size:24px; margin:0 0 6px; }
+.usage-center p,.usage-center small { color:var(--muted); line-height:1.7; }
+.usage-filters,.usage-price-form { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:20px 0; }
+.usage-center label { display:grid; gap:7px; color:var(--text); }
+.usage-center input,.usage-center select { width:100%; min-width:0; }
+.usage-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+.usage-metrics article { background:#f7f9fd; border:1px solid var(--line); padding:22px; border-radius:12px; display:grid; gap:10px; }
+.usage-metrics strong { font-size:26px; color:#1d4ed8; overflow-wrap:anywhere; }
+.usage-empty { border:1px dashed #b7c7df; border-radius:12px; padding:30px; text-align:center; }
+.usage-rows { display:grid; gap:12px; }
+.usage-rows article { border:1px solid var(--line); border-radius:12px; padding:20px; min-width:0; overflow-wrap:anywhere; }
+.usage-rows article>div { display:flex; justify-content:space-between; gap:10px; }
+.usage-rows dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.usage-rows dt { color:var(--muted); font-size:13px; }.usage-rows dd { margin:6px 0; font-weight:600; }
+.usage-rows small { display:block; font-size:12px; }.usage-badge { padding:4px 10px; border-radius:6px; white-space:nowrap; color:#1d4ed8; background:#eff6ff; }
+.usage-badge[data-status=SUCCEEDED] { color:#166534; background:#dcfce7; }.usage-badge[data-status=FAILED],.usage-badge[data-status=INTERRUPTED] {color:#991b1b;background:#fee2e2;}.usage-badge[data-status=CANCELLED] {color:#475569;background:#f1f5f9;}
+.usage-pages { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:16px 0; }
+.usage-pricing { margin-top:28px; padding:24px; background:#f8fafc; border:1px solid var(--line); border-radius:12px; overflow-wrap:anywhere; }
+.usage-price-form button { align-self:end; }.usage-pricing summary { cursor:pointer; }
+@media(max-width:800px){.usage-filters,.usage-price-form {grid-template-columns:repeat(2,minmax(0,1fr));}.usage-metrics{grid-template-columns:minmax(0,1fr);}}
+@media(max-width:480px){.usage-filters,.usage-price-form,.usage-rows dl{grid-template-columns:minmax(0,1fr);}.usage-pricing{padding:16px;}.usage-pages{flex-wrap:wrap;}}

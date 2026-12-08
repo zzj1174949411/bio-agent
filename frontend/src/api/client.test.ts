@@ -25,3 +25,10 @@ describe("ApiClient", () => {
     expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toMatchObject({ revision: 2, raw_sha256: "a".repeat(64) });
   });
 });
+
+it('resumes only the original revision with a stable request ID', async () => {
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({id: 't', status: 'QUEUED'}), {status: 202}));
+  await new ApiClient().resumeTurn('t', 7, 'resume-request');
+  expect(String(fetcher.mock.calls[0][0])).toContain('/workbench/turns/t/resume');
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({expected_revision: 7, client_request_id: 'resume-request'});
+});

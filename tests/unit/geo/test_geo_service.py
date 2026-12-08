@@ -30,6 +30,7 @@ from bioagent.geo.transport import GeoTransportError
 from bioagent.retrieval.contracts import DatasetSearchHit, DatasetSearchQuery, EvidenceRef
 from bioagent.workbench.actions import GeoImportAction, GeoLookupAction
 from bioagent.workbench.models import Conversation, Message, Turn, WorkbenchError
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.turns import TurnService
 
 
@@ -523,7 +524,7 @@ def test_geo_import_action_rejects_another_conversations_selected_source() -> No
 
     service = TurnService(Store(), lambda *_: None)  # type: ignore[arg-type]
     try:
-        asyncio.run(service._run_geo_import_suggestion(turn, action))
+        asyncio.run(service._run_geo_import(turn, action))
     except WorkbenchError as error:
         assert error.code == "GEO_SOURCE_NOT_SELECTED"
     else:
@@ -574,7 +575,7 @@ def test_ready_handoff_creates_approval_run_without_statistical_attempt() -> Non
             return str(uuid4())
 
     store, analysis = Store(), Analysis()
-    service = TurnService(store, lambda *_: None, analysis=analysis)  # type: ignore[arg-type]
+    service = TurnService(store, lambda *_: None, services=PlanningServices(analysis=analysis))  # type: ignore[arg-type]
     service.resume_geo_ready(
         {
             "dataset_id": "dataset-1",
@@ -950,11 +951,12 @@ def test_multi_gse_lookup_accepts_the_follow_up_choice() -> None:
 
     geo, store = Geo(), Store()
     service = TurnService(store, lambda *_: None, geo=geo)  # type: ignore[arg-type]
-    asyncio.run(
+    ready = asyncio.run(
         service._run_geo_lookup(turn, GeoLookupAction(kind="geo_lookup", accession="GSE123"))
     )
     assert geo.calls == 1
-    assert store.questions == ["请在 GEO 来源卡中确认可下载的 counts 候选文件。"]
+    assert ready is True
+    assert store.questions == []
 
 
 def test_geo_lookup_without_user_accession_never_discovers() -> None:
@@ -1110,7 +1112,7 @@ def test_prior_turn_gse_does_not_block_current_single_lookup() -> None:
         service._run_geo_lookup(turn, GeoLookupAction(kind="geo_lookup", accession="GSE456"))
     )
     assert geo.calls == 1
-    assert store.questions == ["请在 GEO 来源卡中确认可下载的 counts 候选文件。"]
+    assert store.questions == ["已查阅 GSE456。你可以询问文件或指定要下载的文件。"]
 
 
 def test_prior_turn_gse_does_not_block_current_single_gse_lookup() -> None:
@@ -1164,4 +1166,4 @@ def test_prior_turn_gse_does_not_block_current_single_gse_lookup() -> None:
     action = GeoLookupAction(kind="geo_lookup", accession="GSE456")
     asyncio.run(service._run_geo_lookup(turn, action))
     assert geo.calls == 1
-    assert store.questions == ["请在 GEO 来源卡中确认可下载的 counts 候选文件。"]
+    assert store.questions == ["已查阅 GSE456。你可以询问文件或指定要下载的文件。"]

@@ -7,12 +7,15 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from langchain_core.messages import AIMessageChunk
 from pydantic import SecretStr
 
 from bioagent.workbench.events import encode_sse, event_cursor, stream_events
 from bioagent.workbench.models import Message, Turn, TurnModelSnapshot, TurnStatus
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.turns import Clarification, ConfiguredChatFactory, PreparedChat, TurnService
+from bioagent.workflows.constraints import ToolConstraintError
 
 
 def snapshot(model="mock-a"):
@@ -320,7 +323,7 @@ def test_default_driver_freezes_config_and_excludes_private_reasoning(
     profiles.request_config.return_value = (profile, SecretStr("synthetic-not-for-db"))
     prompt = []
 
-    async def output(messages):
+    async def output(messages, **kwargs):
         prompt.extend(messages)
         yield SimpleNamespace(
             content=[
@@ -366,7 +369,7 @@ def test_configured_driver_exposes_only_restricted_geo_tools(monkeypatch):
     profiles.request_config.return_value = (profile, None)
 
     class BoundModel:
-        async def astream(self, _messages):
+        async def astream(self, _messages, **kwargs):
             yield SimpleNamespace(
                 content="",
                 tool_calls=[
@@ -409,7 +412,7 @@ def test_configured_driver_reassembles_streamed_geo_tool_arguments(monkeypatch):
     profiles.request_config.return_value = (profile, None)
 
     class BoundModel:
-        async def astream(self, _messages):
+        async def astream(self, _messages, **kwargs):
             yield SimpleNamespace(
                 content="",
                 tool_call_chunks=[
@@ -434,6 +437,232 @@ def test_configured_driver_reassembles_streamed_geo_tool_arguments(monkeypatch):
     assert asyncio.run(collect()) == [{"kind": "geo_lookup", "accession": "GSE123"}]
 
 
+@pytest.mark.parametrize(
+    "argument_deltas,other_policy,expected_error",
+    [
+        (('{"tool_na', 'me":"mcp.fixture.single_cell_counts_qc","arguments":{}}'), None, None),
+        (
+            ('{"tool_name":"mcp.fixture.single_cell_counts_qc","arguments":{',),
+            None,
+            "MODEL_ACTION_INVALID",
+        ),
+        (
+            ('{"tool_name":"mcp.fixture.single_cell_counts_qc","arguments":{}}', "!"),
+            None,
+            "MODEL_ACTION_INVALID",
+        ),
+        (('{"tool_name":"single_cell_counts_qc","arguments":{}}',), None, None),
+        (
+            ('{"tool_name":"single_cell_counts_qc","arguments":{}}',),
+            "CONFIRM",
+            "TOOL_NOT_AVAILABLE",
+        ),
+        (('{"tool_name":"single_cell_counts_qc","arguments":{}}',), "DENY", "TOOL_NOT_AVAILABLE"),
+        (
+            ('{"tool_name":"mcp.other.single_cell_counts_qc","arguments":{}}',),
+            "DENY",
+            "TOOL_NOT_AVAILABLE",
+        ),
+        (('{"tool_name":"mcp.fixture.single_cell_counts_qc","arguments":{}}',), "CONFIRM", None),
+        (('{"tool_name":"invented_name","arguments":{}}',), None, "TOOL_NOT_AVAILABLE"),
+    ],
+)
+def test_configured_driver_validates_complete_mcp_stream(
+    monkeypatch, argument_deltas, other_policy, expected_error
+):
+    from bioagent.models.profiles import ModelProfile
+
+    tool_name = "single_cell_counts_qc"
+    qualified_name = f"mcp.fixture.{tool_name}"
+    profile = ModelProfile(
+        id=uuid4(), label="test", credential_ref="internal", **snapshot().model_dump()
+    )
+    profiles = Mock()
+    profiles.request_config.return_value = (profile, None)
+    gateway = Mock()
+    gateway.list_tools.return_value = [
+        SimpleNamespace(
+            tool_name=tool_name, qualified_name=qualified_name,
+            description="Check raw counts", input_schema={},
+            policy=SimpleNamespace(value="CONFIRM"), schema_hash="a" * 64,
+            capability_revision="b" * 64,
+        )
+    ]
+    if other_policy:
+        gateway.list_tools.return_value.append(
+            SimpleNamespace(
+                **{
+                    **vars(gateway.list_tools.return_value[0]),
+                    "qualified_name": f"mcp.other.{tool_name}",
+                    "policy": SimpleNamespace(value=other_policy),
+                }
+            )
+        )
+
+    class Model:
+        def bind_tools(self, _tools):
+            return self
+
+        async def astream(self, _messages, **kwargs):
+            for position, delta in enumerate(argument_deltas):
+                yield AIMessageChunk(
+                    content="",
+                    tool_call_chunks=[
+                        {
+                            "name": "" if position else "mcp_call",
+                            "id": None if position else "call-1",
+                            "args": delta,
+                            "index": 0,
+                        }
+                    ],
+                )
+
+    monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Mock(return_value=Model()))
+    prepared = ConfiguredChatFactory(profiles, gateway=gateway)(profile.id, None)
+    outputs = []
+
+    async def collect():
+        async for item in prepared.stream(()):
+            outputs.append(item)
+
+    if expected_error is None:
+        asyncio.run(collect())
+        assert outputs == [{"kind": "mcp_call", "tool_name": qualified_name, "arguments": {}}]
+    else:
+        with pytest.raises(ValueError, match=expected_error):
+            asyncio.run(collect())
+        assert outputs == []
+
+
+def test_chat_prompt_separates_general_bioinformatics_from_executable_tools(monkeypatch):
+    from bioagent.models.profiles import ModelProfile
+
+    profile = ModelProfile(
+        id=uuid4(), label="test", credential_ref="internal", **snapshot().model_dump()
+    )
+    profiles = Mock()
+    profiles.request_config.return_value = (profile, None)
+    prompt = []
+
+    class Model:
+        def bind_tools(self, _tools):
+            return self
+
+        async def astream(self, messages, **kwargs):
+            prompt.extend(messages)
+            yield SimpleNamespace(content="咨询说明", tool_calls=[])
+
+    monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Mock(return_value=Model()))
+    prepared = ConfiguredChatFactory(profiles)(profile.id, None)
+    now = datetime.now(UTC)
+    question = Message(
+        id=uuid4(), conversation_id=uuid4(), turn_id=uuid4(),
+        role="user", content="你会做单细胞分析吗？", created_at=now, updated_at=now,
+    )
+
+    async def collect():
+        return [item async for item in prepared.stream((question,))]
+
+    assert asyncio.run(collect()) == ["咨询说明"]
+    system = prompt[0].content
+    assert "single-cell" in system and "proteomics" in system
+    assert "general bioinformatics" in system.lower()
+    assert "plan_analysis" in system and "DESeq2" in system
+    assert "plan_research" in system and "observed packages" in system
+    assert "experimental design" in system and "text alone" in system
+    assert "ask the user" in system and "statistical execution" in system
+    assert "connected MCP tools" in system and "cannot execute" in system
+    assert "never use the bulk plan for single-cell" in system.lower()
+
+
+def test_research_capabilities_visible_before_any_geo_selection(monkeypatch):
+    from bioagent.models.profiles import ModelProfile
+
+    profile = ModelProfile(
+        id=uuid4(), label="test", credential_ref="internal", **snapshot().model_dump()
+    )
+    profiles = Mock()
+    profiles.request_config.return_value = (profile, None)
+    captured = []
+
+    class Model:
+        def bind_tools(self, _tools):
+            return self
+
+        async def astream(self, messages, **kwargs):
+            captured.extend(messages)
+            yield SimpleNamespace(content="可准备论文方案", tool_calls=[])
+
+    monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Mock(return_value=Model()))
+    research = Mock()
+    research.capabilities.return_value = {
+        "registered": [{"method": "paper"}, {"method": "limma-voom"}],
+        "r_version": "4.5.2",
+    }
+    research.latest.return_value = None
+    result = SimpleNamespace(
+        id=uuid4(), status="COMPLETED", error=None, artifacts=(),
+        plan=SimpleNamespace(model_dump=lambda: {"kind": "paper"}),
+        summary={
+            "clu": [8.8579, -5.4429, 0.0000027],
+            "figure_comparisons": [{
+                "id": str(index), "status": "matched", "reference": "long source " * 500,
+                "method": "long method " * 500, "checks": [
+                    {"metric": "final_check", "observed": index, "expected": index,
+                     "matches": True, "range": None},
+                ],
+            } for index in range(16)],
+        },
+    )
+    research.latest.return_value = result
+    factory = ConfiguredChatFactory(profiles, services=PlanningServices(research=research))
+    prepared = factory(profile.id, None)
+    now = datetime.now(UTC)
+    question = Message(
+        id=uuid4(), conversation_id=uuid4(), turn_id=uuid4(), role="user",
+        content="找一篇可以复现的文献", created_at=now, updated_at=now,
+    )
+
+    async def collect():
+        return [item async for item in prepared.stream((question,))]
+
+    assert asyncio.run(collect()) == ["可准备论文方案"]
+    systems = "\n".join(message.content for message in captured if message.type == "system")
+    assert '"method": "paper"' in systems
+    assert '"method": "limma-voom"' in systems
+    assert "4.5.2" in systems
+    result_text = next(message.content.split("\n", 1)[1] for message in captured
+                       if message.content.startswith("Current conversation research run."))
+    evidence = json.loads(result_text)
+    assert len(evidence["summary"]["figure_comparisons"]) == 16
+    assert evidence["summary"]["clu_named"]["log2_fold_change"] == -5.4429
+    assert evidence["summary"]["clu_named"]["average_log_cpm"] == 8.8579
+
+
+def test_uploaded_inspection_is_visible_to_the_model_in_its_own_chat(tmp_path):
+    from bioagent.services.matrices import MatrixService
+
+    matrices = MatrixService(tmp_path / "matrices.sqlite")
+    uploaded = matrices.upload("chat-a", b"%PDF-1.7\x00document", ".dat")
+    factory = ConfiguredChatFactory(Mock(), input_context=matrices.context)
+    now = datetime.now(UTC)
+    chat_id = uuid4()
+    # A real conversation identifier keys the same stored input context.
+    with matrices.db() as db:
+        db.execute("UPDATE matrices SET chat=?", (str(chat_id),))
+    question = Message(
+        id=uuid4(), conversation_id=chat_id, turn_id=uuid4(), role="user",
+        content="请根据文件给出建议", created_at=now, updated_at=now,
+    )
+    request = factory._request(snapshot(), {}, (question,), [], [], [])
+    system = "\n".join(str(entry[1]) for entry in request.entries)
+    assert uploaded["sha256"] in system
+    assert "PDF" in system and "untrusted" in system
+    foreign = question.model_copy(update={"conversation_id": uuid4()})
+    other = factory._request(snapshot(), {}, (foreign,), [], [], [])
+    assert uploaded["sha256"] not in str(other)
+
+
 def test_configured_driver_rejects_untrusted_geo_tool_fields(monkeypatch):
     from bioagent.models.profiles import ModelProfile
 
@@ -444,7 +673,7 @@ def test_configured_driver_rejects_untrusted_geo_tool_fields(monkeypatch):
     profiles.request_config.return_value = (profile, None)
 
     class BoundModel:
-        async def astream(self, _messages):
+        async def astream(self, _messages, **kwargs):
             yield SimpleNamespace(
                 content="",
                 tool_calls=[
@@ -470,7 +699,8 @@ def test_configured_driver_rejects_untrusted_geo_tool_fields(monkeypatch):
         asyncio.run(collect())
 
 
-def test_geo_ready_resume_uses_the_current_turn_goal():
+@pytest.mark.parametrize("goal", ["Analyse the confirmed GEO dataset", "Use edgeR for GEO"])
+def test_geo_ready_resume_uses_the_current_turn_goal(goal):
     now = datetime.now(UTC)
     conversation_id = uuid4()
     prior_turn_id, current_turn_id = uuid4(), uuid4()
@@ -496,7 +726,7 @@ def test_geo_ready_resume_uses_the_current_turn_goal():
             conversation_id=conversation_id,
             turn_id=current_turn_id,
             role="user",
-            content="Analyse the confirmed GEO dataset",
+            content=goal,
             created_at=now,
             updated_at=now,
         ),
@@ -504,7 +734,7 @@ def test_geo_ready_resume_uses_the_current_turn_goal():
 
     class Store:
         def __init__(self):
-            self.goal = None
+            self.events = []
 
         def get_turn(self, _identity):
             return current_turn
@@ -515,16 +745,18 @@ def test_geo_ready_resume_uses_the_current_turn_goal():
         def set_run_id(self, _turn_id, _run_id):
             return None
 
-        def append_event(self, *_args):
-            return None
+        def append_event(self, *args):
+            self.events.append(args)
 
     class Analysis:
         def create_run(self, **kwargs):
             self.goal = kwargs["goal"]
+            if kwargs.get("tool_constraint") is not None:
+                raise ToolConstraintError("TOOL_UNAVAILABLE")
             return str(uuid4())
 
     store, analysis = Store(), Analysis()
-    service = TurnService(store, lambda *_: None, analysis=analysis)  # type: ignore[arg-type]
+    service = TurnService(store, lambda *_: None, services=PlanningServices(analysis=analysis))  # type: ignore[arg-type]
     service.resume_geo_ready(
         {
             "dataset_id": "dataset-1",
@@ -532,7 +764,9 @@ def test_geo_ready_resume_uses_the_current_turn_goal():
             "context": {"conversation_id": str(conversation_id), "turn_id": str(current_turn_id)},
         }
     )
-    assert analysis.goal == "Analyse the confirmed GEO dataset"
+    assert analysis.goal == goal
+    if "edgeR" in goal:
+        assert store.events[-1][-1]["error_code"] == "TOOL_UNAVAILABLE"
 
 
 def test_retry_after_service_restart_does_not_prepare_or_reinvoke(tmp_path):

@@ -91,7 +91,7 @@ uv run uvicorn bioagent.api.app:create_app --factory --host 127.0.0.1 --port 800
 
 ## 配置模型
 
-启动后打开本地工作台，在“设置 → 模型与 API → 新模型”填写名称、接口协议、API Base URL、模型 ID 和自己的 API Key。以 DeepSeek 为例，选择 DeepSeek 协议，Base URL 填 `https://api.deepseek.com`，模型填 `deepseek-flash`。保存后点“探测连接”，再回到聊天输入区选择该模型。OpenAI 兼容服务使用服务商提供的地址与模型，Ollama 的 Key 留空。页面设置即时生效，密钥存入系统凭据库。[本地工作台](http://127.0.0.1:8000/) · [模型配置说明](../README.md#模型与-api-配置)
+启动后默认打开[独立管理中台](http://127.0.0.1:8000/control-center/)，从入口卡进入[Agent工作台](http://127.0.0.1:8000/agent/)或[知识库](http://127.0.0.1:8000/knowledge/)。在Agent的“设置 → 模型与 API → 新模型”填写名称、接口协议、API Base URL、模型 ID 和自己的 API Key。以 DeepSeek 为例，选择 DeepSeek 协议，Base URL 填 `https://api.deepseek.com`，模型填 `deepseek-flash`。保存后点“探测连接”，再回到聊天输入区选择该模型。OpenAI 兼容服务使用服务商提供的地址与模型，Ollama 的 Key 留空。页面设置即时生效，密钥存入系统凭据库。[模型配置说明](../README.md#模型与-api-配置)
 
 Linux 桌面可使用已解锁的 Secret Service 或 KWallet。系统凭据库不可用时，可为 DeepSeek 使用本机 `.env`，重启后在工作台选 `Environment / deepseek`。旧 Streamlit 和无 profile 的 API 也使用这组配置。已有 `.env` 时用编辑器更新，首次使用可从示例复制。[环境模板](../.env.example)
 

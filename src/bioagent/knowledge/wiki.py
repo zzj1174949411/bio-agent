@@ -506,7 +506,10 @@ class WikiService:
                 "INSERT INTO wiki_calls VALUES(?,?,?,?)",
                 (str(job.id), current.calls + 1, sha256(content.encode()).hexdigest(), content),
             )
-        response = await model.ainvoke([SystemMessage(SYSTEM), HumanMessage(content)])
+        from bioagent.models.usage import usage_scope
+
+        with usage_scope("wiki", task_id=str(job.id)):
+            response = await model.ainvoke([SystemMessage(SYSTEM), HumanMessage(content)])
         current = self._running(job)
         usage = getattr(response, "usage_metadata", None)
         known = isinstance(usage, dict) and all(

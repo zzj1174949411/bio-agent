@@ -96,6 +96,7 @@ def make_app(tmp_path, outputs, *, executor=None, real=False):
     return create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # Legacy text/dict adapter fixture.
             deepseek_api_key=None,
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",
@@ -186,6 +187,27 @@ def test_model_cannot_select_another_conversations_dataset(tmp_path):
         assert client.get("/api/v1/runs").json()["runs"] == []
 
 
+def test_uploaded_counts_can_be_attached_while_answering_in_chat(tmp_path):
+    outputs = [{"kind": "clarify", "question": "请提供数据和目标"}]
+    with TestClient(make_app(tmp_path, outputs), base_url="http://127.0.0.1:8000") as client:
+        conversation = setup_chat(client)
+        identity = submit(client, conversation)
+        turn = wait_turn(client, identity, {"WAITING_USER"})
+        dataset = upload(client)
+        outputs[:] = [{"kind": "plan_analysis", "dataset_id": dataset, "goal": "AD vs Control"}]
+        response = client.post(f"/api/v1/workbench/turns/{identity}/responses", json={
+            "request_id": turn["pending_input"]["request_id"],
+            "revision": turn["pending_input"]["revision"], "action": "clarify",
+            "value": "用上传的文件比较 AD 和 Control", "dataset_ids": [dataset],
+        })
+        assert response.status_code == 202, response.text
+        planned = wait_turn(client, identity, {"WAITING_USER", "FAILED"})
+        assert planned["run_id"] is not None, planned
+        state = client.get(f"/api/v1/runs/{planned['run_id']}").json()
+        assert state["status"] == "AWAITING_APPROVAL"
+        assert not list((tmp_path / "runs" / planned["run_id"] / "attempts").glob("*"))
+
+
 @pytest.mark.parametrize("provider", ["ollama", "openai_compatible", "deepseek"])
 def test_page_profile_binds_chat_and_upload_and_geo_planning_without_environment_key(
     tmp_path, monkeypatch, provider
@@ -209,7 +231,11 @@ def test_page_profile_binds_chat_and_upload_and_geo_planning_without_environment
             assert "plan_analysis" in {tool["function"]["name"] for tool in tools}
             return self
 
-        async def astream(self, messages):
+        async def astream(self, messages, **options):
+            assert options == (
+                {"options": {"num_predict": 8192}} if provider == "ollama"
+                else {"max_tokens": 8192}
+            )
             calls.append(("chat", self.name))
             # Edit the stored configuration during the request. The bound
             # client and the plan must still use this request's old model.
@@ -243,9 +269,12 @@ def test_page_profile_binds_chat_and_upload_and_geo_planning_without_environment
     # Only the shared adapter is patched; no network or system keyring is used.
     monkeypatch.setattr("bioagent.models.adapters.ChatOllama", Model)
     monkeypatch.setattr("bioagent.models.adapters.ChatOpenAI", Model)
+    # Task80.7 introduced a distinct DeepSeek adapter; patch its constructor too.
+    monkeypatch.setattr("bioagent.models.adapters.DeepSeekProtocolChat", Model)
     app = create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # Legacy text/dict adapter fixture.
             deepseek_api_key=None,
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",
@@ -334,7 +363,10 @@ def test_page_profile_binds_chat_and_upload_and_geo_planning_without_environment
             }
         )
         run = service.store.get_turn(geo_turn.id).run_id
-        assert run is not None
+        assert run is not None, [
+            event.payload for event in service.store.list_events(conversation)
+            if event.kind == "run.updated"
+        ]
         assert app.state.dependencies.run_repository.read(str(run))["status"] == "AWAITING_APPROVAL"
         assert calls[-1] == ("plan", "model-b")
         service.store.cancel_turn(geo_turn.id)

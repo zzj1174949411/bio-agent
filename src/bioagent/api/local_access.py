@@ -7,6 +7,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from bioagent.knowledge.limits import MAX_REQUEST_BYTES
+from bioagent.services.research import UPLOAD_BYTES
 
 
 def is_workbench_path(path: str) -> bool:
@@ -14,10 +15,13 @@ def is_workbench_path(path: str) -> bool:
         path == prefix or path.startswith(prefix + "/")
         for prefix in (
             "/api/v1/model-profiles",
+            "/api/v1/model-connections",
             "/api/v1/workbench",
+            "/api/v1/workflows",
             "/api/v1/geo",
             "/api/v1/extensions",
             "/api/v1/knowledge",
+            "/api/v1/control-center",
         )
     )
 
@@ -95,15 +99,22 @@ class LocalAccessMiddleware:
             # Bound the actual body, including chunked requests. Never log it.
             body = bytearray()
             path = scope.get("path", "")
-            if path.startswith("/api/v1/knowledge/bases/") and path.endswith("/documents"):
+            if path == "/api/v1/knowledge/assessment-datasets":
+                body_limit = 256 * 1024
+            elif path == "/api/v1/knowledge/assessments" or (
+                path.startswith("/api/v1/knowledge/bases/") and path.endswith("/documents")
+            ):
                 body_limit = MAX_REQUEST_BYTES
             elif (
                 scope.get("method") == "POST"
                 and one(b"content-type").split(";", 1)[0].strip().lower() == "multipart/form-data"
                 and path.startswith("/api/v1/workbench/conversations/")
-                and path.endswith("/matrices")
+                and path.endswith(("/matrices", "/research"))
             ):
-                body_limit = self._matrix_request_bytes
+                body_limit = (
+                    UPLOAD_BYTES + 256 * 1024
+                    if path.endswith("/research") else self._matrix_request_bytes
+                )
             elif path == "/api/v1/geo" or path.startswith("/api/v1/geo/"):
                 body_limit = 2 * 1024 * 1024
             else:

@@ -88,6 +88,12 @@ class IndexCatalog:
             )
         return updated
 
+    def progress(self, identity: str, **changes: Any) -> None:
+        with self.store._db():
+            job = self.job(identity)
+            if job.status == "INDEXING":
+                self._save(job, **changes)
+
     def claim(self) -> IndexJob | None:
         with self.store._db() as db:
             for row in db.execute("SELECT record FROM index_jobs ORDER BY rowid"):

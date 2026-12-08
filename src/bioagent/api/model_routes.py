@@ -6,11 +6,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from bioagent.api.connection_routes import router as connection_router
 from bioagent.api.dependencies import DependencyContainer, get_dependencies
 from bioagent.api.workbench_owner import ensure_workbench_owner
 from bioagent.models.adapters import ProbeResult
 
 router = APIRouter()
+router.include_router(connection_router)
 Dependencies = Annotated[DependencyContainer, Depends(get_dependencies)]
 
 
@@ -41,10 +43,11 @@ class CredentialInput(BaseModel):
 
 
 @router.get("/api/v1/workbench/bootstrap")
-def bootstrap(request: Request, response: Response) -> dict[str, str]:
+def bootstrap(request: Request, response: Response, deps: Dependencies) -> dict[str, str | bool]:
     response.headers["Cache-Control"] = "no-store"
     ensure_workbench_owner(request, response)
-    return {"csrf_token": request.app.state.csrf_token}
+    return {"csrf_token": request.app.state.csrf_token,
+            "harness_v2_enabled": deps.workbench.harness_v2}
 
 
 @router.get("/api/v1/model-profiles")

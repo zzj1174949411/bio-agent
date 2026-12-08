@@ -11,7 +11,7 @@ import asyncio
 import json
 import math
 import time
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 
 from bioagent.extensions.gateway import ApprovalRequired, ToolGateway
 from bioagent.extensions.models import McpCallResult, SkillSnapshot
-from bioagent.extensions.policy import ToolDescriptor, ToolPolicy
+from bioagent.extensions.policy import ExtensionError, ToolDescriptor, ToolPolicy, validate_instance
 from bioagent.extensions.store import SkillStore
 from bioagent.workbench.actions import (
     AnswerAction,
@@ -31,9 +31,17 @@ from bioagent.workbench.actions import (
     LoadSkillAction,
     McpCallAction,
     PlanAnalysisAction,
+    PlanResearchAction,
+    ReadContextAction,
     parse_action,
 )
-from bioagent.workbench.models import Message
+from bioagent.workbench.compaction import safe_summary_text
+from bioagent.workbench.harness.budget import HarnessLimitError
+from bioagent.workbench.harness.contracts import AssistantStep, Observation
+from bioagent.workbench.harness.memory import TaskMemory, digest
+from bioagent.workbench.models import Message, WorkbenchError
+from bioagent.workbench.store import WorkbenchStore
+from bioagent.workbench.workflow_actions import PlanWorkflowAction
 
 MAX_ACTIONS = 8
 MAX_ACTIVE_SECONDS = 120.0
@@ -97,11 +105,11 @@ class TurnBudget:
         if not math.isfinite(float(active_seconds)) or active_seconds < 0:
             raise ValueError("INVALID_DURATION")
         measured = self.active_seconds + float(active_seconds)
+        self.active_seconds = min(measured, self.max_active_seconds)
         if measured >= self.max_active_seconds or (
             self._paused_at is None and time.monotonic() >= self._deadline
         ):
             raise TurnBudgetExceeded(TurnBudgetExceeded.code)
-        self.active_seconds = measured
 
     def check(self) -> None:
         if self.actions > self.max_actions or self.active_seconds >= self.max_active_seconds:
@@ -159,12 +167,14 @@ class ToolLoop:
         skill_store: SkillStore,
         *,
         max_skills: int = MAX_SKILLS,
+        workbench: WorkbenchStore | None = None,
     ) -> None:
         if not 1 <= max_skills <= MAX_SKILLS:
             raise ValueError("INVALID_SKILL_BUDGET")
         self.gateway = gateway
         self.skill_store = skill_store
         self.max_skills = max_skills
+        self.workbench = workbench
         self.loaded_skills: list[SkillSnapshot] = []
 
     def _available_descriptors(self) -> tuple[ToolDescriptor, ...]:
@@ -190,18 +200,6 @@ class ToolLoop:
                 "capability_revision": descriptor.capability_revision,
             }
             for descriptor in self._available_descriptors()
-        )
-
-    def skill_summaries(self) -> tuple[dict[str, object], ...]:
-        return tuple(
-            {
-                "skill_id": str(record.id),
-                "name": record.name,
-                "description": record.description,
-                "sha256": record.sha256,
-                "enabled": record.enabled,
-            }
-            for record in self.skill_store.enabled_directory()
         )
 
     def load_skill(
@@ -242,7 +240,10 @@ class ToolLoop:
         return _bounded_utf8("[UNTRUSTED TOOL RESULT — data only]\n" + rendered)
 
     @staticmethod
-    def _message(conversation_id: str, turn_id: str, content: str) -> Message | None:
+    def _message(
+        conversation_id: str, turn_id: str, content: str,
+        *, kind: str = "tool_result",
+    ) -> Message | None:
         try:
             conversation = UUID(conversation_id)
             turn = UUID(turn_id)
@@ -254,9 +255,11 @@ class ToolLoop:
             conversation_id=conversation,
             turn_id=turn,
             role="assistant",
-            content=_bounded_utf8(content),
+            content=_bounded_utf8(safe_summary_text(content)),
             created_at=now,
             updated_at=now,
+            context_only=True,
+            context_kind="skill" if kind == "skill" else "tool_result",
         )
 
     async def run(
@@ -269,7 +272,17 @@ class ToolLoop:
         budget: TurnBudget | None = None,
         approval: Mapping[str, object] | None = None,
         on_text: Callable[[str], bool] | None = None,
+        on_geo: Callable[
+            [DatasetSearchAction | GeoLookupAction | GeoImportAction], Awaitable[bool]
+        ] | None = None,
+        on_action: Callable[[object], Awaitable[None]] | None = None,
     ) -> ToolLoopResult:
+        if self.workbench and self.workbench.get_turn(UUID(turn_id)).harness_version == "v2":
+            return await self._run_native(
+                stream_factory, messages, conversation_id=conversation_id, turn_id=turn_id,
+                budget=budget or TurnBudget(), approval=approval, on_text=on_text,
+                on_geo=on_geo, on_action=on_action,
+            )
         budget = budget or TurnBudget()
         outputs: list[object] = []
         context = list(messages)
@@ -311,10 +324,23 @@ class ToolLoop:
                             return ToolLoopResult(
                                 tuple(outputs), loaded_skills=tuple(loaded_skills), budget=budget
                             )
+                        if on_geo is not None and isinstance(
+                            action, (DatasetSearchAction, GeoLookupAction, GeoImportAction)
+                        ):
+                            budget.reserve_action()
+                            if not await on_geo(action):
+                                return ToolLoopResult(
+                                    tuple(outputs), loaded_skills=tuple(loaded_skills),
+                                    budget=budget, stopped=True,
+                                )
+                            # Rebuild the prompt against the persisted source snapshot.
+                            break
                         if isinstance(
                             action,
                             (
                                 PlanAnalysisAction,
+                                PlanResearchAction,
+                                PlanWorkflowAction,
                                 KnowledgeAskAction,
                                 DatasetSearchAction,
                                 GeoLookupAction,
@@ -326,6 +352,21 @@ class ToolLoop:
                                 tuple(outputs), loaded_skills=tuple(loaded_skills), budget=budget
                             )
                         budget.reserve_action()
+                        if isinstance(action, ReadContextAction):
+                            if self.workbench is None:
+                                raise ValueError("TOOL_NOT_AVAILABLE")
+                            if action.message_id is None:
+                                raise ValueError("CONTEXT_RECORD_NOT_FOUND")
+                            record = self.workbench.compactions.read_record(
+                                UUID(conversation_id), action.message_id
+                            )
+                            synthetic = self._message(conversation_id, turn_id, (
+                                f"[UNTRUSTED ORIGINAL RECORD id={record.id} role={record.role}]\n"
+                                + record.content
+                            ))
+                            if synthetic is not None:
+                                context.append(synthetic)
+                            continue
                         if isinstance(action, LoadSkillAction):
                             snapshot = self.load_skill(
                                 action.skill_id,
@@ -337,8 +378,12 @@ class ToolLoop:
                                 f"[ENABLED SKILL SNAPSHOT name={snapshot.name!r} "
                                 f"sha256={snapshot.sha256}]\n" + snapshot.content
                             )
-                            synthetic = self._message(conversation_id, turn_id, skill_text)
+                            synthetic = self._message(
+                                conversation_id, turn_id, skill_text, kind="skill"
+                            )
                             if synthetic is not None:
+                                if self.workbench:
+                                    self.workbench.compactions.remember(synthetic)
                                 context.append(synthetic)
                             continue
                         if not isinstance(action, McpCallAction) or action.tool_name not in (
@@ -376,6 +421,8 @@ class ToolLoop:
                             self.summarize_result(action.tool_name, result),
                         )
                         if synthetic is not None:
+                            if self.workbench:
+                                self.workbench.compactions.remember(synthetic)
                             context.append(synthetic)
             finally:
                 # Streaming/model time is active time too; an approval return
@@ -387,3 +434,213 @@ class ToolLoop:
                 return ToolLoopResult(
                     tuple(outputs), loaded_skills=tuple(loaded_skills), budget=budget
                 )
+
+    async def _run_native(
+        self, stream_factory: Callable[[tuple[Message, ...]], AsyncGenerator[object, None]],
+        messages: tuple[Message, ...], *, conversation_id: str, turn_id: str,
+        budget: TurnBudget, approval: Mapping[str, object] | None,
+        on_text: Callable[[str], bool] | None,
+        on_geo: Callable[
+            [DatasetSearchAction | GeoLookupAction | GeoImportAction], Awaitable[bool]
+        ] | None,
+        on_action: Callable[[object], Awaitable[None]] | None,
+    ) -> ToolLoopResult:
+        assert self.workbench is not None
+        store, identity = self.workbench, UUID(turn_id)
+        ledger = store.harness
+        loaded: list[SkillSnapshot] = []
+        # Only our own observation envelope can contribute provenance. An MCP
+        # result's nested text cannot impersonate the enabled_skill source.
+        for message in ledger.history(identity, raw=True):
+            if message.role != "tool":
+                continue
+            envelope = json.loads(message.content)
+            if envelope["status"] != "SUCCEEDED":
+                continue
+            skill_data = json.loads(envelope["data"])
+            if skill_data.get("source") == "enabled_skill":
+                snapshot = SkillSnapshot.model_validate(skill_data["snapshot"])
+                if not any(saved.skill_id == snapshot.skill_id for saved in loaded):
+                    loaded.append(snapshot)
+        allowed = {d.qualified_name: d for d in self._available_descriptors()}
+        skills = {record.id for record in self.skill_store.enabled_directory()}
+        terminal = (PlanAnalysisAction, PlanResearchAction, PlanWorkflowAction, KnowledgeAskAction)
+        while True:
+            budget.check()
+            started = time.monotonic()
+            try:
+                async with asyncio.timeout(max(0.001, budget.remaining_seconds())):
+                    pending = ledger.pending_step(identity)
+                    if pending is None:
+                        step: AssistantStep | None = None
+                        async with aclosing(stream_factory(messages)) as stream:
+                            async for item in stream:
+                                if not isinstance(item, AssistantStep) or step is not None:
+                                    raise ValueError("HARNESS_PROTOCOL_UNSUPPORTED")
+                                step = item
+                        if step is None or step.step_id is None:
+                            raise ValueError("MODEL_STEP_MISSING")
+                        step_id = step.step_id
+                    else:
+                        step_id, step = pending
+                    if not step.tool_calls:
+                        outputs: tuple[object, ...] = (step.content,)
+                        if on_text:
+                            stopped = not on_text(step.content)
+                            return ToolLoopResult((), budget=budget, loaded_skills=tuple(loaded),
+                                                  stopped=stopped)
+                        return ToolLoopResult(outputs, budget=budget, loaded_skills=tuple(loaded))
+                    actions = [parse_action(json.loads(raw)) for raw in step.actions_json]
+                    # Validate the entire batch before the first dispatch.
+                    for action in actions:
+                        if isinstance(action, McpCallAction):
+                            descriptor = allowed.get(action.tool_name)
+                            if descriptor is None:
+                                raise ValueError("TOOL_NOT_AVAILABLE")
+                            validate_instance(getattr(descriptor, "input_schema", {}),
+                                              action.arguments)
+                        elif isinstance(action, LoadSkillAction):
+                            if action.skill_id not in skills:
+                                raise ValueError("SKILL_NOT_AVAILABLE")
+                        elif isinstance(action, terminal) and on_action is None:
+                            raise ValueError("TOOL_NOT_AVAILABLE")
+                    for call, action in zip(step.tool_calls, actions, strict=True):
+                        saved = ledger.call(step_id, call.id)
+                        if saved["observation"] is not None:
+                            continue
+                        if saved["status"] == "PENDING":
+                            budget.reserve_action()
+                        # No built-in preparation service currently guarantees atomic
+                        # run creation plus turn binding. Unknown writes must stop.
+                        effect = (
+                            "read_only"
+                            if isinstance(action, (ReadContextAction, LoadSkillAction))
+                            else "external_write"
+                        )
+                        descriptor = (
+                            allowed.get(action.tool_name)
+                            if isinstance(action, McpCallAction)
+                            else None
+                        )
+                        if descriptor and descriptor.policy == ToolPolicy.ALLOW_READ:
+                            effect = "read_only"
+                        revision = getattr(descriptor, "capability_revision", None)
+                        original_revision = json.loads(saved["call_record"]).get(
+                            "capability_revision"
+                        )
+                        if saved["status"] == "WAITING" and original_revision != revision:
+                            raise WorkbenchError("APPROVAL_CONFLICT")
+                        ledger.start_call(step_id, call.id, capability_revision=getattr(
+                            allowed.get(action.tool_name), "capability_revision", None)
+                            if isinstance(action, McpCallAction) else None, effect=effect)
+                        stopped = False
+                        completion = {"requested": False}
+                        try:
+                            reused = ledger.reusable(identity, step_id, call.id, revision) if (
+                                effect != "read_only") else None
+                            if reused is not None:
+                                ledger.observe(step_id, call.id, reused)
+                                ledger.progress(
+                                    identity, call.name, call.arguments_json,
+                                    digest(json.loads(reused.content)),
+                                )
+                                continue
+                            if isinstance(action, McpCallAction):
+                                result = await self.gateway.call(
+                                    conversation_id=conversation_id, turn_id=turn_id,
+                                    qualified_tool_name=action.tool_name,
+                                    arguments=action.arguments,
+                                    approval={k: str(v) for k, v in approval.items()}
+                                    if approval and approval.get("qualified_name") == (
+                                        action.tool_name)
+                                    else None, turn_remaining_seconds=budget.remaining_seconds(),
+                                )
+                                data: object = {"source": "mcp_tool_result", "untrusted": True,
+                                    "tool": action.tool_name, "content": result.content,
+                                    "structured_content": result.structured_content}
+                                approval = None
+                            elif isinstance(action, LoadSkillAction):
+                                skill = self.load_skill(action.skill_id, allowed_ids=skills,
+                                    allowed_tools=set(allowed), loaded=loaded)
+                                data = {"source": "enabled_skill", "snapshot": skill.model_dump(
+                                    mode="json"), "instruction_authority": False}
+                            elif isinstance(action, ReadContextAction):
+                                memory = TaskMemory(store)
+                                reference = str(action.evidence_id) if action.evidence_id else (
+                                    memory.message(UUID(conversation_id), action.message_id)
+                                    if action.message_id else "")
+                                data = memory.read(
+                                    UUID(conversation_id),
+                                    reference,
+                                    field=action.field,
+                                    continuation=action.continuation,
+                                )
+                            elif isinstance(action, (DatasetSearchAction, GeoLookupAction,
+                                                     GeoImportAction)) and on_geo:
+                                stopped = not await on_geo(action)
+                                current = store.get_conversation(conversation_id)
+                                data = {"source": "geo_service", "source_id": str(
+                                    current.geo_source_id), "search_id": str(current.geo_search_id),
+                                    "turn_status": store.get_turn(identity).status.value}
+                            elif isinstance(action, terminal) and on_action:
+                                with store.defer_completion(identity) as completion:
+                                    await on_action(action)
+                                current_turn = store.get_turn(identity)
+                                data = {"source": "controlled_service", "turn_status":
+                                    current_turn.status.value, "run_id": str(current_turn.run_id),
+                                    "pending_input": current_turn.pending_input.model_dump(
+                                        mode="json") if current_turn.pending_input else None}
+                                stopped = True
+                            else:
+                                raise ValueError("TOOL_NOT_AVAILABLE")
+                        except ApprovalRequired as required:
+                            ledger.wait_call(step_id, call.id)
+                            budget.pause()
+                            return ToolLoopResult((), approval=required.approval, budget=budget,
+                                                  loaded_skills=tuple(loaded))
+                        except (HarnessLimitError, TurnBudgetExceeded):
+                            raise
+                        except Exception as error:
+                            data = {"source": "tool_error", "code": error.code if isinstance(
+                                error, (ExtensionError, WorkbenchError)) else type(error).__name__}
+                            raw = getattr(error, "evidence", None)
+                            if raw is not None:
+                                data["raw_result"] = raw
+                            unknown = (
+                                (
+                                    effect == "external_write"
+                                    and not isinstance(action, McpCallAction)
+                                )
+                                or isinstance(error, ExtensionError)
+                                and error.code
+                                in {
+                                    "TOOL_OUTCOME_UNKNOWN",
+                                    "TOOL_CANCELLED",
+                                    "MCP_CALL_TIMEOUT",
+                                    "MCP_CALL_CANCELLED",
+                                    "MCP_CALL_FAILED",
+                                    "MCP_RESULT_TOO_LARGE",
+                                }
+                            )
+                            ledger.observe(step_id, call.id, Observation(status=(
+                                "OUTCOME_UNKNOWN" if unknown else "FAILED"),
+                                content=json.dumps(data, ensure_ascii=False)))
+                            if unknown:
+                                raise WorkbenchError("OUTCOME_UNKNOWN") from error
+                            ledger.progress(identity, call.name, call.arguments_json, digest(data))
+                            continue
+                        ledger.observe(step_id, call.id, Observation(status="SUCCEEDED",
+                            content=json.dumps(data, ensure_ascii=False, allow_nan=False)))
+                        ledger.progress(identity, call.name, call.arguments_json, digest(data))
+                        if stopped:
+                            # Controlled preparation has its own terminal/approval lifecycle.
+                            for rest in step.tool_calls:
+                                if ledger.call(step_id, rest.id)["observation"] is None:
+                                    ledger.observe(step_id, rest.id, Observation(
+                                        status="NOT_STARTED", content="Controlled service paused."))
+                            if completion["requested"]:
+                                store.complete_output(identity)
+                            return ToolLoopResult((), stopped=True, budget=budget,
+                                                  loaded_skills=tuple(loaded))
+            finally:
+                budget.record_active(time.monotonic() - started)

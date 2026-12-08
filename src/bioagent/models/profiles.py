@@ -24,6 +24,8 @@ class ModelProfile(ModelSnapshot):
     id: UUID
     label: str = Field(min_length=1, max_length=80)
     credential_ref: str | None = Field(default=None, repr=False)
+    connection_id: UUID | None = None
+    catalog_metadata: dict[str, Any] = Field(default_factory=dict)
     read_only: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -72,6 +74,8 @@ class ModelProfile(ModelSnapshot):
             "base_url": self.base_url,
             "structured_method": self.structured_method,
             "thinking": self.thinking,
+            "connection_id": str(self.connection_id) if self.connection_id else None,
+            "catalog_metadata": self.catalog_metadata,
             "revision": self.revision,
             "read_only": self.read_only,
             "created_at": self.created_at.isoformat(),

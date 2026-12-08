@@ -1,12 +1,923 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-11-06
+**最后更新：** 2026-12-08
+
+## Task95 更新 GitHub 作品集 README、最新统一界面截图与全场景使用指南
+
+按 [Task95 计划](../superpowers/plans/2026-12-08-task95-github-showcase-readme.md) 完成单个编号任务，起点 `3110339`：
+
+1. **最新统一工作台高清截图（`docs/assets/`）**：基于 Task 93–94 最新构建页面采集并人工核验 4 张 1440×900 截图：`control-center-overview.png`（科研管理中台总览）、`aidd-audit-workbench.png`（LiveDesign 风格 AIDD 分子筛选与适用域审计台，含 ABL1 激酶 6 阶段漏斗与详情抽屉）、`agent-workbench.png`（Bio-Agent 研究工作台与 Law et al. 16/16 论文逐图复现）、`knowledge-hub.png`（私有文献知识库 RAG 门户），不含任何 API Key 或敏感路径。
+2. **GitHub 展示级 `README.md` 升级**：补充 4 图界面预览画廊、4 大核心场景分步使用方法（五类组学分析、AIDD Web/MCP/CLI 三入口、私有文献混合 RAG、四维 26/26 量化 Benchmark）、仓库目录结构，并完整保留所有证据边界声明。
+3. **验证记录**：先红（2 failed）后绿；`test_container_deployment_contract.py` **5 passed**；`ruff check tests/unit/test_container_deployment_contract.py` 通过。
+
+## Task92–94 整体复盘
+
+按协作规则每完成 3 个编号任务（Task92、Task93、Task94）暂停并进行整体复盘：
+
+1. **已完成“多组学生信 + AIDD 药物发现”一体化产品与对话工具闭环**：
+   - **Task92（`62d0fae`）**：落地受保护的 AIDD 分子审计 API（`/api/v1/control-center/aidd/*`）与 LiveDesign / Benchling 风格前端交互工作台（`AiddAuditCenter.tsx`），支持一键 10 分子 ABL1 激酶陷阱示例审计、自定义候选/训练集 CSV 上传、6 阶段漏斗、Tanimoto AD 进度条、分子详情抽屉与 SHA-256 产物下载。
+   - **Task93（`727b6d3`）**：统一全站 4 套界面（`/agent/`、`/control-center/`、`/knowledge/`、`#aidd`）为同一 Scientific Teal + Slate 设计语言，移除中台冗余大号时钟与堆叠横幅，将 7 个分散页签合并为 5 个清晰中心（`总览与任务`、`AIDD 分子审计`、`知识运营`、`模型与用量`、`评测中心`），在 `/agent/` 顶栏建立同窗口无缝模块切换，主样式体积缩减约 20%。
+   - **Task94（本轮提交）**：把 `aidd_qc.py` 封装为路径钉死的本地 stdio MCP 服务（`examples/mcp/aidd_audit_server.py`），暴露 `aidd_molecule_audit`（批量候选库/零配置 ABL1 Demo）与 `aidd_audit_smiles`（聊天单条 SMILES 即时审计）两个结构化工具；接入 `/agent/` 原生 `McpClientAdapter` + `ToolGateway` + `ToolPolicy.CONFIRM` 人工审批门控，返回载荷严禁泄露本机绝对路径；并完成共享数据源去重（`aidd_routes.py` 与 MCP 共享 `DEMO_ABL1_*_CSV`）。
+2. **质量门禁与证据边界**：
+   - 本轮 Task 94 联合套件（`test_aidd_mcp_workflow.py`、`test_aidd_qc.py`、`test_aidd_api.py`、`test_container_deployment_contract.py`）**12 passed in 11.92s**；全仓 Ruff（含 `examples/mcp/aidd_audit_server.py`）零告警；`mypy --no-incremental src examples/mcp/aidd_audit_server.py` **191 源文件零错误**；Task 93 前端 Vitest **52 files / 193 passed** 与 Vite 构建通过，且已完成浏览器真实页面视觉验收。
+   - 证据边界保持清晰：AIDD 结果均显式标注 `chemistry_backend`（无 RDKit 时为 `builtin_smiles_graph`）；Benchmark `26 / 26` 为离线确定性 Mock 评测；Windows 本机未安装 Docker daemon，实际容器构建待 Linux/WSL 环境实跑。
+   - 保留用户未提交文件（`renv/activate.R`、`screenshots/`、`docs/reviews/2026-11-28-technical-debt-assessment.md`）未触碰。
+3. **下一步路线建议（暂停等待用户确认）**：
+   - 在实际研究或面试演示前，可直接在 `/agent/` → `设置 → MCP` 连接 `examples/mcp/aidd_audit_server.py`（零配置模式即可体验聊天审批调用 AIDD 审计）；
+   - 后续可按需选择：**（A）** 将 `ABL1_OpenCADD` 真实 2,039 个 Approved-drug 候选库接入 `aidd-molecule-audit` 进行真实数据审计并产出作品集案例报告；**（B）** 新增 RDKit 2D 分子结构 SVG 预览或 SMILES 骨架卡片渲染；**（C）** 在 WSL/Linux 实跑 `docker compose up --build` 完成容器真机核验。
+
+## Task94 AIDD 分子审计本地 MCP Server（`/agent/` 对话审批直连）
+
+按 [Task94 计划](../superpowers/plans/2026-12-07-task94-aidd-mcp-server.md) 完成单个编号任务，起点 `727b6d3`：
+
+1. **核心审计能力重构与单分子接口（`src/bioagent/tools/aidd_qc.py`、`src/bioagent/api/aidd_routes.py`）**：抽离共享常量 `DEMO_ABL1_TRAINING_CSV` / `DEMO_ABL1_CANDIDATES_CSV` 消除 API 与 MCP 双份定义；新增 `TrainingReferenceIndex`、`load_training_index`、`load_training_index_from_csv_text`、`run_aidd_demo_audit`、`audit_single_smiles` 以及 `_validate_thresholds` 确定性阈值校验与输入长度护栏。
+2. **路径钉死本地 stdio MCP Server（`examples/mcp/aidd_audit_server.py`）**：基于 `mcp.server.MCPServer` 暴露 `aidd_molecule_audit` 与 `aidd_audit_smiles` 两个结构化工具；文件路径仅由启动参数（`--candidates`、`--training`、`--output-dir`）钉死，未提供 `--candidates` 时自动运行内置 10 分子 ABL1 示例模式，输出载荷去绝对路径并限制条数上限。
+3. **文档与 E2E 审批验证**：新增接入指南 `docs/aidd-audit-mcp.md` 并更新 `README.md` 链接；`tests/e2e/test_aidd_mcp_workflow.py` 端到端验证了 `TurnService` + `ToolGateway` + `McpClientAdapter` 的 `ToolPolicy.CONFIRM` 审批中断/放行、无路径泄露、产物 `manifest.json` 写出、单条 SMILES 即时 PAINS/OOD 审计与零配置 Demo 模式。
+4. **验证记录**：先红（`ImportError`）后绿；联合套件（`test_aidd_mcp_workflow.py`、`test_aidd_qc.py`、`test_aidd_api.py`、`test_container_deployment_contract.py`）**12 passed in 11.92s**；全仓 Ruff 零告警；`mypy --no-incremental src examples/mcp/aidd_audit_server.py` **191 源文件零错误**。
+
+## Task93 统一全站科学工作台 UI、精简合并中台冗余信息与同窗口一体化导航
+
+按 [Task93 计划](../superpowers/plans/2026-12-07-task93-unified-ui-and-console-consolidation.md) 完成单个编号任务，起点 `62d0fae`：
+
+1. **统一全站 Scientific Teal + Slate 设计语言**：将 `/agent/`（`agent-shell.css`）、`/control-center/`（`dashboard.css`）、`/knowledge/`（`portal.css`）与 AIDD 审计台（`aidd-audit.css`）全部统一为主色 `#0f766e`、冷灰画布 `#f6f8fb`、1px 细边框 `#dbe3ef` 与 56px 紧凑顶栏；主样式产物 `main-*.css` 体积缩减约 20%（`39.69 kB → 31.78 kB`）。
+2. **消除管理中台冗余堆叠（`Dashboard.tsx`）**：移除重复的大号时钟顶栏、`wall-intro` 横幅与冗余分布图墙，将 7 个分散页签合并为 **5 个清晰中心**（`总览与任务`、`AIDD 分子审计`、`知识运营`、`模型与用量`（内部分段切换模型与费用，兼容 `#models` / `#usage`）、`评测中心`），并将 `任务监控` 内聚在 `总览与任务` 中按需展开。
+3. **同窗口无缝跨模块切换**：在 `/agent/` 顶栏（`App.tsx`）新增一体化模块切换条（`生信对话` / `AIDD 审计` / `知识库` / `管理中台`），移除侧边栏重复链接与 `target="_blank"` 弹窗式新标签页跳转。
+4. **验证记录**：先红（1 failed）后绿；前端全量 Vitest **52 files / 193 passed**，`tsc --noEmit` 与 Vite 生产构建通过（`150ms`）。
+
+## Task92 AIDD 分子审计 API 与 LiveDesign 风格 Web UI 工作台
+
+按 [Task92 计划](../superpowers/plans/2026-12-07-task92-aidd-web-ui.md) 完成单个编号任务，起点 `e734563`：
+
+1. **受保护 AIDD 审计 API（`src/bioagent/api/aidd_routes.py`）**：挂载于 `/api/v1/control-center/aidd`（自动继承本地 Host/Origin/CSRF 保护），支持 `POST /demo`（10 分子 ABL1 激酶示例库一键审计，覆盖推荐类似物、训练集泄漏、重复条目、高分域外 OOD 陷阱、PAINS 醌/邻苯二酚、Bad RMSD 与盐/非法 SMILES）、`POST /audit`（自定义候选与训练集 CSV 上传及阈值配置）、`GET /runs`、`GET /runs/{run_id}` 及 `GET /runs/{run_id}/artifacts/{name}`（白名单下载 CSV/Markdown/JSON/SHA-256 `manifest.json`）。
+2. **LiveDesign / Benchling 风格 AIDD Web UI（`frontend/src/features/control-center/AiddAuditCenter.tsx` + `aidd-audit.css`）**：在科研管理中台 `Dashboard.tsx` 新增 `AIDD 分子审计`（`#aidd`）页签并在 `ProjectSidebar.tsx` 新增直达入口；提供一键 ABL1 示例审计、自定义 CSV 上传、Evidence Boundary 与 SHA-256 产物下载条、6 阶段可视化筛选漏斗、按决策/风险过滤的候选分子筛选表（含 0.30/0.40 阈值刻度的 Tanimoto AD 进度条与 PAINS/OOD 风险徽章）以及分子详情抽屉。
+3. **验证记录**：先红（后端 404、前端缺模块）后绿；后端 `test_aidd_api.py` + `test_aidd_qc.py` **5 passed in 7.74s**；全仓 Ruff 与 mypy（**190 源文件**）通过；前端 Vitest **52 files / 192 passed**，`tsc --noEmit` 与 Vite 生产构建通过（`673ms`）。
+
+## Task89–91 整体复盘
+
+按协作规则每完成 3 个编号任务（Task89、Task90、Task91）暂停并进行整体复盘：
+
+1. **对齐 AI 生信 / AI 制药 Agent 工程岗 JD 的三大核心能力闭环**：
+   - **Task89（`709f81b`）**：补齐分组比较方向反转的确定性 Validator（`extract_explicit_comparison_direction` / `validate_plan_direction`，歧义绝不猜测，继续 HITL 澄清），扩充策略用例至 10 条，整合 16 条 Harness 轨迹构建一键四维量化 Benchmark（`scripts/run_agent_benchmark.py`），离线确定性实测 **26 / 26（100.0%）**（任务成功率 4/4、工具/计划 Schema 准确率 5/5、异常/幻觉/分组反转拦截率 11/11、有界恢复率 6/6，0 Bad Cases，显式声明 `offline_mock_deterministic` 证据边界）。
+   - **Task90（`547e3b4`）**：新增双后端确定性 AIDD 分子审计算子（`src/bioagent/tools/aidd_qc.py`、`scripts/run_aidd_audit.py`）与原生可发现 Skill（`skills/aidd-molecule-audit/`），打通 SMILES 合法性/盐/非小分子清洗、6 轮 WL 置换不变结构级去重与训练集泄漏拦截、图模式 PAINS 过滤、最近邻 Tanimoto 适用域门控、高分域外冲突与对接 RMSD 审计及 SHA-256 `manifest.json`，显式标注 `chemistry_backend`。
+   - **Task91（本轮提交）**：交付生产级多阶段 `Dockerfile`（Node 22 前端构建 + Python 3.12 / uv / R 运行时 + 非 root `bioagent` 用户 + `/health` 探针）、`.dockerignore` 与 `docker-compose.yml`（宿主机仅绑 `127.0.0.1:8000`、默认启用 `BIOAGENT_SKILL_ROOT=/app/skills` 及可选 `rag` profile Qdrant 服务），同步升级作品集 `README.md`（Mermaid 架构图、26/26 Benchmark、AIDD Skill 与清晰证据边界）。
+2. **证据边界诚实披露**：
+   - 本轮 Benchmark 属于离线确定性 Mock 评测，不含在线付费 LLM 开放推理实测；
+   - 当前 Windows 主机未安装 Docker daemon，容器配置通过确定性契约与 YAML 安全测试校验，尚未在本机执行 `docker build`；
+   - 用户原有 `renv/activate.R`、`screenshots/` 与 `docs/reviews/2026-11-28-technical-debt-assessment.md` 均完整保留未触碰。
+
+## Task91 Docker 容器化一键部署与作品集 README 架构文档
+
+按 [Task91 计划](../superpowers/plans/2026-12-07-task91-docker-and-portfolio-readme.md) 完成单个编号任务，起点 `547e3b4`：
+
+1. **容器化交付配置**：新增多阶段 `Dockerfile`、严格过滤敏感/运行产物的 `.dockerignore` 与 `docker-compose.yml`（仅绑 `127.0.0.1:8000:8000` 与 `127.0.0.1:6333:6333`，默认挂载 `/app/skills` 与持久卷）。
+2. **作品集 `README.md` 升级**：完整记录五类组学生信能力、AIDD 分子审计 Skill 与 CLI、Task 89 实测 26/26 四维 Benchmark、Docker/本地启动方式以及全量证据边界声明。
+3. **验证记录**：先红（4 failed）后绿；Task 89–91 联合套件（`test_container_deployment_contract.py`、`test_aidd_qc.py`、`test_skills.py`、`test_planning.py`、`tests/evals/`）**43 passed / 1 skipped in 23.62s**；全仓 Ruff 与 mypy（**189 源文件**）通过。
+
+## Task90 AIDD 分子 QC、适用域（Tanimoto AD）与 PAINS/ADMET 确定性校验工具及 Skill 封装
+
+按 [Task90 计划](../superpowers/plans/2026-12-04-task90-aidd-molecule-audit-and-skill.md) 完成单个编号任务，起点 `709f81b`：
+
+1. **双后端确定性 AIDD 分子审计算子（`src/bioagent/tools/aidd_qc.py`）**：优先使用 RDKit（Morgan ECFP4、MW/LogP/TPSA、PAINS Catalog），未安装 RDKit 时自动回退至零依赖确定性 SMILES 分子图引擎（`builtin_smiles_graph`，基于 6 轮 Weisfeiler-Lehman 置换不变结构哈希与 2048-bit 圆形子结构指纹），并在全部结果、报告与 `manifest.json` 中显式声明 `chemistry_backend` 证据边界。
+2. **全链路化学审计护栏**：支持非法 SMILES / 多组分盐（`.`）/ 非小分子过滤、候选库内部与训练集结构级去重（`REJECT_DUPLICATE`、`REJECT_TRAINING_OVERLAP`）、图模式 PAINS 警报拦截（醌类、邻苯二酚、罗丹宁、迈克尔受体烯酮、芳香硝基、酰卤、环氧基、醛基、腙类等）、训练集最近邻 Tanimoto 适用域门控（`IN_DOMAIN >= 0.40` / `BORDERLINE 0.30–0.40` / `OUT_OF_DOMAIN < 0.30`）、高预测活性域外冲突警报（`HIGH_SCORE_OUT_OF_DOMAIN_RISK`）及对接 `redock_rmsd > 2.0 Å` 警报（`REDOCK_RMSD_FAIL`）；输出 `aidd_audit_results.csv`、`aidd_audit_summary.json`、`aidd_audit_report.md` 及绑定输入/输出 SHA-256 的 `manifest.json`。
+3. **原生可发现 Skill 与一键 CLI**：新增 `skills/aidd-molecule-audit/SKILL.md` + `protocol.md`（通过 `SkillCatalog` 扫描、哈希冻结与 `<!-- bioagent:include protocol.md -->` 校验）及 `scripts/run_aidd_audit.py`。
+4. **验证记录**：先红（`ModuleNotFoundError`）后绿；`test_aidd_qc.py` 与 `test_skills.py` **15 passed / 1 skipped**（Windows 无目录符号链接权限）；全仓 Ruff 与 mypy（**189 源文件**）通过；`scripts/run_aidd_audit.py` CLI 实跑输出完整 CSV/JSON/Markdown 与 SHA-256 manifest（`data/aidd_audit/task90-demo/out`）。
+5. **下一步**：领取 **Task91（Docker 容器化一键部署 + 作品集架构文档与 Task89–91 三任务整体复盘）**。
+
+## Task89 分组反转确定性校验与统一 Agent 量化 Benchmark 评测报表
+
+按 [Task89 计划](../superpowers/plans/2026-12-04-task89-agent-benchmark-and-direction-validator.md) 完成单个编号任务，起点 `d3392ef`：
+
+1. **分组比较方向反转的确定性 Validator**：在 `src/bioagent/domain/planning.py` 新增 `extract_explicit_comparison_direction` 与 `validate_plan_direction`，并接入 `src/bioagent/llm/planner.py`；当 `user_goal` 明确声明比较方向（如 `AD relative to Control`、`Control over AD`、`AD 相对 Control`）而 LLM 生成分子/分母反转计划时直接拒绝，对歧义表述（如 `Compare AD and Control.`）返回 `None` 保留 HITL 澄清，绝不猜测。
+2. **评测基准扩充至 10 条策略 + 16 条轨迹（共 26 用例）**：在 `evals/cases.yaml` 与 `src/bioagent/control_center/agent_evaluation.py` 新增 `reversed_comparison_direction`（分组反转拦截）和 `dataset_id_hallucination`（数据集 ID 幻觉拦截）用例及 `metric_group` 标签；中台 `/api/v1/control-center/evaluations/agent-baseline` 自动升级为 10 项校验。
+3. **统一四维量化 Benchmark 评分器与 CLI**：新增 `src/bioagent/control_center/agent_benchmark.py` 与 `scripts/run_agent_benchmark.py`，一键输出 JSON + Markdown 评测报表（含任务成功率、工具/计划 Schema 准确率、异常/幻觉/分组反转拦截率、有界恢复率、Bad Case 归因表与 `offline_mock_deterministic` 证据边界声明）。
+4. **验证记录**：先红（collection `ModuleNotFoundError`）后绿；受影响 6 套件（`test_planning.py`、`test_planner.py`、`test_planner_cases.py`、`test_agent_benchmark.py`、`test_evaluation_center_api.py`、`test_harness_evaluation.py`）**42 passed in 33.66s**；全仓 Ruff 与 mypy（**188 源文件**）通过；实跑 `scripts/run_agent_benchmark.py` 输出 **26 / 26 (100.0%)**（`task_success_rate` 4/4、`tool_schema_accuracy` 5/5、`anomaly_interception_rate` 11/11、`recovery_rate` 6/6，0 bad cases；产物位于 ignored `data/benchmarks/task89-benchmark.{json,md}`）。
+5. **下一步**：领取 **Task90（AIDD 分子 QC、适用域 Tanimoto AD 与 PAINS/ADMET 确定性校验工具及 Skill 封装）**。
+
+## Task86–88 整体复盘
+
+按协作规则每完成 3 个编号任务（Task86、Task87、Task88）暂停并进行整体复盘：
+
+1. **已完成生信智能化与质控解释闭环**：
+   - **Task86（`8b0130a`）**：内置 10 类常见免疫与组织核心细胞类型 Marker 签名库（`_CANONICAL_CELL_SIGNATURES`），支持自定义 `.gmt` 优先与内置标准 Marker 自动秩加权匹配双模单细胞亚群注释，自动统计各 Cluster 细胞数并写入 `summary["cluster_annotations"]` 与 `report.html` 的 `Single-Cell Cluster Annotations & Top Markers` 表格；同时为公开 `10x-pbmc-3k-reference` 注入真实 PBMC T/B 细胞 Marker 基因。
+   - **Task87（`77b4d04`）**：内置 8 条核心人类 Hallmark / KEGG 生物学信号通路基因集（`_BUILTIN_PATHWAYS`）并扩充核心通路 Ensembl ID 映射，在未上传 `.gmt` 时自动对差异表达上下调显著基因执行精确单侧超几何检验（ORA）与 Benjamini-Hochberg FDR 校正，写入 `summary["top_pathways"]` 并在 `report.html` 渲染 `Enriched Biological Pathways (ORA)` 表格。
+   - **Task88（本轮提交）**：实现 PCA 样本组间分离度（`separation_ratio` / `separation_level`）、潜在离群/错标样本检测（`outlier_samples`）、未建模元数据批次协变量提示（`unmodeled_covariates`）与批次校正前后分离度增益评估，生成结构化 `summary["qc_diagnostics"]` 并在 `report.html` 渲染 `Quality Control & PCA Diagnostics` 面板。
+2. **关键架构与质量保障**：
+   - 从 Task83 至 Task88 共 6 个连续编号任务全部遵循 TDD（先红后绿）与确定性统计计算原则，所有计算均由 Python/R 确定性代码完成，不依赖 LLM 猜测数值；
+   - 保持底层 R 脚本（`r/research/run.R` 等）字节级不变，确保历史全部已完成运行的 `script_sha256` 审计与 `EvidenceResolver` 100% 向前兼容；
+   - `test_research_workbench.py` 集成测试从 16 条扩展至 **22 passed**，全仓 **187 个源文件** Ruff 与 mypy 零告警。
+
+## Task88 PCA 样本分离度、潜在离群样本与未建模批次协变量自动质控诊断
+
+按 [Task88 计划](../superpowers/plans/2026-11-28-task88-pca-qc-diagnostics.md) 完成单个编号任务，起点 `77b4d04`：
+
+1. **PCA 组间分离度与潜在离群样本自动检测**：在 `src/bioagent/services/research.py` 新增 `_parse_sample_pca` 与 `_pca_separation_and_outliers`，自动计算 PC1/PC2 空间组间质心距离与组内平均离散度比值（`separation_ratio` 与 `strong`/`moderate`/`weak` 分级），并自动识别落入对侧分组质心区域或偏离组内离散阈值的潜在离群/错标样本（`outlier_samples`）。
+2. **未建模批次协变量扫描与批次校正评估**：`_detect_unmodeled_covariates` 自动扫描 `metadata.txt` 中未纳入模型的分组协变量列（如 `batch`），结合 `pca_batch_corrected.csv` 输出 `qc_diagnostics` 与针对性质控建议 `recommendations`，并通过 `_qc_diagnostics_section` 在 `report.html` 中渲染 `Quality Control & PCA Diagnostics` 表格。
+3. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **22 passed in 42.38s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
+## Task87 内置核心生物学通路库与差异表达自动功能富集（ORA）及报告集成
+
+按 [Task87 计划](../superpowers/plans/2026-11-28-task87-builtin-pathway-ora.md) 完成单个编号任务，起点 `8b0130a`：
+
+1. **内置核心 Hallmark / KEGG 生物学通路基因集（`_BUILTIN_PATHWAYS`）**：在 `src/bioagent/services/research.py` 内置 8 条核心人类生物学信号通路（`HALLMARK_P53_PATHWAY`、`KEGG_EGFR_RAS_MAPK_SIGNALING`、`HALLMARK_G2M_CELL_CYCLE_CHECKPOINT`、`HALLMARK_DNA_REPAIR_HOMOLOGOUS_RECOMBINATION`、`HALLMARK_INFLAMMATORY_INTERFERON_RESPONSE`、`HALLMARK_EPITHELIAL_MESENCHYMAL_TRANSITION`、`HALLMARK_PI3K_AKT_MTOR_SIGNALING`、`HALLMARK_APOPTOSIS`），并扩充 `_CORE_HUMAN_ENSEMBL` 支持核心通路基因的 Ensembl ID 离线映射。
+2. **双模通路富集摘要与自动超几何检验（ORA）**：`_enrich_pathways` 优先读取用户自定义 `.gmt` 生成的 `pathways.csv`；当未上传 `.gmt` 时，自动对 `differential.csv` 中完成差异检验与 Gene Symbol 转换的上下调显著基因执行精确单侧超几何检验（`_hypergeom_sf`）与 Benjamini-Hochberg FDR 校正（`_bh_adjust`），将显著富集通路写入 `summary["top_pathways"]`。
+3. **HTML 报告新增通路富集表**：`_top_pathways_section` 在 `report.html` 中新增 `Enriched Biological Pathways (ORA)` 表格（含 Pathway、Direction、Overlap、P-value、Adjusted P-value、Matched Genes）。
+4. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **21 passed in 39.33s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
+## Task86 单细胞自动细胞类型注释、内置标准 Marker 签名库与报告集成
+
+按 [Task86 计划](../superpowers/plans/2026-11-28-task86-scrna-cell-type-annotation.md) 完成单个编号任务，起点 `143cba5`：
+
+1. **内置核心细胞类型 Marker 签名库與双模自动注释**：在 `src/bioagent/services/research.py` 新增 `_CANONICAL_CELL_SIGNATURES`（覆盖 `T cell`、`CD8+ T / Cytotoxic T cell`、`NK cell`、`B cell`、`Monocyte / Macrophage`、`Dendritic cell`、`Megakaryocyte / Platelet`、`Epithelial cell`、`Fibroblast / Stromal`、`Endothelial cell` 10 类常见免疫与组织细胞谱系）与 `_annotate_scrna_clusters`；优先读取自定义 `signature_scores.csv` 候选标签，未上传 `.gmt` 时自动基于 `markers.csv`（含 Ensembl → Symbol 自动解析）按秩加权匹配内置谱系 Marker，结合 `clusters.csv` 细胞计数生成 `summary["cluster_annotations"]`。
+2. **单细胞 HTML 报告与公开 PBMC 参考集升级**：在 `report.html` 新增 `Single-Cell Cluster Annotations & Top Markers` 汇总表格（含 Cluster、Cells、Predicted Cell Type、Top Markers、Matched Signature Genes）；在 `src/bioagent/services/research_sources.py` 的 `_build_mex_public` 中注入真实 PBMC T 细胞（`CD3D`、`CD3E`、`IL7R`、`CCR7`、`CD2`、`TRAC`）与 B 细胞（`MS4A1`、`CD79A`、`CD79B`、`CD19`、`BANK1`、`CD74`）Marker 基因。
+3. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **20 passed in 33.67s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
+## Task83–85 整体复盘
+
+按协作规则每完成 3 个编号任务（Task83、Task84、Task85）暂停并进行整体复盘：
+
+1. **已完成能力闭环**：
+   - **Task83（`6ad2daf`）**：打通五类组学（批量转录组 `gse60450`、单细胞 `10x-pbmc-3k-reference`、空间转录组 `10x-mouse-kidney-coronal`、蛋白质组 `cptac-tumor-normal-lfq`、基因组 `ensembl-vep-115-grch38`）公开数据一键导入，新增单表完整样本列检查（`all_sample_headers` / `column_prefix_counts`）与自动切表分组规划，并打通管理中台 `/control-center/` 与 Agent 工作台 `/agent/` 的双向深链跳转及孤立运行记录恢复。
+   - **Task84（`fe7a4e1`）**：实现 `GSM*` 样本列与 `GeoSource.samples` 官方元数据（`title` / `characteristics`）的自动比对分组，自动过滤 HTSeq / STAR 的 9 类非基因技术统计行（`__no_feature`、`N_unmapped` 等）与 `.0` 整数计数规范化，并在 `analysis_summary.json` 及 `report.html` 中自动提炼 `top_up`、`top_down` 与 `top_markers`。
+   - **Task85（本轮提交）**：实现离线 Ensembl 基因 ID（含带版本号 ID 如 `ENSG00000141510.15`）到 HGNC `gene_symbol` 与 `gene_name` 的毫秒级自动注释（结合本机只读 `org.Hs.eg.db` SQLite 库与内置核心基因字典兜底），同步写入 `differential.csv`、`significant.csv`、`analysis_summary.json`（`top_up` / `top_down`）及 `report.html`。
+2. **关键架构取舍**：所有新增后处理（单表切分、技术行过滤、Top 生物学特征提炼、Ensembl → Symbol 注释）均在 Python 侧 `ResearchService` 发布产物哈希（`_publish`）前完成，保持 R 脚本（`r/research/run.R` 等）字节级不变，从而 100% 兼容既有持久化 `run.json` 的 `script_sha256` 审计与 `EvidenceResolver` 校验。
+3. **下一步路线建议（暂停等待用户确认后按单编号推进）**：
+   - **Task86**：单细胞自动细胞类型打分与标准 Marker 基因集内置（无需手动上传 `.gmt` 即可为 PBMC / 常见组织自动推荐 T/B/NK/Monocyte 等亚群注释）；
+   - **Task87**：一键串联“差异表达 → 通路富集（ORA）”组合流水线与内置人类 Hallmark / Reactome 核心基因集；
+   - **Task88**：批量效应自动诊断提示与火山图 Top Symbol 直接标注。
+
+## Task85 人类 Ensembl 基因 ID 离线自动注释（Gene Symbol / Gene Name）与报告集成
+
+按 [Task85 计划](../superpowers/plans/2026-11-28-task85-gene-id-annotation.md) 完成单个编号任务，起点 `fe7a4e1`：
+
+1. **离线 Ensembl → Gene Symbol / Gene Name 解析**：在 `src/bioagent/services/research.py` 新增 `_resolve_gene_annotations` 与 `_find_org_hs_sqlite`，自动剥离 `ENSG...` 版本后缀（如 `ENSG00000141510.15` → `ENSG00000141510`），结合内置人类核心基因表 `_CORE_HUMAN_ENSEMBL` 与本机 Bioconductor `org.Hs.eg.db` SQLite 库（`mode=ro` 只读批量查询）完成毫秒级基因符号与基因全称注释。
+2. **结果表、摘要与 HTML 报告全面展示 Gene Symbol**：`_annotate_csv_table` 为含 Ensembl ID 的 `differential.csv` 和 `significant.csv` 自动插入 `gene_symbol` 与 `gene_name` 列；`_enrich_summary` 在 `top_up` / `top_down` 中携带 `gene_symbol` 与 `gene_name`；`_top_features_section` 在 `report.html` 的 `Top Differentially Expressed Features` 表格新增 `Gene Symbol` 列。
+3. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **19 passed in 28.87s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
+## Task84 生信数据清洗、GSM 元数据自动对齐、Top 生物学特征提炼与报告升级
+
+按 [Task84 计划](../superpowers/plans/2026-11-28-task84-bioinformatics-quality.md) 完成单个编号任务，起点 `6ad2daf`：
+
+1. **GSM 样本元数据 + 列名双模自动分组**：`_slice_single_matrix` 在支持列名/前缀和 `sample_groups` 之外，新增 `_match_geo_sample_group`，支持将 `GSM*` 列（或含 GSM 编号/样本标题的列）与 `GeoSource.samples` 的 `title` 及 `characteristics` 自动比对并映射到 `numerator` / `denominator`。
+2. **生信计数表技术脏行清洗与无损整数规范化**：单表切分时自动剔除 HTSeq / STAR 的非基因技术统计行（`__no_feature`、`__ambiguous`、`N_unmapped`、`N_noFeature` 等 9 类），并将 bulk 原始计数中带 `.0` 后缀的整数浮点文本规范化为整数。
+3. **Top 生物学发现自动提炼与报告升级**：`ResearchService._run` 在 R 分析完成后通过 `_enrich_summary` 从 `differential.csv` 和 `markers.csv` 自动提取前 5 个显著上调特征 `top_up`、前 5 个显著下调特征 `top_down` 及各单细胞亚群 `top_markers` 写入 `analysis_summary.json` 与 `run.summary`，并在 HTML 报告中渲染 `Top Differentially Expressed Features` 表格。
+4. **验证记录**：先红（1 failed）后绿；`test_research_workbench.py` **18 passed in 30.49s**，全仓 Ruff 与 mypy **187 源文件**通过。
+
+## Task83 多组学全流程一键导入、单表自动分组规划与中台双向联动
+
+按 [Task83 计划](../superpowers/plans/2026-11-28-task83-multiomics-and-control-center.md) 完成单个编号任务，起点 `ec9ba97`：
+
+1. **五类组学公开数据一键导入**：`research_sources.py` 为批量转录组（`gse60450`）、单细胞（`10x-pbmc-3k-reference`）、空间转录组（`10x-mouse-kidney-coronal`）、蛋白质组（`cptac-tumor-normal-lfq`）和基因组（`ensembl-vep-115-grch38`）全部接通 `importable=True` 与校验导入，保留原始 PRIDE `pxd000561` 非直接导入兼容断言。
+2. **单表完整列名检查与自动切表分组**：`input_inspection.py` 输出最多 200 列完整样本表头 `all_sample_headers` 与前缀分组统计 `column_prefix_counts`；`PlanResearchAction` 与 `ResearchService.propose_from_geo` 支持对单个已下载 GEO 计数/丰度矩阵按 `sample_groups` 或组名列前缀自动提取双组子矩阵并生成 `metadata.txt` 进入待审状态；更新主 System Prompt 明确已注册 9 类多组学能力。
+3. **管理中台与 Agent 双向联动**：中台 `TaskSummary` 与 `/api/v1/control-center/snapshot` 为 `bioagent`、`research`、`workflow` 任务补齐 `project_id` 与 `conversation_id`；中台 `TaskMonitor` 与 `Dashboard` 提供“在 Agent 中打开对话 ↗”直达链接；Agent `App.tsx` 支持 `?project=...&chat=...` URL 参数直接打开对应项目和对话；`ChatResearch.tsx` 兼容展示公开导入/面板创建的多组学运行及 UMAP、空间域、变异质控、缺失率等核心图表链接。
+4. **验证记录**：先红（后端 9 failed、前端 1 failed）后绿；后端 `test_control_center.py` 与 `test_research_workbench.py` **28 passed**，全仓 Ruff 与 mypy **187 源文件**通过；前端 Vitest **51 files / 191 passed**，TypeScript 与 production build 通过。
+
+## Task80.11 分析准备与结果核验、真实配对差异分析
+
+用户报告“做一下差异表达分析，画一下火山图”却收到 FACT_REFERENCES_REQUIRED / TARGET_RUN_REQUIRED。生产turn 4fa5b713-42af-4249-b0a1-4b154844c577确实没有run或工具动作；普通准备回复因“差异”等词被harness强制归入已完成结果审查，又被无工具修订成空facts。开始分析、规划、方法咨询与已有结果/完成状态现在区分；输入检查完成、元数据诊断、未来阈值不要求不存在的统计结果，模型自己声称已完成、显著数字或生成结果仍须证据。结构化科研候选、单次repair、目标与scientific模式冻结未降级。常见“现在帮我…”“请对这个数据…”等形式均有先红后绿回归，不再用活动关键词当结果。
+
+GEO上下文新增≤4KiB的全量持久化样本标签摘要，先保留tissue/disease/condition等分布、覆盖/缺失/省略标识，再显示有界样本片段。只描述元数据，不能把首9个样本代表全部或把缺失标签当作整个研究无该组。工具规格/模型上下文明确DESeq2原本就生成火山图PNG/PDF；真实R合成夹具回归1 passed验证审批前不执行、登记产物/哈希完整。大型平台家族超过原元数据上限时，只改取同一官方端点的series与sample元数据，单份及合并上限保持，未放大限制或获取平台大表。
+
+真实输入核对：当前GSE349075的50列全部匹配官方47+3复用GSM，均为五癌种肿瘤，确无正常肺对照；该结论仅针对当前矩阵，不外推论文787个profile。随后准备GSE81089，完整原始文件10,929,047字节，hash 4f296082eb305adc71ede1836ffe2166cffca65cde881bbf4da223b7cff89425；官方19对映射38样本，输入保留63,151 Ensembl行，排除TC%非Ensembl行，不填补NA，计数与文库有效。patient_id固定效应设计38×20满秩、残差自由度18。
+
+用户已明确批准替代数据及edgeR配对方案（Tumor相对Normal、FDR0.05、seed42、排除TC%）。经正常Research API创建并核对计划和输入hash/digest后批准真实run **4536a700-6304-4d10-814d-dd949b4699df**，已COMPLETED：38样本、测试27,199基因、显著14,060（上调7,643、下调6,417）。登记R4.5.2、edgeR4.8.2、limma3.66.0、statmod1.5.1，未缺包、未安装替代方法。资源检查约13.5GiB空闲内存，使用CPU登记执行器。独立只读18项核验通过，BH最大差约1.22e-15、方向/配对/显著集合及13个登记产物和输入/脚本hash均一致；未重复拟合。
+
+火山图1200×900已内部检查可读，X为Tumor/Normal log2FC、Y为-log10原始P，颜色按FDR≤.05，无额外FC阈值。报告/差异表/火山图保留直接链接，其余研究产物默认折叠，不在聊天自动显示图片。结果、输入、日志及独立来源审计已交付本项目 `data/projects/e6b0aa22-31a8-44ab-8cac-05d01ca8c9a4/analyses/GSE81089-19-pairs/4536a700-6304-4d10-814d-dd949b4699df/`，原始文件另存项目downloads/GSE81089。原执行manifest为prepared uploads，source/chat_binding为空；真实GEO ancestry由独立delivery-provenance和输入审计记录，不伪称原manifest有来源链。
+
+标准bulk新增tested_genes/significant/up/down命名整数事实，限定edgeR/limma-voom已完成analysis_summary，保持精确整数、归属/hash/输入/脚本/目标校验；paper原合同不变。已在真实run隔离副本用ResearchService/EvidenceResolver核验6个摘要字段，0新统计/模型请求。自动测试全部Mock；本任务无新增收费模型调用，真实计算仅执行用户批准的这一份配对方案。
+
+最终验证：root完整受影响回归 **529 passed / 2 skipped in 123.22s**；两条跳过仅为需显式开启的公网旧用例，另已真实执行本轮GEO下载。最终固定CLI **16/16**；真实R合成夹具 **1 passed**；新bulk证据聚焦119 passed。前端 **191 tests / 51 files**、TypeScript/build、research Playwright **2/2**通过。全仓Ruff与mypy **187源文件**通过（包含并发新文件，不代表Task82已完成）。最终后端集合显式取Git已跟踪工作台/GEO测试与本任务新测试，不收集另一聊天尚未实现的Task82红灯测试。
+
+确认无进行中的turn/科研任务、备份11个数据库后，本地服务已更新为 **Uvicorn PID 51804 / launcher 45096**，仍仅监听127.0.0.1:8000。已批准的GSE81089实际来源使用有界回退读取218份样本元数据，并在原聊天登记原始计数，默认项目文件与先前分析原始文件hash相同。目录/后端校验日志在ignored data/task80-11/local-open；原始坏回复作为历史保留，不伪改审计或声称真实供应商新轮已测试。没有新增收费模型请求。
+
+Task81并发清理已另行提交60e826f，Task82仍在另一聊天开发，本任务只精确暂存自己的代码/计划/进度段，不混入其新领域服务、planner/nodes或进度。用户renv原SHA-256 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A` 和screenshots保留，收尾hooks/cached diff结果见提交记录。
+
+## Task82 重复计划校验与依赖装配收敛
+
+用户批准第一轮结构性瘦身，按[Task82 计划](../superpowers/plans/2026-11-28-task82-planning-services.md)完成单个编号任务。PlanningDatasetSummary 与确定性计划语义校验归入 domain，LLM/工作流边界继续校验并复用同一规则，原导入路径兼容。不可变 PlanningServices 在装配时统一交给 factory 与 TurnService；移除聊天模块 11 个 bind 方法、重复私有字段与双向写入。override factory 克隆保留子类/adapter/原配置，并取得当前 GEO 仓库；不同依赖实例混装明确拒绝。统计、审批、预算和持久化协议不变。
+
+实际源码（四个修改模块+两个新模块，对 c83d198）4074→4041 行，净减33；turns.py 2719→2702。计划语义实现2→1；这是收敛装配路径的一轮，尚未完成大模块拆分。
+
+验证：先红8 failed；新契约10 passed、规划回归58 passed；实际受影响单元788 passed。完整 API/checkpoint/e2e 首轮300 passed/2公网skip/3 failed：两条旧注入/动态调用已迁移，相关文件重测17 passed；一条依赖本机未安装edgeR的旧断言，在重构前c83d198也复现，固定缺包探测夹具后1 passed。完整集合未整套重跑为全绿；三个失败逐项复测通过。固定CLI16/16。全仓Ruff、mypy187源文件与独立只读复审通过；日志在ignored data/task82/，详细结果见计划。
+
+Task80.11 的 c83d198 独立提交后才落地共享文件补丁，不混入其改动。只精确提交本任务源码/测试/文档；用户renv SHA保持 A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A，screenshots与评估草案仍未提交。未重启8000、未动真实数据、未新增模型请求。前端和R源码不变，旧18项Playwright失败沿用Task81记录。
+
+下一步：本轮结束后先整体复盘（Task80.11/81/82三项），再领取单个后续任务。建议下一轮拆出turns的领域上下文/规划handler；执行内核统一、前端和存储优化均未在本轮启动。
+
+## Task80.10 明确下载请求与简洁聊天
+
+用户明确要求：指定数据就实际下载到默认或指定目录，聊天不堆技术状态/图片，运行过程放在可展开的轨迹。本任务使用既有 worktree / 分支，起点 `4adc8e4`。生产失败 turn `5b38184c-47ce-4947-a849-51521e85e104` 确实为 v2，但 1 次模型请求、0 个工具动作就公开了“下载需确认卡”的拒绝；聊天绑定来源仍为已失败的 GSE287471，而用户已选择 GSE349075。此前离线协议测试不足以证明明确下载请求会执行，故增加用户命令到实际文件的回归。
+
+明确的 GEO 下载命令现在从当前用户和最近可信用户选择取得目标，优先于旧助手说法/过期来源。受控本地操作仍走 GeoImportService、同一动作/时间预算和持久化调用状态；账本标记 LOCAL_OPERATION，不伪造模型 assistant 消息或供应商请求。否定、概念问题、讨论和模糊/多目标不自动下载。下载和分析分开：下载不再次请求权限；统计执行仍需确认样本分组和批准原分析方案。指定文件不存在时不能换下别的表达文件。
+
+原始证据保留在私有下载缓存并核验 SHA-256；用户可访问副本按原始文件名写入 `data/projects/<project_id>/downloads/<GSE>/`，明确指定绝对目录时另存到该处。导出无覆盖、同 hash 幂等、拒绝目录穿越/符号链接，跨聊天或证据篡改不能导出；目标已存在不同文件或目录非法时保留 DOWNLOADED 证据并显示保存失败，不能谎报成功。已完成下载再次指定目录会复用 import 并另存，不重复下载。
+
+实际公开 GEO 验收又暴露了 GSE349075 SOFT 的 `!series_table_begin = ...` / 裸 `!series_table_end` 及空字段不被解析器支持，导致 GEO_SOFT_INVALID。先用最小离线夹具红灯复现，再正确跳过实体内表格数据和处理空值，保留对无效实体/未闭合表格的拒绝。官方元数据成功列出 gene counts 文件，不再依据模型臆测文件大小或内容。
+
+聊天中每轮的模型/工具/审查公开摘要默认收进“运行轨迹”；来源卡、文件检查及图表列表折叠，必要审批/恢复和紧凑结果链接保持可见。Agent 指令进入标题栏“对话设置”。轨迹显示操作、结果和公开依据，不展示模型私有推理。参考 DeepSeek 官方工具调用循环；没有移植第三方框架或增加依赖。
+
+真实本地工作台已由原 PID 39684 更新为 36096（launcher 62600），更新前 11 个数据库完成一致性备份且没有运行中的聊天。用户原聊天内通过正常 HTTP 提交 turn `251dc96d-cc8b-4137-9f6e-f6590800d372`，2 个本地操作均 SUCCEEDED，实际下载 **GSE349075_gene_counts_raw_geo.csv.gz：2,309,093 字节**。保存到本 worktree 的 `data/projects/e6b0aa22-31a8-44ab-8cac-05d01ca8c9a4/downloads/GSE349075/`，SHA-256 `0edf9bdc93fef635741026d4a6928384396376358512a0b3a59053cb969f54fb` 与缓存一致；完整 gzip CSV 读取为 **58,233 数据行 / 51 列**，没有据此推断分组可用或执行统计。该 turn 的 harness_attempts 为 **0**，未动用已耗尽的付费测试预算。日志/备份/矩阵诊断在 ignored `data/task80-10/`；数据和产物不提交。
+
+验证记录：root 独立导出/API/元数据回归 **31 passed**；固定离线 harness CLI **16/16**（协议 7/7、恢复预算 5/5、证据 4/4）。前端最初 **193 passed / 53 files**，来源卡折叠增量及并发清理后的最新前端 **190 passed / 51 files**，TypeScript/build 通过，指定 Playwright **7/7**。两项独立复审问题已补红例修复：目标冲突不应被二次导出异常吞掉；非法目录 NUL 不应把成功下载降为 GEO_COUNTS_INVALID。最终新增下载/API/命令/账本 **45 passed**，既有受影响工作台/协议/审查/恢复等 **349 passed / 2 skipped**，模型与 GEO 补充 **221 passed**；这些集合有重叠，不相加。两个跳过仅为需显式开启的公网 NCBI 用例，本任务另做了上述真实官方下载。全仓 Ruff 与 mypy **185 源文件**通过。
+
+最后补齐命令变体、文件名内 GSE、指定文件缺失不替换、`到/to` 后含空格绝对目录、失败旧来源重新发现。实现冻结后再次确认无进行中 turn、备份 11 个库，启动最终 Uvicorn **PID 41372 / launcher 26968**。`/health`、`/ready`、`/agent/` 与原文件 API 均 200，v2=true，五个实际 JS/CSS 响应字节与最终构建一致；原数据副本和缓存下载 API SHA-256 一致，0 模型请求保持。浏览器实际确认下载路径、默认折叠轨迹及展开后的两项已完成操作，最后来源卡折叠构建也已完成。用户可以在 `http://127.0.0.1:8000/agent/` 测试，过程不新增统计执行或付费请求。
+
+边界：当前确定性获取面向 GEO 编号/已有数据集文件，未新增任意 URL 下载器；无法唯一定位目标时询问目标或文件名，不能把它说成权限问题。用户另一个聊天同时执行 Task81 清理，必须保留其未提交文件和进度段，不能混入本编号任务提交。用户 `renv/activate.R` 原 SHA-256 和 screenshots 保留。
+
+## Task81 全仓代码清理
+
+用户授权通读项目并删除无用代码，按[独立清理计划](../superpowers/plans/2026-11-28-code-cleanup.md)执行单个 Task81。工作区为 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，起点 `4adc8e4`。结构及引用扫描读取 561 个代码/测试文件、92,609 行，再对删除候选做上下文和动态调用核验；这不是对所有路径正确性的逐行证明。删除 8 个无调用的后端辅助项、ResourcePanel/布局常量及专属测试、旧中台包装器、无用 API 封装/导入/prop/样式和一条重复 E2E mock。21 个代码/测试文件共增加 20 行、删除 153 行，净减少 133 行；保留实际 TaskMonitor 及原有效断言、全部现用入口、迁移、legacy 恢复、R 和复现脚本。后端/前端独立只读差异复核通过。
+
+验证：后端核心 **228 passed / 1 skipped**；相关 API/MCP **21 passed**（5 个既有 OpenAPI 重复 ID 警告）；前端 **51 files / 190 passed**，TypeScript/build 通过，最终 Ruff 与 mypy **185 源文件**通过。删除前后端定向基线为 244 passed / 1 skipped，前端 53 files / 193 passed；移除的 3 项只对应废弃组件/常量/页签，现用监控断言保留。
+
+**全仓门禁尚未全绿：** Playwright 60 passed / 18 failed / 5 skipped；18 失败全部在清理前副本同样复现，涉及旧知识库入口、折叠控件、滚动与字号。完整单元分组为 1151 passed / 5 failed / 2 skipped，期间 Task80.11 继续演进；失败函数随后当前/清理前均为 6 passed，不能将首次全量写成通过。全量合跑曾停滞；集成/评测/e2e 分组 420s 到期停止，实际观察 179 passed / 1 failed，尚未完成集合。唯一聊天工作流失败在保留原路径的清理前对照中同样复现（MODEL_INTERNAL_ERROR 对 DATASET_NOT_SELECTED）。Windows 沙盒 asyncio/socketpair 停滞有 faulthandler 证据；恢复并发两条单独运行在清理前后均通过。真实日志和有效/无效对照区别见计划及 ignored `data/cleanup/`。
+
+起初 Task80.10 的未提交文件由原聊天独立提交为 `e107c90`，并继续修改 Task80.11 的 finalize/geo_context/turns 与测试；本任务没有覆盖或代为提交它们，不重启现用 8000 服务，不 push，不发起付费模型请求。用户 renv 原 SHA-256 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A` 保持一致。全量浏览器测试重生成 root screenshots 下 4 张既有测试截图，本轮未提前备份，已告知用户；截图保留在本地且不提交。下一步仍由原聊天完成 Task80.11；清理不自动领取新编号任务。
+
+
+## 2026-11-28 新版工作台本地测试启动
+
+用户明确要求完成后打开 Agent 自测。本轮在既有 feature worktree 启动已验收实现，未修改实现代码或发送模型测试消息。入口为 `http://127.0.0.1:8000/agent/`，启动时源码提交 `704f6a7`（实现及修复为 `856c820` / `9f858a4`），launcher PID 29676、Uvicorn PID 39684。源码使用本 worktree 的 `src`，重新构建的静态文件为 `frontend/dist`，显式启用 harness v2，R_LIBS 指向既有 R 4.5 项目库；只绑定本机 127.0.0.1。
+
+启动前确认 8000 无监听、原聊天轮次没有进行中状态，对 11 个 SQLite 库做一致性备份。启动后 `/health`、`/ready` 和 `/agent/` 均返回 200，bootstrap 明确返回 `harness_v2_enabled=true`，页面及五个入口资源的 HTTP 字节与本轮构建匹配。核对的 57 张旧表中，仅 schema_version 的预期迁移值发生变化，其余被核对记录不变。备份、启动脚本、PID、日志及检查记录在 ignored `data/task80-9/local-open-20261128`。
+
+已在可见的 in-app browser 打开并保留工作台，现场可见原项目/聊天、Agent 指令入口及已保存的 DeepSeek 模型选择。仅做只读页面确认，未点击发送、探测模型连接或批准统计；后续由用户自行发送测试请求。本次是用户授权的本地测试启动，不代表新增真实供应商质量评测或云端部署，原用户 renv 修改和 screenshots 保留。
+
+## Task80.9 证据绑定回答、公开进度与闭环验收
+
+**独立验收状态（2026-11-25）：已通过。** 实现提交 `856c820` 及正式复审修复 `9f858a4` 均已核对；唯一 Important 已关闭，未发现剩余 Critical/Important。Task80.7–80.9 三个编号任务及整体复盘完成，保留既有功能分支和 worktree，不自动领取下一任务或发布服务。
+
+在既有 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp` 实施本编号任务，起点 `321c40a`。Task80.8 的进入依据为主聊天验收的 `09f0526`、`1844e07`、`321c40a`：完整 439 passed，独立核心 30 passed、恢复 API 18 passed、并发 2 passed；这些数字是交接的既有验收记录。本任务没有重做前两编号任务。
+
+`FactReference` 使用明确的 chat/run/产物 SHA-256/命名字段/行键，拒绝表达式、模型容差和 `checked=true`。只读证据解析先核对 COMPLETED、归属、当前输入/登记脚本及版本，再经 ResearchService.artifact 核对登记文件、非 symlink 与 SHA。同一批操作按唯一 run/文件核验，发布前建立新解析器重新核验，缓存不跨操作或 revision。Clu 固定 `feature_id=12759`、`contrast=BasalvsLP`，从 CSV 命名字段读取，独立读取 contrasts 定义 Basal−LP；负 logFC 只解释为 Basal 相对 LP 更低。FDR 为登记 Law 方法的 TREAT BH，四位有效数字展示合同使用 Decimal，不套用图形比较的 0.005 绝对容差。16 项一致需要 figure-comparisons 和 analysis_summary 两产物的目标、状态与计数相符，不能由 COMPLETED 推出一致。
+
+最后一次无工具响应直接作为受限候选。数值事实由权威字段渲染，自由解释明确标为 `unverified_interpretation`。科研结果结构错误或事实失败最多一次无工具 repair，沿用冻结模型、系统规则与自定义指令，并计入 12 次/120 秒共享预算；HTTP 连接失败、429、无效响应、预算不足或二次失败均保留具体未解决项并显示可核验事实，不公开失败候选。普通闲聊及一般概念讨论保持一次请求；待审批 run 不产生完成事实。初始目标 run 集合随审查记录冻结，repair 和其响应落库后的恢复也不能用同聊天另一运行替换失效引用。
+
+顺序 migration 新增 harness_reviews 和唯一 repair/最终发布约束。审查绑定候选步骤/hash、证据 revision、审查版本与最终展示 hash；取消/删除/证据漂移在发布事务内重读，最终 message、审查及终态一起提交。候选、repair 原文和供应商连续性字段不进入公开 SSE；最终消息为 partial=false，重放中无候选 message.delta。原始候选留在受限账本，普通历史投影排除所有无工具候选，只使用最终公开回答。四个 repair 崩溃窗口及跨运行替换窗口重开同库，保持一次修订、唯一发布。迁移、purge 和双连接发布竞争均有回归。
+
+公开事件记录模型、工具和审查阶段，初审与终审明确区分；初审失败后修订成功不会显示最终 fallback。工具等待批准、失败与已完成状态可重放。工作台增加“继续中断的回答”：只对冻结 v2、WAITING_USER、resumable 且没有 pending_input 的 turn 显示，回滚新轮默认值后仍可使用；请求只带 recovery revision 与幂等请求 ID，错误保留状态可重试，文字输入不代替审批或恢复。原 GEO 卡和消息按原事件顺序保留。
+
+评测清单有 16 个固定轨迹。脚本先严格校验清单，再执行真实隔离 app/持久化服务；输入、Mock 响应、观察、必要事实、实际状态和请求/动作计数均与 trace 比对。修改输入、响应、必要事实或终态会失败；另通过 CLI 传入修改后的复制清单，证明子进程使用指定路径。报告分别给协议、恢复预算、证据展示门禁，记录压缩 12660→936 估算 tokens、重开后重复执行 0、实际错误类型和明确不适用项。legacy 基线实际经普通 API/生产 SDK 的 Mock HTTP 运行：1 次请求、0 repair、turn 版本仍为 legacy；不为不支持的原生协议/科研审查轨迹编造分数。
+
+本任务 TDD 从缺少 claims/finalize 模块的收集红例开始，随后复现反向 Clu、错 FDR/数组次序、极端 Decimal、跨运行 fallback、repair HTTP 故障、终审 SSE 漂移、系统指令丢失、概念讨论额外修订、初审错误展示及恢复入口缺失。切换前完整后端 **568 passed / 2 个显式公网测试跳过**；16 轨迹全部通过，前端及静态门禁通过后才将 Settings 的新轮默认设为 true。旧文本/dict 适配器、旧中断/拒绝和旧压缩语义的夹具显式固定 legacy；新默认 API、legacy 进行中接续及 flag=false 后 v2 恢复仍通过真实 SDK/Mock HTTP 验证。
+
+初始提交 `856c820` 的完整后端为 **648 passed / 2 skipped in 269.78s**，日志在 ignored `data/task80-9/backend-final.txt`；两个跳过均为需显式开启的公网 NCBI 用例。包含计划原集合和实际受影响的工作台/权限/规划回归。独立评测脚本 **16/16**：协议 7/7、恢复预算 5/5、证据展示 4/4，报告为 `data/task80-9/offline-evaluation.json`。前端 **51 files / 189 passed**，TypeScript 与 production build 退出 0；指定 Playwright **10 passed**，包含 1280/390px 的审批、初审/终审展示、刷新恢复和回滚后 v2 继续。Ruff 通过，mypy **183 源文件**通过。普通 JSON 和超限闲聊的一次请求边界另先确认红例再修复；科研问题的破损 JSON 仍需审查。
+
+最终后端命令如下；所有 Python 命令使用 `uv run --offline --no-sync`，R 回归沿用现有 R_LIBS，没有安装依赖或修改用户 renv。
+
+```powershell
+$env:R_LIBS='C:/Users/zake/Desktop/ai_study/bio_agent/.worktrees/bio-agent-mvp/renv/library/windows/R-4.5/x86_64-w64-mingw32'
+uv run --offline --no-sync pytest --import-mode=importlib tests/unit/workbench tests/unit/models tests/unit/geo tests/unit/workflows tests/unit/extensions/test_tool_policy.py tests/unit/llm tests/integration/api/test_harness_chat.py tests/integration/api/test_harness_recovery.py tests/integration/api/test_harness_answers.py tests/integration/api/test_harness_versions.py tests/integration/api/test_workbench_geo_conversation.py tests/integration/api/test_research_workbench.py tests/integration/api/test_workbench_knowledge.py tests/integration/api/test_context_meter.py tests/integration/api/test_jev_routing.py tests/integration/api/test_workbench.py tests/integration/api/test_workbench_tools.py tests/integration/api/test_workbench_analysis.py tests/integration/api/test_workbench_owner_session.py tests/e2e/test_harness_workflow.py tests/e2e/test_extensions_workflow.py -q --tb=short -p no:cacheprovider
+uv run --offline --no-sync python scripts/evaluate_harness.py --cases evals/harness/cases.json --output data/task80-9/offline-evaluation.json
+uv run --offline --no-sync ruff check src tests scripts
+uv run --offline --no-sync mypy src
+npm --prefix frontend run test -- --run
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+npm --prefix frontend run e2e -- harness.spec.ts context-meter.spec.ts research.spec.ts geo-search-restore.spec.ts
+```
+
+当前源代码路径为本 worktree 的 `src`，构建在 `frontend/dist`。**Settings 新建 turn 默认 v2；未发布后台服务**，没有 push 或部署。只读探测本机 8000 未取得响应，因此本轮不声称核验了正在运行的后台版本。此前登记的 Task75 组合快照仅作为历史信息。
+
+统计服务通知、方案准备 rationale 和既有文献回答不伪称通过本数值审查：前者只表达原 run/job 状态，方案文字仍需原审批；文献回答沿用独立引文校验，不能把引文核验解释为统计结论全对。所有自动模型调用为 Mock/MockTransport，不读真实 Key，不使用 Task80.6 的已耗尽额度，不重算统计、不开放任意代码或安装权限。
+
+主聊天 WIP 独立复跑 claims/evidence/finalize、answers/versions/recovery 为 **74 passed in 40.92s**；评测反例单元和真实 CLI 为 **5 passed in 35.14s**。另在 ignored `data/task80-9/parent-real-evidence` 复制历史真实 Law 产物后只读核验并再次复跑，回传 **11 项通过**、0 新统计 job/0 模型请求、原 56 文件哈希不变；Clu 三值与真实 16/16 两产物一致。这些为主聊天回传的额外核对，不替代本任务的可移植 committed 最小 fixture、规定门禁或提交后正式审查。用户 `renv/activate.R` 原 SHA-256 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A` 和 screenshots 保留。
+
+收尾：43 个 Task80.9 文件精确暂存，`git diff --cached --check` 退出 0。适用的 Ruff、JSON、合并标记、大小写、文件大小和私钥扫描 **6 项 hooks 全通过**，YAML/TOML 无适用文件跳过；hooks 暂存并恢复用户 renv 后原哈希一致。检查和提交子进程局部设置 GIT_CONFIG_COUNT=0，没有改全局配置。提交消息为 `feat(Task80.9): 校验科研回答并完成 harness 闭环验收`。工作区预期仅留用户 renv 改动与 screenshots，提交后由主聊天独立审查；不自动领取下一任务。
+
+### Task80.9 正式复审修复：冻结科研审查模式
+
+`856c820` 正式复审指出一个 Important：用户文本没有科研关键词，但首个可识别 AnswerCandidate 已进入科研审查；repair 改成普通错误文字后，旧实现重新分类为普通回答并公开。先补正常生产 SDK/Mock HTTP API 与同 SQLite 关闭重开的反例，真实得到 **2 failed**，两条失败均直接显示错误 plain repair 文本。
+
+首条持久化 review 的 `scientific` 现在与目标 run 集合共同作为根约束。正常 repair 和 saved_final 恢复都显式沿用根模式，不允许通过丢弃 JSON 结构退出科研审查。若旧版本已保存、尚未发布的缓存 review 模式与根模式不一致，会按根模式重新审查；发布事务也重新比较根模式，失配拒绝发布。没有新增 migration、工具权限、模型请求或统计动作。
+
+测试覆盖正常 API、repair 响应已保存后重开、旧版错误 review 已保存但尚未发布三条路径：只有一次 repair、唯一 final，错误 plain 文本不进入消息/SSE/后续历史；输出权威 Clu 摘要及 `ANSWER_SCHEMA_INVALID`。普通 JSON、闲聊及概念讨论的一次请求/零 repair 绿例保持。受影响回归 **404 passed in 86.36s**；独立固定评测 **16/16**（协议 7/7、恢复预算 5/5、证据展示 4/4），日志和报告为 ignored `data/task80-9/review-mode-fix-tests.txt` / `review-mode-fix-evaluation.json`。Ruff 通过，mypy **183 源文件**通过。
+
+```powershell
+uv run --offline --no-sync pytest --import-mode=importlib tests/unit/workbench tests/unit/models tests/integration/api/test_harness_chat.py tests/integration/api/test_harness_answers.py tests/integration/api/test_harness_versions.py tests/integration/api/test_harness_recovery.py tests/e2e/test_harness_workflow.py -q --tb=short -p no:cacheprovider
+uv run --offline --no-sync python scripts/evaluate_harness.py --cases evals/harness/cases.json --output data/task80-9/review-mode-fix-evaluation.json
+uv run --offline --no-sync ruff check src tests scripts
+uv run --offline --no-sync mypy src
+```
+
+此增量没有改前端，前端验证沿用上文 `856c820` 的既有结果；没有部署、push 或付费模型调用。精确暂存本边界的源码、两个测试文件及计划/进度 **5 个文件**，cached diff 检查退出 0，**5 项适用 hooks 通过**、YAML/TOML/JSON 无适用文件跳过。检查与提交仅在子进程设置 GIT_CONFIG_COUNT=0；hooks 恢复后原 renv 哈希一致，screenshots 保留。提交消息为 `fix(Task80.9): 冻结科研审查模式并阻止修订降级`，主聊天增量复审已通过，见下文。
+
+### 主聊天提交后独立验收
+
+固定审查 `321c40a → 856c820` 后发现的科研模式降级问题，已对 `856c820 → 9f858a4` 完成独立增量复审并通过。审查为只读代码与测试断言核对，运行结果由主聊天另行验证，没有把审查者未执行的测试写成实跑。
+
+在最终修复提交上，主聊天运行 `tests/unit/workbench/test_harness_finalize.py`、`tests/integration/api/test_harness_answers.py`、`tests/integration/api/test_harness_versions.py`：**25 passed in 20.97s**；另运行 `tests/unit/workbench/test_harness_evidence.py`：**25 passed in 9.34s**，包含模式冻结、重开与旧缓存反例。两个命令均通过 `uv run --offline --no-sync pytest --import-mode=importlib ... -q --tb=short -p no:cacheprovider` 执行，退出 0。
+
+主聊天再次实际执行评测 CLI，**16/16**，协议 7/7、恢复预算 5/5、证据展示 4/4；报告在 ignored `data/task80-9/parent-final-evaluation.json`，其中 legacy 普通聊天基线为实际 API/SDK Mock HTTP 的 1 请求、0 repair。再次运行历史真实隔离副本脚本，**11 项核验通过**，原 56 文件哈希不变、0 新模型请求、0 新统计 job。Clu 权威值为 logFC `-5.44287688411243`、AveExpr `8.85790690857849`、FDR `2.70387082175472e-06`，两份登记对照产物仍为 16/16；这属于既有真实产物的离线复核，不是新的供应商联调或统计复算。
+
+最终实现提交差异的空白检查退出 0，用户 renv 原哈希一致；全工作区的用户 renv 改动不纳入本任务空白修复。当前为源码新轮默认 v2、旧轮版本冻结，未部署或核验在线后台版本，自由解释仍不作科学正确性证明。本次收尾仅追加验收文档，不改变实现或重新计算科学结果。
+
+### Task80.7—80.9 整体复盘
+
+三项形成一条持久化闭环：请求使用冻结指令及原生配对协议，工具结果和预算由同库账本约束，恢复核验原审批/副作用状态，最终回答再逐字段核对权威产物。压缩和界面都是原记录的派生投影，不把模型摘要、自由解释或聊天 COMPLETED 当统计真值。单次修订、活动时限、未知副作用停止和发布事务共同限制恢复后的额外动作。
+
+离线轨迹与真实 SDK 线载荷验证了工程合同；它们不证明真实供应商解释质量。Ollama 原生工具 ID 的已登记限制继续明确拒绝；知识回答的语义正确性、通用生物学解释和生产部署不在本轮验收结论中。主聊天已完成最终独立验收，Task80.9 后没有自动领取的新编号任务。
+
+## Task80.8 任务记忆、恢复与共享预算
+
+按用户授权继续已批准计划中的单个编号任务。工作区 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，起点 `b78f024`。实现及本轮自动验收完成，**新 harness 仍默认关闭，未发布；下一任务为 Task80.9，须由原聊天独立验收后分派**。没有开始最终科学事实校验、前端进度展示或新默认切换。
+
+当前聊天任务记忆保存目标/约束/确认的原消息索引、操作状态、事件与 revision、证据引用及权威审批/运行状态，不把模型摘要当批准或统计结果。受控证据 ID 绑定聊天、原始记录和 SHA-256；跨聊天、删除、原文变化及非法字段/分页令牌拒绝读取。UTF-8 JSON 页及其工具消息封装均有界，最大 16 KiB，带已读范围、未读标记和 continuation；完整原文保存在同库。MCP 错误/结构校验失败的有界原结果也可追溯，原传输上限不变。
+
+原生压缩按完整 assistant/tool 闭合组替换为带引用的非权威摘要，真正改变发送的 protocol_messages、正文与计量；DeepSeek 实际 SDK/Mock HTTP 验证移除整组而不产生缺 reasoning_content 的残留消息。原始连续性字段留在受限账本，不进入摘要。摘要发布前核对消息、turn、步骤、调用及权威状态快照；并发新增请求的红例已修正。大结果索引在观察落库或启动回填时创建，投影读取不再写索引；同一冻结状态的首次、再次构建 hash 一致。压缩是确定性操作，不另调模型，自动最多尝试一次，无法减少占用时明确拒绝。
+
+同一持久化账本覆盖 route/chat/compact/plan/knowledge/repair 模型请求，SDK 回调及 Jev 实际 HTTP 在网络前预留，主循环限额仍为 **12 次模型请求 / 8 个工具动作 / 120 秒活动时间**。失败、显式重试和重启不清零，SDK 自动重试为 0。异步知识任务显式传入父 turn 预算；GEO 映射准备回调也显式绑定父 turn，仅允许未取消的 WAITING_USER，并持久化单次准备意图、活动时间和 run 发布事务。主循环用单调时钟、每秒持久化活动消耗；异常退出期间未知消耗保守计入。第 13 次真实 Mock HTTP 请求前拒绝，包括 Jev 及知识/GEO 后台入口。
+
+ProgressGuard 连续三次相同规范参数和结果 revision/hash 停止，停止后不额外调用模型。read_only 只表示权限/副作用分类，不表示数据不可变：每次重新读取真实状态，revision 改变可继续；已完成写调用仅在同 turn、同规范参数、同能力 revision 下复用其持久化结果，新调用 ID 仍保留独立结果。内置科研准备没有原子幂等保证，按 external_write 登记；create_run 后绑定失败，无论普通异常还是进程崩溃，都保留 OUTCOME_UNKNOWN 并停止，不再次创建 run。没有新增任意代码执行或包安装。
+
+新增 `POST /api/v1/workbench/turns/{id}/resume`，只接受 expected_revision 与 client_request_id；服务核验所属、修订、取消、预算及原后台状态，重复请求幂等。等待审批者跨重启保留；gateway 使用当前能力 revision、实际参数 hash、conversation/turn 绑定重新消费权威审批行，过期或变化审批零执行。resume 不等于批准科学计划。未开始、未知结果及完成结果分类保留，已保存无工具最终答复在单一事务中唯一发布，不再采样。受控回调先保存观察并补齐同批余项，再终结聊天；启动还会修复已有终态中的未配对记录。后台科研/知识恢复只读取原 run/job/ask，不重复提交统计，聊天取消不伪称科研已取消。
+
+TDD 先运行预算缺失、六个崩溃窗口、证据模块缺失、审批四种错配等红例；独立 WIP 审查补充的非幂等创建、提前终态、GEO 预算绕行、大结果首次投影漂移均复现后修复。另补普通异常未知写入、GEO 取消和重复回调、压缩并发快照红例。正常 API 重开同一 SQLite 覆盖六窗口、重复 resume、有效/过期/变化审批；真实知识服务回调注入后重开恢复，验证原 ask、完整协议且零重采样。扩展回归发现旧方案绑定测试遗漏 Task80.7 的 DeepSeek 独立适配器 Mock，补齐该构造器 Mock，保留全部原断言；不以真实模型验收替代 Mock。
+
+最终验证：**428 passed in 178.31s**（无跳过）；随后增强知识回调重开恢复断言，单项 **1 passed in 8.83s**。Ruff 通过，mypy **181 源文件**通过。没有修改前端，本任务计划未要求重跑前端门禁；Task80.7 的前端记录仍为历史结果。完整后端命令如下，包含计划原集合及实际受影响的 gateway、planner、GEO、工作台分析回归：
+
+```powershell
+$env:R_LIBS='C:/Users/zake/Desktop/ai_study/bio_agent/.worktrees/bio-agent-mvp/renv/library/windows/R-4.5/x86_64-w64-mingw32'
+uv run --offline --no-sync pytest --import-mode=importlib tests/unit/workbench tests/unit/models tests/unit/extensions/test_tool_policy.py tests/unit/llm tests/unit/geo/test_geo_service.py tests/integration/api/test_workbench_analysis.py tests/integration/api/test_harness_chat.py tests/integration/api/test_harness_recovery.py tests/integration/api/test_context_meter.py tests/integration/api/test_jev_routing.py tests/integration/api/test_workbench_knowledge.py tests/integration/api/test_research_workbench.py tests/e2e/test_extensions_workflow.py -q --tb=short -p no:cacheprovider
+uv run --offline --no-sync pytest tests/integration/api/test_workbench_knowledge.py -k native_knowledge_completion -q --tb=short -p no:cacheprovider
+uv run --offline --no-sync ruff check src tests
+uv run --offline --no-sync mypy src
+```
+
+原聊天独立复跑核心预算/记忆/恢复单元与恢复 API 四文件，报告 **30 passed in 15.21s**，并独立核验 renv SHA-256 一致；此为原聊天回传的独立核对结果。
+
+日志在 ignored `data/task80-8/backend-final.txt`。本轮未使用真实 Key、供应商或外部账户额度，未安装包、push、merge 或替换生产服务。未知外部写入仍需人工核实，不能靠 resume 自动重试；Ollama v2 工具协议限制沿用 Task80.7。用户 renv 原哈希 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A` 和未跟踪 screenshots 保留，不纳入提交。
+
+收尾门禁：精确暂存 33 个 Task80.8 文件，cached diff 空白检查通过；Ruff、合并标记、大小写、文件大小和私钥扫描 5 项 hooks 通过，YAML/TOML/JSON 无适用文件而跳过。hooks 暂存/恢复用户 renv 后哈希仍一致；仅在检查子进程设置 GIT_CONFIG_COUNT=0，未改全局配置。工作区保留用户 renv 修改与未跟踪 screenshots。
+
+### Task80.8 正式复审修复：统一接续门禁
+
+原聊天正式复审发现 `09f0526` 的 `/resume` 已阻断未知写入，但 `/responses` 仍可绕过。新增同一 SQLite 关闭/重开的正常 API 红例，真实复现未知写入、模型预算耗尽仍返回 QUEUED，以及拒绝审批仍排队的 3 项失败。现由 `recovery.check_continuation` 统一核对等待状态、取消/删除、未知外部写入及后台准备意图、活动时限/无进展和持久化请求预算；`/resume` 与 `/responses` 共用。`/responses` 在修改审批决策前检查，并在模型准备异步返回后再次检查才接收用户输入。合法未派发的 WAITING 审批可以接续；v2 拒绝审批会撤销该 turn 能力并取消聊天，不再发模型或工具请求。
+
+API 回归保留有效/过期/变更审批原断言，增加普通澄清的未知写入、预算/时间/无进展耗尽、GEO STARTED/OUTCOME_UNKNOWN，以及实际 `_run_plan_action` 已 create_run、绑定 run 和保存科学问题、观察未落库的恢复窗口。检查冲突前审批仍 PENDING、原 pending_input 未消费、零采样/工具调用和无第二次 create_run；拒绝后能力已撤销、CANCELLED。精确结果及提交门禁见下方补记。
+
+修复验证：按上文相同完整后端命令重跑，**437 passed in 183.21s**，日志为 ignored `data/task80-8/backend-responses-fix.txt`；随后追加原问题保留及拒绝能力撤销断言，运行 `uv run --offline --no-sync pytest tests/integration/api/test_harness_recovery.py -k approval_survives -q --tb=short -p no:cacheprovider`，**12 passed in 15.72s**。`uv run --offline --no-sync ruff check src tests` 通过，`uv run --offline --no-sync mypy src` 181 源文件通过。用户 renv 原哈希一致，screenshots 保留；未发布、不推进 Task80.9。
+
+修复提交门禁：精确暂存 5 个文件，cached diff 检查与 5 项适用 hooks 通过，3 项格式文件检查无适用文件跳过；用户 renv 经 hooks 暂存/恢复后 SHA-256 一致，未改全局 Git 配置。
+
+### Task80.8 增量复审修复：响应与后台准备原子互斥
+
+`1844e07` 增量复审确认最后一次外部接续检查与 `accept_response` 写事务之间有 GEO 线程抢占窗口。先新增真实 `/responses` API 的线程 Event 屏障测试，确定性让外部检查返回后、事务开始前后台 `begin_background` 提交 STARTED；红例返回 202/QUEUED（1 failed / 1 passed），确认原检查不具备原子性。现仅在 `WorkbenchStore.accept_response` 同一写事务内、插入用户消息/消费问题/转为 QUEUED 前，对 v2 调用已有共同门禁。与后台 claim 共用 SQLite 事务及实例锁：后台先提交则响应返回 OUTCOME_UNKNOWN、原 pending_input 和消息完整保留、零接续采样；响应先提交则后台因 turn 非 WAITING_USER 拒绝启动。legacy 路径保持原合同。
+
+新增测试同时覆盖两种确定交错，不以预设未知状态代替并发。原科研崩溃窗口 fixture 调整为用户确认入队后再保存写意图，随后调用真实科研准备回调，避免 fixture 自身先触发新门禁；其未知结果及不重执行断言保持。聚焦恢复/工具回归 31 passed in 21.22s，Ruff 和 mypy 181 源文件通过；完整回归和提交门禁结果见补记。
+
+增量修复验证：按本节相同完整后端命令重跑，**439 passed in 184.73s**，日志为 ignored `data/task80-8/backend-response-race-fix.txt`；最终格式整理后 `uv run --offline --no-sync pytest tests/integration/api/test_harness_recovery.py -k serialized -q --tb=short -p no:cacheprovider`，**2 passed in 8.19s**。`uv run --offline --no-sync ruff check src tests` 与 `uv run --offline --no-sync mypy src`（181 源文件）通过。未发布、未推进 Task80.9，用户 renv 哈希与 screenshots 保留。
+
+增量修复提交门禁：精确暂存 4 个文件，cached diff 与 5 项适用 hooks 通过，3 项无适用格式文件跳过；用户 renv 经 hooks 暂存/恢复后原 SHA-256 一致，仅在该子进程设置 GIT_CONFIG_COUNT=0。
+
+## Task80.7 输入快照与原生工具反馈闭环
+
+按用户“ok”执行已批准计划中的单个编号任务。工作区为 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，实现起点 `9bb67b1`。本任务已实现并验收，**新流程仍默认关闭，未发布；下一编号任务为 Task80.8**。不进入 Task80.8–80.9 的完整恢复、全入口预算或最终科学事实审查。
+
+Conversation 增加按聊天保存的 Agent 指令与修订；API 按预期修订比较，UTF-8 上限 8 KiB，可清除；Turn 在创建事务中冻结文本、revision 和 harness_version，重复请求返回原冻结值。前端只在 bootstrap 声明启用 v2 时显示编辑入口，失败保留文本，提示下轮生效；旧 turn 固定 legacy。
+
+新增严格不可变协议、完整流累积和批次验证。拒绝重复键、非有限 JSON、重复调用 ID、超限参数及响应；保留不同 ID 的同参调用。公开聊天 Message 仍为 user/assistant；新模型历史由单独账本按 event seq 投影，保留 assistant.tool_calls 与匹配的 ToolMessage，审批输入位于后续模型答复之前。预览、发送和容量计量共用同一投影，hash 覆盖协议元数据；同一冻结状态才比较 hash，草稿之后权威状态改变时必须改变 hash。没有为组装提示词增加一次模型调用。
+
+Workbench SQLite 顺序 migration 新增步骤、请求和调用表，保存模型层请求快照、hash、控制参数、规范参数摘要、工具 revision、执行状态与结果；生命周期公开事件和记录同事务提交。调用前预留，主循环最多 12 个模型请求、8 个工具动作、120 秒活动时间；重试、失败和审批接续不能重置已保存计数。原 gateway/服务仍负责权限、所属与科学审批。批次等待 MCP 审批时保留余项，批准后先接续原批次；取消/失败结算未开始或结果未知的调用，不伪称成功，不自动重复未知操作。暂停前 Skill 来源可在后续方案中保留。
+
+原生路径接入 read_context、Skills、MCP、GEO 和科研准备的观察反馈；模型前置文本不作为最终答案提前发布。科研准备沿用原服务和审批卡，未自动批准或新增统计入口。最终回答的数值/方向审查与一次修订仍属 Task80.9。本轮账本与实际 SDK HTTP 发送的角色、正文和工具目录逐项核对通过；通用 usage 日志未增加提示词/结果，凭据和协议连续性字段不进入公开 SSE、普通聊天消息或科研 manifest。
+
+三种 SDK 均用本地 MockTransport 检查实际载荷。DeepSeek 非思考和思考模式保留其连续性字段并发送真实 max_tokens 上限，OpenAI-compatible 保留调用/结果 ID。**Ollama 0.6.2 / langchain-ollama 1.1.0 实测丢弃工具 ID**，因此 v2 工具路径在模型请求前明确拒绝 HARNESS_PROTOCOL_UNSUPPORTED；旧聊天保持可用，未静默切换模式或伪称已支持。该能力限制已写入规格和界面错误提示。
+
+协议感知压缩属于 Task80.8，本任务对原生计量明确返回 compression_enabled=false，相关手动压缩 API 返回 HARNESS_COMPACTION_UNAVAILABLE；超限仍拒绝发送。旧压缩器保持原流程。回归发现临时预览 turn 未入库导致查询失败，已修正；旧压缩验收只读取最早 50 个事件，误取旧压缩进度，现按提交前游标和当前 turn 取发送事件。浏览器旧断言的“达到阈值时/后”文案漂移改为等价语义匹配，截图转存本轮 ignored data。
+
+TDD 红例先确认 harness 模块不存在（2 个收集错误），再复现指令缺失/无接续、SDK 连续性与编辑组件缺失、故障调用结算、思考设置、审批历史顺序、Skill provenance 与压缩状态不实。随后逐项实现并转绿。最终完整定向后端 **298 passed / 2 skipped in 53.43s**；跳过的是显式公网 GEO 测试。额外协议/压缩聚焦 **60 passed**，最终实际 SDK/正常 API 快照核对 **2 passed**。前端 **183 passed / 50 files**，TypeScript 和 build 通过；工作台及上下文桌面/窄屏 Playwright **4 passed**。Ruff 通过，mypy **178 源文件**通过。
+
+没有发起真实供应商请求或安装新包。后台统计回归使用现有固定本地夹具，R 包路径指向原 renv library。验收记录位于 ignored `data/task80-7/backend-final.txt`，浏览器截图在 `data/task80-7/browser`；构建位于开发 worktree 的 `frontend/dist`。未操作生产聊天/科研数据，未启动或替换生产服务。原用户 renv 哈希仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，screenshots 保留。提交门禁见收尾补记。
+
+收尾门禁：精确暂存 **35 个任务文件**，`git diff --cached --check` 通过；适用的 Ruff、合并标记、大小写、文件大小和私钥扫描 **5 项 hooks 通过**，YAML/TOML/JSON 因无对应任务文件跳过。pre-commit 暂存并恢复用户 renv 修改成功，核验 SHA-256 不变。仅在该子进程设置 GIT_CONFIG_COUNT=0，未改用户 Git 配置。
+
+## Harness 对照研究与 Task80.7–80.9 计划
+
+用户已同意 harness 原设计，并明确要求继续学习其他优秀 harness 改进计划。本次完成官方资料对照、设计修订与书面实施计划；**尚未修改实现代码，Task80.7–80.9 均未完成，也未发布**。使用既有 `.worktrees/bio-agent-mvp` / `agent/bio-agent-mvp`，起点 `f790b40`。仅修改本节与三份任务文档，保留原 renv 和 screenshots。
+
+研究覆盖 DeepSeek Harness 的步骤/工具协议与失败恢复、Codex App Server 的类型化生命周期、Anthropic 的按需上下文和长任务验收、OpenHands 的单一状态来源与未结算 action，以及 LangGraph 的重执行/副作用边界。结论落实为八项设计改进：确定性上下文组装、完整原生工具配对、可追溯事件、执行状态分类恢复、共享模型请求预算、无进展停止、证据绑定事实展示和失败轨迹评测。不引入这些框架的新依赖或多 Agent，不把框架文档当作本项目性能验证。
+
+材料见[对照研究](../research/2026-11-24-harness-comparison.md)、[修订设计](../superpowers/specs/2026-11-24-harness-loop-design.md)和[实施计划](../superpowers/plans/2026-11-24-harness-loop.md)。分为三个可分别验收的编号任务：**80.7 输入快照与原生工具闭环 → 80.8 任务记忆、恢复与共享预算 → 80.9 回答校验与端到端评测**。前两项用服务端 flag 显式验收，第三项全部门禁通过后才切换新建 turn 默认流程；既有 turn 固定执行版本。三项结束整体复盘。
+
+文档自检：三份新文档的 **6 个本地相对链接**存在，**3 段 Python 示例**通过 AST 解析，**7 段 PowerShell 命令**通过原生 Parser；无 TODO/TBD/FIXME，任务编号恰为 80.7/80.8/80.9，实现复选框均未勾选。示例只做语法检查，未执行其未来代码；没有运行实现测试、调用真实模型或安装包。验证记录位于 ignored `data/task80-7/plan-validation.json`。提交门禁以收尾补记为准。
+
+**计划交付时下一编号任务为 Task80.7（已在上文完成）**。本次不重新申请相同设计批准；新的付费真实模型验收仍需单独预算。Task80.6 的十次模型尝试额度已经用完。
+
+计划收尾：精确暂存四份文档，`git diff --cached --check` 通过；pre-commit 的合并标记、大小写、文件大小和私钥扫描 **4 项通过**，Ruff/YAML/TOML/JSON 因无适用文件跳过。仅在检查子进程设置临时 GIT_CONFIG_COUNT=0，原 renv 经 hooks 暂存/恢复后的 SHA-256 仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。
+
+## Task80.6 真实模型论文复现与缺包安装
+
+用户授权真实模型最多 10 次请求、10 元，并在看到九样本、三 lane、limma-voom/CAMERA 与 16 项对照的具体方案后批准统计。使用已保存的 `deepseek-flash` 配置和系统凭据，通过正常聊天 API 完成论文评估、论文准备动作及真实结果解释。来源由外部文献检索核实并提供给 Agent，使用已登记的 Law 正式 v2，DOI `10.12688/f1000research.9005.2`。这是固定论文执行适配器的真实联调。检索第一轮 GEO 目录返回零条，模型随后依据提供的来源评估论文。现有文献搜索和任意论文方法适配的完整自主能力仍需后续独立建设。[论文 v2](https://f1000research.com/articles/5-1408/v2) · [作者补充资料](https://bioinf.wehi.edu.au/folders/limmaWorkflow/)
+
+本轮隔离目录从空缓存实际取得六份公开来源，包括 GSE63310 counts、WEHI 基因集、两份历史注释库及作者 MD/MDS 数据。逐一核验原始 SHA-256。审批前无统计参数文件，批准当前摘要后完成唯一的本轮科研运行 `f24192d7-28da-59a2-903b-cc236176d723`。**16/16** 登记目标在原定精度、容差及区间内通过，**45 个产物**全部重新读取并核对哈希。27,179 个输入基因保留 14,165，Figure 5 四区为 726、861、2,409、10,169。Clu 的 BasalvsLP log2FC 为 **−5.4428768841**，平均 log-CPM 为 **8.8579069086**，BH FDR 为 **2.7038708218e-6**。MD 坐标、P、FDR、样本计数及作者 MDS 坐标的不一致数均为 0，CAMERA 排名核对通过。
+
+本机 R 4.5.2、edgeR 4.8.2、limma 3.66.0 执行统计，版本与论文年代不同。登记实现固定原 voom span 和各图 prior。报告保留网页与历史注释之间的 **395 个符号、54 个染色体标签差异**，并注明 Figure 8 轴方向及本地交互图渲染差异。16 项通过只覆盖登记的数值与图表判据。没有开展 FASTQ 比对或对原生物学结论作独立实验验证。
+
+按用户要求安装缺少的 Glimma，使用 R 4.5 对应的官方 Bioconductor 3.22 Windows 包 `Glimma_2.20.0.zip`，约 8 MB。安装到 ignored `data/task80-6/r-library`，MD5 和实际加载验证通过。本轮统计执行器沿用原登记的本地交互图渲染，新增 Glimma 在统计完成后用于环境补齐。安装器仍由本轮维护脚本执行，Agent 自主调用包安装器的动作尚未接入。官方配置文件读取曾超时，安装随后成功。
+
+真实联调暴露两处实现问题。未选 GEO 时，模型没有收到完整科研能力目录。大型结果摘要按字符截断，且 Clu 三项数组缺少字段名。先复现失败测试，再修改正常聊天上下文，让实际能力在选来源前可见，精简图表重复描述并保留完整 JSON 与全部检查，为 Clu 增加命名字段。真实模型复核后更正旧的 DESeq2 能力限制说法及 Clu 数值读序。对分组高低的额外解释仍出现方向错误，独立读取 metadata 与实际结果 CSV 后向同一真实 Agent 提供证据并纠正。保留此前错误回复用于审计，最终解释不能替代结构化结果校验。
+
+预算记录包含 **10 次模型调用尝试，6 次成功**。9 次请求在 HTTP 审计中预留，另 1 次在输出字段核验时被本地拒绝，4 次失败均未取得供应商响应。成功调用总输入 **69,368 tokens**、输出 **6,234 tokens**。按官方 Flash 峰值非缓存价格保守估算为 **0.0282912 USD**，审计按每美元 10 元保守换算、字节上界预留总计 **1.250802 元**，低于用户 10 元预算。未查询账户实际扣费。早期审计处理混淆 `max_tokens` 与 SDK 的 `max_completion_tokens`，修正后使用未改写的原生产载荷。[官方价格](https://api-docs.deepseek.com/quick_start/pricing/)
+
+隔离证据位于 ignored `data/task80-6/live`，包括 `acceptance.json`、`request-ledger.json`、`budget-summary.json`、`usage.json`、`messages.json`、`corrected-interpretation.md` 及 `artifacts/report.html`。能力缺失红例 **1 failed**，完整摘要红例 **1 failed**，修复后完整后端 **313 passed / 2 skipped**，Ruff 和 mypy 172 源文件通过。未改前端，本轮未发布。8000 首查没有监听，实际验收由开发 worktree 源码的隔离 ASGI TestClient 完成，原生产数据未参与写入验收。保留原用户 renv 改动与 screenshots。下一步为父聊天独立审查本次真实验收和解释可靠性。
+
+精确暂存六个任务文件，适用 pre-commit 五项钩子及 cached diff 检查通过。首次钩子受临时 `GIT_CONFIG_VALUE_0` 空值继承问题影响，恢复补丁也被阻断。按仓库 CRLF 模式恢复补丁后，原 `renv/activate.R` SHA-256 仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。仅在检查和提交子进程中移除损坏的临时配置计数，复跑全部适用钩子通过。
+
+## Task80.5 对话式数据准备与科研审批
+
+按 [Task80.5 计划](../superpowers/plans/2026-11-23-task80-5-conversational-research.md) 开发。聊天保留研究问题和用户选定的数据集。GEO 检索、来源目录、下载与检查能向同一轮模型提供已保存的证据。用户选择后可以直接获取合适文件，确认样本映射时再核验原始 counts、样本和分组。下载每次记录原文件、来源、字节数、SHA-256 与检查范围。继续沿用 Task80.4 的简洁结果和固定时间线位置。
+
+聊天从本机登记表和运行环境读取方法、必需输入及 R/Python 包版本。科研草案绑定当前轮次和用户消息、方法参数、实际来源及输入哈希、样本映射和 R 包版本。用户可修订或暂停待审草案。已有审批接口在提交固定执行器前重新检查状态、摘要、输入和环境。VCF 和 edgeR 使用现有 ResearchService。已有 DESeq2 审批与统计入口保留。已完成运行的实际结构化摘要及产物供后续聊天解释。
+
+红灯确认旧聊天停在下载确认、缺少科研动作、文件卡仍限制非 counts，并发现两个既有 GEO 哈希分别用于请求去重和发布时选择合同。样本映射后的方案准备改为按原发布合同重新计算映射摘要。真实公开下载从正常聊天发起，模型为 Mock。GSE60450 的官方 SOFT 共 **6,986,139 字节**，原文件 SHA-256 为 `d5e963e35b8bc972660075414c808edc00731c48f84e48832ded275b7afb3bf8`，下载与重新读取一致。在线检查首 **131,072 字节**并识别研究标题，验收脚本独立从完整文件核对 **12 条样本记录**。官方表达 counts 附件的 HTTPS 重定向到 FTP 主机后返回 **HTTP 403**。本次真实下载证据覆盖 SOFT 元数据。证据位于 ignored `data/task80-5/public-geo-soft.json`。[GEO 记录](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE60450)
+
+隔离审批验收使用固定 VCF 与六样本 bulk RNA-seq 夹具及本机 R 4.5.2。审批前没有创建参数文件，过期审批、跨聊天读取、原文件变化、包环境变化与重复批准均按相应边界处理。VCF 批准后报告 2 条输入、保留 1 条，并在聊天中引用真实结果。edgeR 4.8.2 获批后完成 AD 相对 Control 的比较，在 200 个已检验基因中发现 2 个显著基因。基准 `GENE_001` 的 log2FC 为 **+4.1593**，BH FDR 为 **2.62e-70**。审批与数值提取位于 ignored `data/task80-5/genome-approval.json` 和 `edger-approval.json`。
+
+本任务未发布。当前 8000 仍由 PID **59536** 监听，健康检查 200，实际返回的 Agent HTML 与 Task75 组合快照匹配。现有源码是 `data/task75/site_release/release-combined/src`，静态目录是该快照的 `frontend/dist`。Task80.5 的隔离构建位于 ignored `data/task80-5/acceptance-dist-final`。原生产聊天、知识库和统计记录未用于写入验收。下一步由父聊天独立审查 Task80.5。
+
+红灯分别为 GEO 同轮下载 **1 failed / 3 passed**、聊天科研动作 **1 failed / 4 passed**、前端文件卡 **3 failed / 1 passed** 和 GEO 映射进入 edgeR 草案 **1 failed**。最终完整后端 **312 passed / 2 skipped**。两个跳过用例是显式开启的网络测试，SOFT 独立实测 **1 passed**，表达附件试跑记录为 HTTP 403。前端 **178 passed / 49 files**，定向 Playwright **7 passed**。Ruff、mypy 172 源文件、R 探针解析、TypeScript 与隔离生产构建通过。Windows 下使用本机已安装的离线 uv 环境，检查原未提交文件时保留 `renv/activate.R` 和 `screenshots/`。
+
+收尾只暂存 41 个任务文件。适用的 5 项 pre-commit 钩子及 `git diff --cached --check` 通过，3 项无对应 YAML、TOML 或 JSON 文件而跳过。原 `renv/activate.R` 的 SHA-256 仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。
+
+### Task80.3–80.5 整体复盘
+
+开放文件检查提供数据尺度和格式证据，GEO 时间线把候选、用户选择和检查回复保留在各自的交互位置。新聊天流程延续这些证据进入实际方法与审批。验收已贯通公开元数据和本地统计两条路径。GSE60450 表达附件的当前网络限制仍需独立复核。隔离测试使用 Mock 模型，真实供应商的文件选择与方法建议质量留待批准预算后验证。
+
+## Task80.4 GEO 简洁列表与同轮回复顺序
+
+用户反馈长摘要列表常驻底部，新回答出现在框上方。按[本任务计划](../superpowers/plans/2026-11-23-task80-4-geo-chat-layout.md)修复。现场原聊天确认同一个 turn 在 GEO 搜索后被多次接续，旧实现取 turn 最后一条消息作为资源锚点，导致搜索框随新答复下移。之前跨轮次排序测试未覆盖此路径。
+
+结果以 GSE 编号链接、标题、物种和样本数展示，平台与原文摘要可展开查看。资源锚点固定在该 turn 第一次用户交互段，继续提问后历史搜索自动收起，可重新展开。来源文件的锚点共用同一规则。无可确认归属的旧搜索在已有聊天中默认收起。保留聊天序号选择、元数据检查、分页与后续原审批。
+
+最初定向 **2 failed / 6 passed**，另直接验证同轮顺序红例 **1 failed / 2 passed**。修复后相关 **29 passed**，全量前端 **176 passed / 48 files**，最终同轮接续及重新挂载恢复补验 **8 passed**。TypeScript 与独立生产构建通过。发布包以当前现场提交 e75f422 的前端加本任务五个文件构建，当时 Task75 待独立审查。实现提交 `53c3fe7` 后完成静态发布。13 个新静态文件 HTTP 哈希完全一致，保留旧哈希资源供已打开页面继续读取；11 个数据库 / 58 张表的行数及内容哈希与发布前备份一致。原服务 PID 7104 继续运行发布后台快照。实际在用静态目录为 `data/task80-3/release/frontend/dist`，前端源码基线 e75f422 加本任务五个文件，未一并发布 Task75。通过用户当前 in-app browser 在原聊天验证收起旧结果、展开简洁候选与返回最新答复。实际 DOM 末尾顺序为两条原搜索助手消息、GEO 结果、用户选择、最新回答。截图和核验记录在 ignored `data/task80-4`。首次 HTML 原子替换受 PowerShell 空字符串备份参数影响失败，提供明确备份路径后完成。pre-commit 原适用规则及 cached diff 检查通过。Task80.4 本轮止于已验证的静态发布。
+
+## Task75 知识库自动入库与评测
+
+Task74 接通的是 Agent 对话路由。Task75 按[实施计划](../superpowers/plans/2026-11-23-task75-knowledge-assessment.md)改造独立知识库主页，提供导入并评测、仅入库和直接评测已索引文献。PDF 自动走现有解析、结构分块与向量索引，运行持久化。题集支持可选 SHA-256、PDF 页及唯一原文摘录定位。使用者先导入已有问答，也可下载合成模板。保留文章、Wiki 和知识库管理入口。
+
+检索按本场冻结文献及版本运行。报告分别展示索引覆盖、文档级 Recall@6/MRR@6、评审维度与分母。逐题可核对参考、真实候选、发给模型的实际片段、引用与评审理由。参考只进入评审请求。预算、调用预留、取消、共享索引和结果未知的恢复按持久状态处理。修复旧在线 Agent 评测 `max_tokens/options` 的兼容问题，并检查 DeepSeek 与 Ollama 的 Mock 线载荷。
+
+红灯记录为初始后端 3 failed、主页 1 failed / 1 passed。最终知识库单元 **160 passed in 63.08s**，模型、中台与 API 回归 **160 passed in 34.12s**，Vitest **174 passed / 48 files**，Playwright **8 passed / 1 skipped**。原光学解析浏览器场景需要专用本机文献服务，本轮使用合成 PDF、Mock HTTP 与本机向量库验证。后端有 5 条原矩阵路由 OpenAPI 重复 ID 警告。Ruff、mypy 171 源文件、TypeScript 与隔离构建通过。最终静态文件在 ignored `data/task75/acceptance-dist`，桌面与窄屏截图在 `data/task75/ui`。未调用真实模型、未使用生产论文测试。
+
+已完成独立审查与 8000 现场验收。父聊天对 `fba58a6` 独立运行相关后端 **105 passed in 20.66s**，另通过实际本机向量索引与双模型 Mock 探针。由于旧服务刚完成 Task80.4 静态发布，最终从包含两项实现的 `53c3fe7` 导出 `data/task75/site_release/release-combined`。该快照后端与 `fba58a6` 相同，前端全套 **176 passed / 48 files**，TypeScript 与生产构建通过。Task80.4 收尾 `fb6e9a5` 仅含文档。
+
+按 Task80.4 发布后的现场重新验证与备份，确认执行及等待任务为 0。旧 launcher/server **29792/7104**，切换后 **13240/59536**。新进程沿用原配置和生产数据根。生产 **11 库**，原 **58 表**逐表行数和内容哈希一致，仅知识库新增两个空评测表。13 个静态文件实际 HTTP 哈希匹配，题集模板与评测空态验证通过。父聊天另逐字节核对组合快照 312 个源码文件与提交，独立验证 13 个 HTTP 文件，以及原 58 表的摘要与两张新增表的空态。
+
+真实 Chrome 在 1280/390px 通过首页、评测入口、文章和 Wiki 入口、5 条现有原文链接和布局核验。原文 PDF 的只读请求返回 200 与 PDF 文件头，现场没有已存带引用问答，因此旧问答逐条引用验证仍以工程回归为准。发布验证无写请求、无外部请求、无模型或统计运行。首次切换的启动路径保护识别出 Windows 斜杠写法差异，停服前退出。规范化路径后切换成功。备份、PID、资产和浏览器记录位于 ignored `data/task75/site_release`，父聊天独立资产记录位于 `data/task75/parent-live-http.json`。保留原未提交 `renv/activate.R` 与 `screenshots/`。
+
+### Task73–75 整体复盘
+
+Task73 的有界批量嵌入建立了可重复的本地基线，现有热路径未证明明显提速。Task74 验证了路由归属、兜底与审批边界，真实 Jev 分类质量待校准。Task75 固定当前检索策略及可复核评分合同，合成测试验证工程闭环，真实论文问答质量仍待正式题集。保留原召回、重排和证据选择对照为 Task75.1。下一阶段由项目构建正式参考题集，先冻结文献和人工参考，再开展 Task75.1 对照。当前停在 Task75。
+
+## Task80.3 文字讨论与开放文件检查
+
+用户确认覆盖纯文字生信讨论、实验及分析方案评估、已有结果解释、按目标检索数据与准备方案。统计执行前要求用户确认，关键信息有歧义时先询问。按[本任务计划](../superpowers/plans/2026-11-23-task80-3-input-inspection.md)修正聊天中的旧能力说明，区分当前聊天动作与分析面板已有执行器，避免将 DESeq2 输入合同当作整个平台的范围。
+
+文件入口取消扩展名筛选。文本表按内容识别逗号、制表符、分号、竖线及 gzip 压缩，保留原表头并给出确定性检查与后续建议。文件无法解析时保存检查结论，PDF、ZIP、Matrix Market、VCF 提供相应读取路径建议，普通文字提供有限预览。当前聊天读取最近上传文件的检查摘要、哈希与明确标记的有界预览，其他聊天不读取该文件。统计执行继续核验来源、样本映射和方法适用条件。生成检查追问时保留用户已有草稿。DESeq2 配置在检查后按需展开，实际结果摘要增加基于 QC 的后续建议。
+
+最初后端输入检查 **9 failed**，前端 **1 failed / 5 passed**，结果建议 **1 failed**。最终独立基线快照完整后端 **83 passed in 356.64s**，前端 **31 passed**，1280、390、320px Playwright **3 passed**，Ruff、mypy **166 文件**、TypeScript 与生产构建通过。外部模型均为 Mock，未验证真实供应商回复质量。扩大共享工作树回归的 **32 passed / 1 failed** 来自另一任务编辑中的 assessment 模块导入错误，随后在独立快照验收通过。沙箱 uv 缓存及 Vite 启动受限后使用本机权限重跑。行尾暂存已按 LF 规范校正并保存原暂存备份。
+
+发布前备份当前 **11 库 / 58 表**及静态文件，活跃任务为 0。已从提交 `e75f422` 导出独立发布快照，核对实现文件与验收快照逐字节一致后更新原 8000 服务。launcher PID **29792**、server PID **7104**。`PYTHONPATH` 指向 ignored `data/task80-3/release/src`，页面静态文件位于该快照的 `frontend/dist`；以后重启或发布需注意当前运行源码路径。现场 **13 个静态文件 HTTP 哈希一致**，11 库 / 58 表的行数与内容哈希和备份完全一致。真实 Chrome 在 1280px 与 390px 打开原聊天，确认文件选择器无扩展名筛选、文字草稿可输入，无页面错误及写请求。首轮只读脚本因项目与聊天同名定位超时，限定聊天列表后通过。启动保留本机 R locale 与包构建版本提示，未触发新的模型请求或统计分析。证据和备份在 ignored `data/task80-3`。无法直接读取的二进制格式目前提供识别与读取建议，尚不包含通用二进制全文解析。后续知识路线继续 Task75。原 `renv/activate.R` SHA-256 仍为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，其他在途文件保留。
+
+## Task80.2 具体任务名称与真实步骤进度
+
+用户进一步指出列表只有“Bio-Agent 分析流程”，无法理解任务内容及正在运行的步骤。按[Task80.2 计划](../superpowers/plans/2026-11-23-task80-2-task-progress.md)交付具体方法/比较或论文名称、项目/聊天上下文、当前步骤、完成步数与逐步详情。RAG 提供资料及知识库显示名，工作流读取原计划标题和已持久步骤，DESeq2 记录使用已保存比较方向。首页近期任务共用名称与步骤。中台类别保留为辅助信息。
+
+固定 R 执行器在真实操作边界记录 ID 与 UTC 时间，Python 在输入核验及报告发布边界记录事件。事件使用有界 JSONL，按登记顺序与时区校验，未写完末行等待下次刷新。科研运行区分实际进行、完成、失败、中断和未开始，完成数依据已结束步骤计算。可选通路、签名注释及基因空间统计随计划纳入步骤。新日志加入已发布产物与 manifest 哈希。旧运行保持原保存的完成信息及产物数，详情说明分步时间未保存。工作流各步已有状态可读，未知的分步时间保留空值。
+
+实现前 API **5 failed / 5 passed**，新增进度模块缺失导致 1 个预期收集错误，前端 **1 failed / 6 passed**。收尾另补出重存观测记录的红例，发现派生计数进入持久字段后无法按严格合同重读，修正为运行 JSON 排除进度视图，读取时从事件派生。最终中台 API、步骤合同、状态映射及工作流回归 **65 passed**；全部真实 R 科研回归 **12 passed**，逐例确认完成的阶段序列完整。Vitest **172 passed / 48 files**，桌面/手机中台进度刷新及原科研审批流程 Playwright **6 passed**，Ruff、mypy **165 文件**、TypeScript、独立 Vite 构建与 R 解析通过。R 解析初次受沙箱影响在 stats 命名空间加载失败，完整本机环境重跑通过并保留本机 renv/locale/包构建版本提示。
+
+独立公开数据回归复用已验收的 Law v2 输入，使用测试审批而非原工作区运行。记录完整 **14 个阶段**，轮询中台可见实际 Figure 操作；**16/16 数值对照通过**，新增步骤日志后 **45 个产物**下载成功。证据在 ignored `data/task80-2/paper-acceptance/acceptance.json`。原方法参数与统计实现按既有数值验收核对。
+
+发布前确认无活跃任务，备份当前 **11 库 / 58 表**及静态文件，更新同一 8000 服务。首次发布 launcher PID 58284、server PID 22908。重存修正的收尾保护检测到新增 2 轮聊天、4 条消息及 2 条用量，保留服务后在独立 `live-final` 目录备份最新状态。再次确认空闲并核对最新哈希后重载，最终 launcher PID 33680、server PID 57120。发布后最新基线的所有表行数与内容哈希完全一致。真实 Chrome 核对 10 条科研任务的具体名称、项目/聊天、完成步骤与产物信息，刷新及手机布局通过。13 个静态文件 HTTP 哈希吻合，原论文 14 面板报告可读，验收写请求与页面错误均为 0。证据与截图位于 ignored `data/task80-2/live`，最新数据库备份在 `data/task80-2/live-final`。原 Task80.1 记录的两项在线评测兼容性失败继续独立跟踪。
+
+收尾核对原 `renv/activate.R` SHA-256 为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。适用 pre-commit、精确文件清单与提交结果以 Git 收尾证据为准。本轮止于 Task80.2，后续知识路线继续 Task75。
+
+## Task80.1 中台与 Agent 任务接通及统一现场
+
+用户反馈新页面为空且 Agent 任务未在中台显示。现场确认原 8000 无监听，8342 使用独立验收数据库。中台 snapshot 原只读取 RunRepository 和 RAG，遗漏 ResearchService 与 WorkflowStore。按[Task80.1 单任务计划](../superpowers/plans/2026-11-23-task80-1-control-center-integration.md)增加 `research` 和 `workflow` 两个只读来源，工作流只展示最新修订，首页指标覆盖三类 Agent 任务。详情保留来源记录证据语义，各来源故障独立显示。重新打开分析面板时收起新建表单，首屏展示既有历史和运行结果。
+
+实现前后端 **6 failed / 4 passed**，前端 **2 failed / 8 passed**，均复现任务遗漏、标签或指标错误。另两项桌面/手机浏览器红灯复现历史首屏可见比例为 0。修复后直接受影响的中台 API、状态映射及工作流回归 **60 passed**，Vitest **171 passed / 48 files**，桌面与手机端中台/科研流程 Playwright **4 passed**。Ruff、mypy（163 文件）、TypeScript 和独立 Vite 构建通过。沙箱测试在启动阶段停滞后中止，完整本地权限重跑取得上述结果。默认 pytest 的同名模块收集冲突通过 `--import-mode=importlib` 处理。
+
+扩大运行中台全目录时得到 **91 passed / 2 failed**。两项失败均为已有在线 Agent 评测的 InputBoundModel 不接受聊天层传入的 `max_tokens` 或 `options`。使用 `git archive HEAD` 提取修复前源码，在独立目录重跑原两例，同样 **2 failed**。记录于 ignored `data/task80-1/baseline-evaluation.log`。该兼容性问题仍待后续编号处理，任务可见性与本次只读现场验收已通过。
+
+现场发布前备份原 **10 个数据库 / 54 张表**及旧静态文件，确认活跃任务为 0。将 Task70、79、80 的 **3 个验收项目 / 10 条完成记录**按原 ID 导入原工作区，保留审批及逐文件哈希。导入项目分别为 Public RNA-seq verification、Task 79 公开数据验收、Task 80 论文逐图验收，其中 Task70 同时含合成输入的批次校正验收。恢复统一 [8000 中台](http://127.0.0.1:8000/control-center/) 与 Agent、知识库，launcher PID 26348，server PID 60312。启动后 **11 库 / 58 表**，原有各表的所有行逐行哈希一致，项目和聊天各增加 3 条。所有已存科研产物下载 SHA-256 核验通过。
+
+真实 Chrome 验收读取到 **8 个项目、1 个知识库、5 份资料、3 个模型配置**。中台可按来源筛选 10 条完成的科研流程，包含 Law v2；从中台进入 Agent、重载历史、打开 14 面板报告以及原知识库选择均通过，13 个最终静态文件逐项 HTTP 哈希一致。验收页面写请求与浏览器错误均为 0。首两轮现场脚本分别遇到异步指标占位值及将原生 option 当成可见文本的问题，修正脚本后完成最终验收。截图、数据库备份、导入清单及 `browser-acceptance.json` 位于 ignored `data/task80-1/live`。R 启动预检保留本机 locale 及包构建版本警告，统计执行结果沿用原任务已验收记录。
+
+原 `renv/activate.R` 收尾 SHA-256 为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`。精确暂存、适用 pre-commit 与 cached 检查的提交证据见 Git。后续论文知识路线继续 Task75，新增工具路线按原编号安排；本次止于 Task80.1 现场修复。
+
+## Task80 Law 等 RNAseq123 正式 v2 逐图复现
+
+工作台可按 DOI `10.12688/f1000research.9005.2` 查看正式 v2 的逐图计划。准备原数据后需要人工审批。固定 R 流程从 GSE63310 的 9 个作者样本及三个测序 lane 开始，产出全部 8 幅图的 14 张静态面板、两份可离线打开的交互图及样本、设计阵、voom、差异和 CAMERA 表。审批摘要绑定准备输入、R 与 Python 实现、逐图判定配置和交互脚本。[实施计划](../superpowers/plans/2026-11-20-task80-law-rnaseq123-reproduction.md) · [正式 v2](https://f1000research.com/articles/5-1408/v2)
+
+最终 Chrome 从空缓存实际取得 GEO counts、WEHI 基因集、两个历史 Bioconductor 注释库和两份作者对照数据，验证 6 个来源哈希。待审期间报告 404，旧审批摘要 409。人工批准后 **16/16 项对照通过**，导出 **44 个产物**并逐一核对下载 SHA-256。刷新可从历史打开报告，断网浏览器能操作两份下载后的 HTML。27,179 个原始基因中保留 14,165，Figure 5 四区为 726、861、2,409、10,169。Figure 6 Clu 的 log2FC 为 −5.442877，BH FDR 为 2.7039e-6。MD 的 56,660 个统计值、127,485 个样本值及 MDS 的 72 个坐标按作者精度逐项吻合。三组 CAMERA 各前五名与原文吻合。
+
+R 4.5.2、edgeR 4.8.2 和 limma 3.66.0 使用旧版 voom 的固定 0.5 span。Figure 3 按 PDF 锚点使用 prior 0.25，作者在线 MDS 数据以 prior 2 核对。Figure 6 依据历史 Bioconductor 注释和 PDF log-CPM 重新绘制，交互页面可切换到作者线上数据的原始 count 标度。线上注释按 Entrez 对齐后有 395 个符号、54 个染色体标签与原版不同，报告保留此差异。新版 Figure 8 的轴从负到正，方向标签与统计量一致。配置包含每个面板的比较精度，报告区分该处渲染差异与数值证据。
+
+后端回归 **37 passed**，Vitest **169 passed**，1280px 和 390px 浏览器回归 **2 passed**。Ruff、mypy（163 文件）、R 解析、锁文件版本核验及 TypeScript/Vite 隔离构建通过。初始 DOI 红例返回 422。旧式 WEHI `x-gzip` 传输的两项红例在有界解码与校验后转绿。首轮浏览器离线演练遇到 Y 维度选择器歧义，改用精确控件名并在最终空缓存运行中重验。报告和证据保存在 ignored `data/task80`，隔离预览项目「Task 80 论文逐图验收」位于 [8342](http://127.0.0.1:8342/agent/)。本任务到固定版本的整篇图版验收，后续论文可按编号逐一登记。
+
+[逐图报告](http://127.0.0.1:8342/api/v1/workbench/conversations/8154a16f-4a12-4b10-a0ec-d588c93256bf/research/0dbb421c-7fcc-4313-8961-ba1556575f32/artifacts/report.html) · [比较 JSON](http://127.0.0.1:8342/api/v1/workbench/conversations/8154a16f-4a12-4b10-a0ec-d588c93256bf/research/0dbb421c-7fcc-4313-8961-ba1556575f32/artifacts/figure-comparisons.json)
+
+## Task74 TypeSafe Jev 意图路由
+
+按[本轮实施计划](../superpowers/plans/2026-11-20-task74-jev-routing.md)接入正常 Agent 发送入口。设置「模型与 API」可管理独立 TypeSafe 凭据、开关和固定版本。配置默认关闭。对启用的合格新 turn，判定论文、当前聊天学习回顾和执行三个轴，记录实际采用的路线、原因、概率、模型版本和固定知识范围。关闭、未配置及供应商故障沿原路由。每轮外呼最多一次，取消传播到 HTTP。轮换用版本化引用，配置 owner 的事务从同一版本读取型号与凭据。SQLite 提交失败保留原密钥，旧引用清理可重试。
+
+文献分支使用选定库、索引版本或证据包。明确要求比较论文再草拟计划时，同一轮先给出已核验引用，再复用原冻结包或从本轮实际引用派生有界方法包，走原工作流规划与审批。原选项和冻结字段保留。来源失效阻断草案发布或新草案的首次批准。缺资料和未交付子意图在聊天中显示。个人回顾限当前聊天的可见记录。统计执行仍要人工审批。
+
+实施前得到 3 个预期 API 红灯（设置 404、两条正常发送未生成知识卡）及 1 个前端路由状态红灯。最终离线后端定向及回归 **282 passed**，包括独立配置库与工作台库、提交故障、在途轮换、取消/重启/重送、GEO、MCP 恢复、文献卡与草案、来源撤销及既有真实 DESeq2 回归。前端 Vitest **169 passed / 48 files**（2 workers），Playwright **8 passed**（1280px 与 390px），Ruff、mypy **161 个源文件**、TypeScript/Vite 隔离生产构建通过。默认并发前端测试出现一次侧栏用例失步，串行控制负载后全量通过。一次后端全回归遇到 GEO 排队超时，独立重跑全量通过。
+
+真实 Jev 分类准确率、阈值和账单待实测。测试使用合成文本、内存凭据库和 Mock HTTP。保留 Task79 提交及工作树中其它路线的在途改动。父聊天独立验收结果见下段，论文知识路线的下一编号为 Task75。
+
+父聊天已对实现提交 `a4a873f` 独立验收。审阅实际HTTP合同、配置与工作台的数据库边界、版本化凭据、路由分派、派生方法证据和审批回源，指导修正了数据库连接/行类型接缝及自定义API地址。独立运行Jev合同、凭据事务、路由策略、正常发送和原工作台知识库测试，结果 **67 passed in 34.63s**，`git show --check a4a873f`退出0。适用前端/静态/构建与pre-commit结果见本任务执行记录。接受Task74工程交付，真实TypeSafe分类质量与阈值仍待有界实测，开发版尚未发布到现有服务。原renv哈希保持 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，其他科研路线在途改动保留。本聊天停在Task74，下一Task75按一次一个编号执行，75后进行73–75整体复盘。
+
+## Task79 多组学工作台与公开数据
+
+按[本轮实施计划](../superpowers/plans/2026-11-20-task79-multiomics-workbench.md)交付 10x Visium 单切片、定量蛋白质组双组 limma、已有 VCF 描述性质控和公开数据发现。新流程沿用人工审批，审批摘要绑定输入及固定 R 模块的哈希。自动导入另绑定公开来源、处理方式和下载哈希。已知来源的 10x 及蛋白数据也可整理后上传，手动准备过程和输入哈希记录在验收证据中。直接导入当前使用 Ensembl release/115 的人类示例。GEO 实际返回 GSE60450。PRIDE 现场代理 TLS 握手超时，工作台显示目录暂不可达并保留 PXD000561 已核对条目和上传入口，响应解析与降级另由 Mock 验证。
+
+在 R 4.5.2 和隔离本机浏览器实跑以下三个公开案例。审批前产物请求返回 404，审批后逐项核对了下载哈希。重新打开工作台后，从历史恢复三份报告。
+
+- 从目录选中并直接导入 Ensembl 人类 GRCh38 VCF。173 个保留位点，144 个转换、29 个颠换，Ti/Tv 4.9655。该文件只有位点，样本 GT 的相位和部分缺失由合成用例核对。[Ensembl 公开文件](https://github.com/Ensembl/ensembl-vep/blob/release/115/examples/homo_sapiens_GRCh38.vcf) · [本机报告](http://127.0.0.1:8341/api/v1/workbench/conversations/e67b4ede-ff22-4b3f-9c4c-57de93550e3e/research/14dc306e-2b90-4217-8c32-7b753f542bc1/artifacts/report.html)
+- 上传 10x V1_Mouse_Kidney 过滤 MEX 和旧版组织坐标。1,438 个输入 spot 经门槛保留 1,434，得到 5 个基于表达 PCA 的探索性域。Slc34a1 的 Moran’s I 为 0.7859，使用 6 个像素坐标最近邻的二值对称并集，无推断检验。[10x 数据页](https://www.10xgenomics.com/datasets/mouse-kidney-section-coronal-1-standard-1-0-0) · [本机报告](http://127.0.0.1:8341/api/v1/workbench/conversations/e67b4ede-ff22-4b3f-9c4c-57de93550e3e/research/e301abc0-c50a-4a5b-b0b3-7de98f181c40/artifacts/report.html)
+- 上传 DEP UbiLength 作者修订 `b425d8d0db67b15df4b8bcf87729ef0bf5800256` 的 Ubi4 与 Ctrl，每组 3 个样本。先排除反向、污染和仅靠位点鉴定的蛋白行与重复或空的蛋白组 ID，保留 MaxLFQ 线性强度。仅做 log2，输入 2,907 行，受检完整案例 1,197，BH FDR 0.05 下 163 行显著。[DEP 数据说明](https://bioconductor.org/packages/devel/bioc/vignettes/DEP/inst/doc/DEP.html) · [本机报告](http://127.0.0.1:8341/api/v1/workbench/conversations/e67b4ede-ff22-4b3f-9c4c-57de93550e3e/research/8e145335-bb9e-49c7-8d0f-c11895943392/artifacts/report.html)
+
+后端定向回归 **31 passed**，Vitest **166 passed**，1280px 和 390px 工作台浏览器回归 **2 passed**。Ruff、mypy（158 个源文件）、R 解析和隔离 TypeScript/Vite 生产构建通过。已核对锁文件的 Matrix 1.7-5、irlba 2.3.7、RANN 2.6.2 与 limma 3.66.0 均对应实际 R 环境。受限沙箱的 uv 缓存写入失败及 pytest 启动停滞改用同一工作树内的隔离目录重跑。首轮真实浏览器脚本在刷新后过早读取异步历史，待历史加载后重验 3 条通过。验收记录及截图在 ignored `data/task79/browser-acceptance.json` 和同目录，隔离预览位于 `http://127.0.0.1:8341/agent/` 的「Task 79 公开数据验收」项目。保留已有 `renv/activate.R`、`screenshots/` 和另一路 Task74 在途文件。下一步由原窗口独立验收本提交，后续路线继续各自按编号推进。
+
+## Task73设计纠正与Task74前置核验
+
+用户指出Jev身份被误解，要求查清再开始。重新核对仓库2026-11-11个人文章设计及TypeSafe官方介绍、模型、RAG片段分类、记忆示例后确认，目标为TypeSafe Jev决策模型。已纠正[总体设计](../superpowers/specs/2026-11-20-personal-knowledge-network-design.md)中“将jev解释为意图识别层”和“首选继续用聊天模型路由”的错误设定。Task74目标调整为Jev适配器与受约束意图路由，现有路由作为比较基线和显式故障兜底。Task75优先评估Jev证据分类，个人图的持久化和学习状态由应用维护。
+
+TypeSafe当前公开接口为 `/v1/systemone`，模型页列出 `jev-1.14.0`。Hugging Face AutoTrust同名开放模型为独立实现，供应商与权重需明确区分。以上仅资料与设计核验，Jev接入及本地实际分类效果尚未实现或验证。Task73已提交的批量嵌入实现和真实基线记录仍有效。本次仅修正文档，不领取Task74实现。
+
+## Task70 工作台直接执行科研流程
+
+用户本轮调整了论文路线的优先级，要求先把统计分析实际接进工作台。按[本轮 Task70 计划](../superpowers/plans/2026-11-20-task70-workbench-research.md)交付独立的「分析流程」入口。用户上传数据、核对计划并审批后才执行固定 R 程序。运行历史、表格、PNG、HTML 报告和软件版本可从工作台打开，审批绑定输入和脚本哈希，下载校验产物哈希。
+
+- **bulk RNA-seq** 支持 edgeR QL 和 limma-voom 双组原始 counts，可选批次协变量和 GMT 富集。独立批次校正生成校正前后 PCA 及校正 log-CPM，可指定保留生物分组。通路 ORA 可独立接收差异表，也可接在两种差异分析后，以上下调分别计算。
+- **单细胞 RNA-seq** 处理单份 10x Matrix Market 基因表达矩阵，执行质控、过滤、归一化、高变基因、PCA、邻居图、聚类、UMAP、探索性标记基因及可选签名注释，导出 RDS、质控和结果表。多样本整合、双细胞识别与轨迹分析尚待接入。
+- 公开 GSE60450 的 4 个样本在两种方法中分别测试 14,897 个基因。用匹配物种及 Entrez ID 的小鼠 Reactome 基因集，检验 1,626 条通路。独立 ORA 对 limma-voom 表的结果与接续运行一致，共 155 个显著方向结果。公开 10x PBMC 输入 1,222 个细胞，质控后保留 1,114 个、12 个簇，标记基因表 32,423 行。批次及候选签名用合成数据验证。
+- 首先得到新端点 404 和单独批次方法 422 两个预期红例。最终新流程及现有工作流、审批和 R 启动器回归 48 通过，前端 Vitest 166 通过，最终桌面及手机宽度浏览器 2 通过。Ruff、mypy（157 文件）和隔离 TypeScript/Vite 生产构建通过。
+- 已启动独立本机预览 `http://127.0.0.1:8340/agent/`。浏览器读取了四份公开数据的实际结果，并从表单完成合成输入的审批、真实批次校正和 PNG/HTML 检查。产物及浏览器截图在 ignored `data/task70-workbench`。现有 8000 服务和用户数据继续使用原环境。
+
+本机使用 R 4.5.2、edgeR 4.8.2、limma 3.66.0 和 Seurat 5.5.0。原论文路线仍需按论文和补充材料建立逐图逐面板任务，然后核对结果。整体论文全部图的复现仍未完成。独立聊天的 Task73 和计划中的 Task74 继续单独跟踪。
+
+## Task73 论文知识与个人知识网络首阶段
+
+用户在本聊天明确要求预处理论文知识库接入 Agent、按意图选择 LLM/RAG，以及结合用户学习与对话形成个人知识网络。按[总体设计](../superpowers/specs/2026-11-20-personal-knowledge-network-design.md)调整本路线优先级，本轮实施 **Task73 有界批量嵌入与离线基线**，沿用[独立计划](../superpowers/plans/2026-11-20-task73-batched-embedding.md)。Task70–72 论文复现路线保留，工作区另一路 Task70 在途文件独立保留。本路线下一任务为 **Task74 Agent 意图路由**，随后75证据选择、76来源图、77学习回写、78空间界面，每次一个编号，73–75 后整体复盘。起点 `c1ac582`。
+
+E5 现在真正按最多8个窗口前向推理，使用padding mask，按所属文本合并原有480-token窗口，保持query/passage前缀、池化公式和embedding identity。先红 **4 failed / 2 passed** 复现17条输入触发17次前向，修复后新增 **6 passed**。原文切分/检索、混合检索及工作台知识接入合并回归 **50 passed in 18.91s**，Ruff通过，mypy **155 source files** 通过。
+
+真实本机 E5/Qdrant 离线验收使用12个合成方法段落，输出12个片段。首次初始化 **9.272s**，切分 **0.075s**，热路径3轮中位串行 **0.920s** / 批量 **0.918s**，比值 **1.003**，无明显提速。片段向量最大绝对误差 **5.22e-8**，中英/空文/长窗口 query与passage探针最大误差 **1.27e-7**，建库/核验/关闭 **0.635s**。证据在 ignored `data/task73/acceptance/report.json`，脚本 `scripts/verify_embedding_batching.py` 可复跑。数据只代表本机合成语料，生产PDF瓶颈和回答质量仍需后续测量。
+
+个人图采用带来源和项目范围的节点/关系，自动记录讨论和候选，用户表示理解时单独记录self_reported_understanding。该图、重排和新路由尚待各编号实现，Task73只有嵌入变更及性能基线。现有8000服务仍运行原版本。保留原 `renv/activate.R`，SHA256为 `A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A`，以及未跟踪screenshots与其他聊天在途文件。精确暂存、适用pre-commit、cached检查与提交结果以收尾Git证据为准。
+
+## Task69 聊天工作流
+
+通过[实施计划](../superpowers/plans/2026-11-20-task69-chat-workflows.md)接入对话规划、审批和运行进度。模型只能生成带类型的待审工作流。后端核对对话数据、所选证据及明确工具要求，普通提问不会改变现有方案。用户可以通过对话提出修订，修改 FDR 保留原来指定的工具版本，修订仍要批准。
+
+后台调度独立于聊天页。用户批准绑定的版本和摘要后，服务推进步骤，重开聊天可读取当前状态、QC 和实际产物。桌面与手机浏览器用例核对了确认前无批准、确认后只提交一次、迟到状态不会覆盖完成以及重开后能打开结果。聊天计划使用 Mock，在隔离 API 中实际执行了 DESeq2 1.50.2；批准前无尝试，修订后的 FDR 0.10 实跑 QC PASS，PCA 和 HTML 下载哈希一致。后端回归 **185 passed**，前端 **166 passed**，定向浏览器 **8 passed**，Ruff、mypy 和构建通过。构建和验收保存在 ignored `data/task69`，现有服务未发布。
+
+## Task67–69 整体复盘
+
+已经贯通能力与用户约束、持久审批和多步骤执行、对话规划和结果回查。对话不持有统计执行权限，工作流按实际运行记录和产物更新。当前已验证执行器仍为双组原始 counts DESeq2，工作流样本用于工程验收。目标论文的全文与补图还没有生成，下一编号 **Task70** 从公开论文及补充材料提取逐图逐面板的输入与方法证据。Task71 量化核对，Task72 实际公开论文验收。
+
+## Task68 可恢复多步骤工作流
+
+按[单编号计划](../superpowers/plans/2026-11-20-task68-workflow-runs.md)交付。Bio-Agent 后端持久化计划版本、步骤、审批与事件。审批绑定当前修订和计划摘要；输入哈希、工具版本和依赖完成情况核对后才提交步骤。每个实际分析复用现有 DESeq2 审批与执行，发布的产物引用带子运行 ID 和 SHA‑256。流程重开可继续观察原子任务，已绑定但结果不明的步骤等待核对；绑定前中断可用新修订重新批准。旧版本保留，只复用仍可验证且上游未变的完成步骤。
+
+实际通过应用 API 创建两步合成 counts 工作流。批准前没有分析目录，批准后重建应用并按依赖完成两次真实 DESeq2；两步共下载并校验 6 个声明产物（2 个结果表、2 张 PCA、2 份 HTML 报告），保留了 2 个独立子运行和事件。测试使用隔离数据库及本机 R，不调用真实模型。
+
+后端工作流与旧聊天审批回归 **44 passed**；最后崩溃重试补修后工作流单元 **33 passed**。Ruff 和 mypy（153 个源文件）通过。部署暂未执行，用户工作区原 `renv/activate.R`、`screenshots/` 保留。当前执行仅有验证过的 DESeq2 适配器；其他能力需要对应的输入合同与验收。
+
+用户把最终目标明确为使用 Bio-Agent 完整复现一篇真实生信论文并生成全部图。首选候选为 Peixoto 等 2015 年的复杂 RNA-seq 研究，作者提供了输入、原始 R 方法和主图复现材料；每幅主图、附图及其面板仍需逐项登记。Europe PMC 全文 XML 下载超时，当前没有该论文的复现运行。下一编号 **Task69** 为聊天规划、审批和进度接入，之后按路线补证据、图表对照及真实论文验收。[原文](https://doi.org/10.1093/nar/gkv736) · [作者复现材料](https://github.com/drisso/peixoto2015_tutorial)
+
+## Task67 指定工具与真实分析验收
+
+Task67 沿用[实施计划](../superpowers/plans/2026-11-20-task67-tool-constraints.md)。能力目录从原 DESeq2 合同和 MCP 发现状态读取。明确指定的工具在创建计划前校验，版本或修订不匹配时报告缺口。已验证 MCP 同名工具分属不同服务，断开、禁用、发现移除和 schema 变化可见。只向浏览器返回公开合同，方法证据限当前对话所选引用；统计执行继续走原审批。当前可执行分析为双组原始计数 DESeq2。
+
+聊天审批显示工具、比较方向和参数，结果区显示运行状态、QC、报告、差异表和图，额外产物按需打开。额度详情保留估算、窗口和压缩按钮。真实运行发现页面原来读取了列表接口的 QC 字段，已改为读取单次运行的 `qc.status`，并用浏览器用例校验。
+
+隔离环境使用 6 个样本、200 个 feature 的固定合成矩阵。R 4.5.2 / DESeq2 1.50.2 在关闭及开启效应量收缩的两次运行中均为 QC PASS。批准前没有统计 attempt，批准后均为 COMPLETED。两次均输出 200 行结果，`GENE_001` 在 AD 相对 Control 的 log2 fold change 分别为 +4.155 和 +4.139；核对输出的 DESeq2 版本、PCA、HTML、QC 和每个下载项的 SHA‑256。原文件位于 ignored `data/task67/acceptance`，只做 Mock 模型和本地固定数据验证。
+
+最终后端 **221 passed / 1 skipped**（Windows 无目录符号链接权限），Vitest **165 passed / 46 files**，Playwright 定向宽窄屏 **12 passed**，全仓 Ruff、mypy **149 个文件**、typecheck 和隔离生产构建通过。精确暂存的 pre-commit 及 `git diff --cached --check` 为提交门禁。原 `renv/activate.R` 和未跟踪 `screenshots/` 保留。已有产品复核仍在[调研记录](../research/2026-11-20-agent-product-review.md)。
+
+本轮完成本地开发与验收，尚未发布到 8000。GSE287471 和真实供应商联调未在本轮验收。下一编号任务为 **Task68 可恢复多步骤工作流**，Task66 长期事实继续后移。
+
+## Task65 可恢复的上下文压缩（已发布）
+
+2026-11-20用户明确“允许发布新版并打开页面”后完成发布。现场8000无监听/无活跃任务，在全新ignored data/task65/live-20261120备份10库51表及旧dist，保留此前备份。验证13个已测试产物hash后以原脚本隐藏启动launcher7716/server27612。health200，13静态HTTP/hash一致；原chat只读计量200且compression_enabled=true，29条消息保留，估算35,851/131,072约27%。schema3→4仅新增两个空摘要/attempt表，原51表所有行与内容摘要完全保持。已在可见浏览器打开原聊天并展开额度详情，确认“压缩当前聊天”按钮及自动压缩说明；未点击压缩、发送消息或触发模型/统计分析。页面作为用户查看结果保留。
+
+实现独立提交`4579659`，23文件精确pre-commit适用hooks/cached检查通过。2026-11-19的发布曾因明确授权不足被自动审批拒绝，备份和当时schema3保留在data/task65/live，没有绕过。随后用户明确授权，最终发布/迁移结果以本节首段为准；只执行启动脚本R依赖预检，没有收费模型/R统计分析。
+
+本次只实施Task65，沿用[独立计划](../superpowers/plans/2026-11-19-task65-compaction.md)。SQLite schema3→4追加摘要/attempt两表，原消息保留。统一投影使用有来源滚动摘要、按token预算保留完整近期turn、当前GEO及权威run/plan/待审批状态；不可压缩下界先检查，旧工具结果可确定性缩减和按所属ID回查。模型输出强类型、来源hash/revision/CAS、取消/重启中断、同选区失败去重和有界overflow重试均有Mock验证。前端提供手动入口、压缩状态和前后额度，原草稿保留。
+
+独立审查发现的问题已补测试修正，最终无P1/P2阻塞。原始红绿/环境失败、模型调用界限和验证证据详见[Task65 review](../reviews/2026-11-19-task65-compaction.md)。最终受影响后端289通过/1环境skip，前端46文件165通过；完整浏览器64通过/5原环境skip，上传/GEO审批单独18通过，mypy145/Ruff/typecheck和13文件构建通过。保留原renv改动及screenshots，不触碰真实聊天任务。
+
+下一编号任务为Task66长期事实；Task67–72仍只有路线，未实现。Task64–66整体复盘在66完成后进行。本次没有真实供应商摘要质量或新统计方法验收，原文仍有1024条/2MiB显式验证上限。
+
+## 指定工具与论文复现需求细化（仅设计/路线，未新增执行能力）
+
+用户进一步明确：能指定工具，由文献与方法经验指导完成整段分析，直至整篇文章的计算复现。已核对当前AnalysisPlan仍只支持DESeq2，MCP网关已有schema/revision/调用确认，文献已有可定位EvidenceBundle，但没有任务级多步骤WorkflowPlan/Run，现有ToolLoop每轮8动作/120秒不能承担整篇长期任务。不能把MCP/Skill或方法问答算作整篇复现能力。
+
+已细化[平台设计](../superpowers/specs/2026-11-19-bioinformatics-platform-design.md)，并新增[Task67–72实施路线](../superpowers/plans/2026-11-19-research-workflows.md)：工具必选/优先/自动约束、方法证据分类、持久化依赖图与DESeq2/MCP适配、聊天规划/进度、论文逐图表目标、比较报告和真实公开论文验收。原文未述参数与替代方法不能冒充作者方法；只完成一小段不算整篇复现；结果成功计算与科学复现结论分别验收。
+
+本轮只提交文档与核对结果，没有上线新工具、实现Task67–72或运行论文分析。Task65压缩、Task66长期事实仍按原顺序作为下一实施任务；本路线保留依赖关系，用户明确调整优先级时再更新领取。下面47.5记录的是实际已发布修复，不得与本设计混淆。
+
+文档核验：4份文档的76个本地链接存在，Task67–72编号连续且没有被误勾为实现；精确pre-commit适用钩子通过。没有产品代码变更，不运行产品/统计测试；原renv哈希保持、screenshots不处理。
+
+## Task47.5 对话式 GEO 与上传接续（已发布）
+
+679038f已发布到8000：再次确认无活跃后备份10库51表及旧dist，原脚本隐藏启动launcher51520/server40896。health200、13个静态文件HTTP/hash完全一致，原chat上下文API200/no-store，29条原消息保留，空草稿请求估算35,241/131,072约27%，含GEO估算17,577；窗口1,048,576。上线前后所有51表行数与内容摘要相同。没有供应商模型请求、R统计分析、消息提交或任务取消；启动脚本仅R依赖预检。用户刷新可使用此版，详细证据在ignored data/task47-5/live及本任务review。
+
+用户提供真实失败对话并明确要求全领域生信平台，当前优先级先修已有链路，覆盖原下一Task65。按[单任务计划](../superpowers/plans/2026-11-18-task47-5-conversational-geo.md)修复中文紧邻GSE漏识别、当前列表序号/委托选择、来源文件/样本上下文与完整紧凑索引；沿用搜索revision/provenance，元数据选择不下载。主输入框接续普通WAITING_USER澄清并可携带上传附件，修复原来创建新轮次遭TURN_BUSY的断点；保留专用工具审批和最终分析审批，当前来源可以直接引用。
+
+最终分组后端231 passed/23.30s + 上传规划10 passed/96.44s（外部模型Mock）；前端163 passed/46文件/6.27s、typecheck和mypy143通过、Ruff通过。初始红例、Mock预算接口不兼容、并发解析超时及一次单独GEO规划失败，均保留在[review](../reviews/2026-11-19-task47-5-conversational-geo.md)；不把重跑成功说成首次全部通过。全浏览器63 passed/5原skip，新增主输入框选择/原审批链定向2 passed（重复原场景不加总）；13文件release-dist构建通过，Agent脚本agent-BEpSjMZw.js。19文件精确pre-commit通过，提交与现场结果另记。
+
+修复前只读现场10库51表无活跃；8000无监听、原进程已不存在。发布已按本节首段完成；没有停止其他服务。原renv哈希保持、screenshots未处理。
+
+用户“所有已知分析”已形成[全领域能力提案](../superpowers/specs/2026-11-19-bioinformatics-platform-design.md)，用能力注册合同与逐模块验收扩展；没有伪称现已安装或可执行所有方法。下一编号任务仍为已批准记忆方案的Task65（可恢复压缩），然后Task66（长期事实）；平台注册/领域执行器需要各自编号计划与验收，不混入本次补修。
+
+## Task64 统一上下文与额度圆环（已发布，压缩/长期事实未实施）
+
+a44113e已发布到本机8000：临近再次确认无活跃、备份10库51表及旧dist后原脚本隐藏启动launcher17460/server65324。health200，13个静态文件本地/HTTP SHA256一致；原chat计量API200/no-store，21条历史+空草稿共22条，估算31,228/131,072约24%，含当前GEO，模型窗口1,048,576。发布后全部51表行数与内容摘要完全保持、无活跃任务。仅原脚本R依赖预检，无模型消息/R统计分析/取消任务；用户刷新可见圆环。全部证据在ignored data/task64/live与本任务review。
+
+用户批准开始，按同编号[实施计划](../superpowers/plans/2026-11-18-task64-context-meter.md)交付主聊天ContextRequest、容量来源/输出预留、只读语义POST预览、context.updated安全事件和额度圆环。共享请求构建计入system/工具schema/完整非partial历史/GEO/草稿，每次工具续轮重算；已替换主聊天20条/64KiB静默截断，读取1024条/2MiB或输入预算超出则明确停止供应商请求。圆环明确保守估算，1M型号与131,072应用预算分开；未知不显示百分比，模型切换/迟到响应/失败重试/配置保存及宽窄屏覆盖。自动摘要/长期事实尚未实现，80%仅提示；下一Task65可恢复压缩，之后66长期事实，先分别细化计划/失败测试。
+
+先红后绿，扩展Python192 passed/25.43s；前端161通过、最后阈值文案后定向21/typecheck/全新release-dist13文件通过，Ruff/mypy143通过，完整浏览器63通过5原环境skip/55s，1280/390截图已目视。原fixture、沙箱停滞、两个错误测试文件名、两次移动端导航失败均保留在[review](../reviews/2026-11-18-task64-context-meter.md)，不隐藏。24文件精确pre-commit/cached检查通过后独立提交a44113e，原renv哈希保持；现场发布以本节首段为准，未把Mock测试当供应商质量验收。
+
+### Task64 设计来源
+
+用户要求参考DeepSeek Harness和Pi。固定核对Harness ca33fd6843b205e279c7ccb6cb73a472c78f5760与Pi 05fd3fbda0bbb9a1c7a76e4bf92ab58ed77c8d94的压缩/计量/会话源码，形成[调研记录](../research/2026-11-18-harness-context-memory.md)，修订[设计稿](../context-and-memory-proposal.md)：统一模型请求与额度快照、按token保留近期原文、输出预留/安全余量、usage锚点失效、可恢复压缩attempt和CAS、长期事实单独管理。上游默认与Bio-Agent建议明确区分，SQLite继续使用；不照搬TypeScript框架或执行权限。
+
+前一设计阶段2310957仅4份文档，60处本地链接与适用pre-commit通过；沙箱缓存只读、原renv空白均有记录。该阶段未运行产品测试，随后用户批准进入上段实现。设计阶段边界见[原计划](../superpowers/plans/2026-11-18-task64-context-memory-design.md)，不得把历史阶段设计验证当产品验证。
+
+## Task47.4 聊天可见性与GEO结果上下文（已部署，记忆新功能仅设计）
+
+8ee3d43已发布：再次无活跃检查/10库51表及dist备份后启动原launcher脚本，新launcher22504/server43796，health200。14个静态文件（13当前引用+1旧asset保留）HTTP/hash一致，Agent HTML 4549ab50d1ce0be01f3841d5e22c3a6854d3528a397de085d320357af660a202。51表行数/摘要与备份完全一致，未取消/发消息/调用模型或R分析。只读当前原chat候选context为14详细条/20已加载、omitted6，Mock证明进入prompt，未冒称真实模型推荐已测。CUA此前无法可靠识别Windows URL已停止，未绕过控制实际用户窗口。截图、本地浏览器Mock、生产HTTP/hash/数据库/上下文证据见ignored data/chat-context-20261118/live及review；用户刷新加载新版。
+
+用户截图确认新回复位于固定在底部的长GEO卡片上方；原Timeline无跟随滚动，旧SSE分页回放还可能打乱消息次序。现按message首seq排序，搜索/来源/导入按原turn定位，跟随最新且上翻不抢位置/查看最新。模型prompt原未包含搜索候选，现每次从当前聊天双向关联读取有界16KiB参考快照，带候选/状态/遗漏说明，不泄漏他人/owner/token、不把目录当raw counts，允许真实候选推荐但仍卡片确认。
+
+先红后绿，后端相关182+最终helper5各自通过；前端158/typecheck，Ruff/mypy142，完整浏览器61通过5原环境skip，最终定向6通过。原App测试竞态/编译/错误cwd构建失败均保留在[review](../reviews/2026-11-18-task47-4-chat-geo-context.md)，不冒称零失败历史。13引用文件独立构建ignored data/chat-context-20261118/dist，输出目录另保留旧asset1；10库51表备份无活跃，按上段完成部署，不发模型/统计/取消消息。原renv/其他历史保留。
+
+用户新增圆环/压缩/长期记忆需求已核对现有20条/64KiB截断与官方模型窗口，形成[上下文与记忆设计稿](../context-and-memory-proposal.md)；该新功能未实现，不混称本补修已交付。下一编号任务先据此确定token预算/摘要/事实store接口。本轮仅Task47.4，精确文件与部署条件见[计划](../superpowers/plans/2026-11-18-task47-4-chat-geo-context.md)。
+
+## Task47.3 聊天执行状态同步（已静态发布并完成现场验收）
+
+实现9a4f251，63.1 d777d36明确释放窗口后已备份并静态发布13文件，本地/实际HTTP逐项hash一致，Agent HTML 7f9d7bb0bbc20f63343bb55b78fcfd288ebc50f17354ac718e1e52324451c11a。uvicorn41636/launcher62264保持不变。实际8000新版静态+Mock API宽窄屏生命周期2 passed/2.6s；原chat4509新Chrome headless两尺寸只读打开，历史消息/输入正常，无过期排队或资源错误，写请求0/外网0。首次同名项目/chat选择器歧义已限定容器并重验成功。未发消息/模型/R、取消或改DB。证据ignored data/queue-fix-20261118/live，详见本任务review。
+
+用户2026-11-18反馈每次消息显示已排队。原chat最近3条实际4–7ms开始、2.6–4.8s完成，无当前排队；前端漏处理turn.started导致执行期间仍显示QUEUED。仅将事件加入原权威GET turn/版本保护路径，保留迟到QUEUED不覆盖RUNNING及历史started不复活已COMPLETED任务。先红3失败→17组件通过，最终前端155 passed/6.66s、typecheck/独立build成功，定向浏览器5通过、完整59通过5原环境skip/46.9s。宽窄屏队列→运行→完成截图已目视。mypy141通过；全仓Ruff首遇并发63.1测试E501，对方自有文件已修并通过，不改他人文件。
+
+承接d777d36/63.1、63/GEO恢复和47.2；原renv哈希不变，6文件独立提交，不含其他任务文件。用户已在本聊天直接授权跨聊天交接与协调上线，63.1独立提交/后端发布后明确释放窗口；本次仅静态更新，不再重启41636/launcher62264，不发真实消息、取消/调用模型或R。产物ignored data/queue-fix-20261118/{dist,manifest.json,browser}；[验证记录](../reviews/2026-11-18-task47-3-turn-status.md)、[计划](../superpowers/plans/2026-11-18-task47-3-turn-status.md)。现场发布结果以上段为准，不扩展到任意容量/网络问题。
+
+## Task63.1 移除环境模型目录入口（已发布并完成只读验收）
+
+用户明确不再需要Environment / deepseek与Environment / ollama，覆盖63原环境入口兼容要求。删除后端虚拟型号/连接注入与旧ID解析，不修改env文件或默认环境运行配置。正常中台连接/Key/型号保留，历史快照不变；旧虚拟ID的新请求拒绝，Agent沿用“配置已删除，请重新选择”，不静默换模型。
+
+先红4失败（实际多出2虚拟入口）后绿：模型/中台/评测API集合126 passed/13.52s；Ruff通过，mypy141通过。共享树全前端44文件155通过/23.25s，其中3项为另一聊天在途47.3状态回归，本任务不收其源码、测试或产物。未改前端源码或生产dist。验证详见[63.1 review](../reviews/2026-11-18-task63-1-remove-environment-models.md)。
+
+只读确认无活跃任务，备份10库51表后重启为uvicorn41636/launcher62264；全部51表行数/摘要一致，包含正常配置与凭据引用。实际6接口/页面200，旧环境连接catalog404；1个正常deepseek连接与原3型号的公开配置保持（日期按同一时间值比较）。全新Chrome1280/390只读页面实际显示1连接3型号、凭据已配、无Environment/横向溢出，写请求0、外部请求0，未触发发现/探测/生成。证据在ignored data/task63-1/live；原renv SHA256保持。首次进程参数保护检查安全停止、启动未就绪探测失败、PowerShell日期序列化差异均已核实后重验通过，不算产品失败。
+
+仅63.1文件精确提交；保留另一聊天在途47.3三个前端文件及其plan/review、原renv与screenshots，不混收。完成后释放Git/progress/静态窗口给47.3独立提交发布，不启动下一编号任务。
+
+## Task63 服务连接与多型号目录（已发布并完成现场验收）
+
+用户在本聊天明确选择结束当前等待并上线，统筹通过现有API取消fe3...等待轮次（无分析run，历史保留），重新确认无活跃任务后备份10库48表和旧dist，发布02fe98b组合，uvicorn65252监听8000。schema1→2新增三表，原1条持久profile旧字段及Key引用保持，其他46张原表保全；验证见ignored data/task63/live/migration-verification.json。13个生产产物逐项hash匹配，四页面及连接/型号/用量/评测接口共8项200。
+
+用户Chrome已关闭、GUI浏览器连接不可用，改用全新Chrome headless对实际生产#models完成1280/390只读验收并目视截图：3连接、原deepseek-v4-flash及凭据已配状态、获取/手工型号/启用目录入口正常，无横向溢出；拦截非GET/HEAD、外部网络及非白名单API，写请求0，未调用bootstrap/discover/probe/生成。证据headless-ui-evidence.json及production-connections/production-models四截图在ignored data/task63/live。未擅自改用户连接、Key或价格，也未运行模型生成。上线验收完成，不继续下一编号任务。
+
+用户明确批准配置层拆分。基于a7d66ed保留GEO恢复/62/47.2，新增连接层及型号发现缓存，profile沿用UUID并引用connection_id，一份API/Key启用多个型号；统一ModelAdapter不按公司增加类。中台连接编辑/获取/启用/禁用/参数、手工型号兜底，Agent兼容设置复用连接，各选择框显示连接和真实model ID。凭据轮换/清除对连接型号生效，禁用单型号保留Key，空连接删除才清Key。
+
+schema1→2，新增三表，旧profile原字段/revision/Key引用保留，各自迁移不合并账号；迁移零Keyring读写、失败回滚、重启幂等。固定快照路由变化先拒绝，端点与Key事务一致，目录迟到拒绝；缺能力标未知，不放宽评测供应商控制。外部刷新保留原修订草稿。
+
+最终相关后端124通过/12.67s，原工作台/分析/Ask/Wiki/knowledge253通过/140.10s；全前端44文件152通过/6.49s，typecheck/隔离build成功，浏览器57通过5原环境skip/25.3s，mypy141通过。Ruff/门禁与原始红绿见[63 review](../reviews/2026-11-17-task63-model-connections.md)。真实库只读备份副本迁移演练：1条旧profile原字段全保留、15其他表不变、Keyring0读写，schema2及重启幂等。
+
+产物ignored data/task63/dist（13文件）含a7d66ed当前GEO恢复；原renv hash保持。实现独立提交02fe98b，发布及等待处理按上段最新授权完成，旧未发布状态已由现场证据覆盖。指南见[模型目录](../model-directory.md)。
+
+## Task34.1 补修：历史 GEO 搜索恢复（已静态发布并完成原聊天验收）
+
+统筹2026-11-17已发布d5d6267，独立复跑同步器/ChatWorkspace共20 passed/1.83s，14个构建文件逐项对照manifest并备份旧dist后仅更新静态。Agent HTML SHA256 AB4E3796BA4F2C3D809223CF18ADA4E4CF965B1D3B166373C69594E267762E1A，后端53764保持运行。Chrome原chat4509连续重载两次均恢复当前查询lung cancer normal tissue transcriptome与10/60候选，未见资源核验或GEO读取错误；日志窗口仅两次当前69ce搜索GET200，旧da/585 GET0、写请求0。未发消息/模型/分析请求、未动用户数据库或WAITING_USER。截图已目视并保留原聊天页，证据在ignored data/geo-restore-20261117/live。详情见补修review。本次结论针对历史恢复误报，非任意模型/网络/统计流程永无故障。
+
+用户2026-11-17要求现在修复反复出现的“无法核验当前对话资源”。起点e70e63d。只读备份确认重试后的持久pointer正确，根因旧前端回放历史搜索id直接GET，当前双向API正确拒绝后泛化误报。新增前端同步器复用聊天列表读取当前关联，事件只刷新、generation丢弃迟到成功/失败、合并/卸载保护、404重查仅在pointer已替换时恢复；当前真实404仍报错。input.required补事件先于绑定窗口，焦点恢复只清GEO错误，不抹模型/运行错误。无API/client/backend变更。
+
+先红后绿：历史A/currentB实际误请求A，迟到/真实404/卸载/建联时序回归。最终前端44文件149 passed/10.08s，typecheck/独立build通过；浏览器57 passed/5原环境skip/36.8s，新增1280/390连续两次搜索→两次刷新恢复且旧GET计数0，截图已目视。初手机fixture未展开导航失败已修正并保留记录。Ruff/mypy138通过；不重跑真实模型/R/GEO，不动现场DB/服务/WAITING_USER/shared dist。原renv哈希未变，保留96c1e05/47.2。
+
+9文件精确提交、门禁与局限见[补修review](../reviews/2026-11-17-task34-1-geo-restore.md)及[34.1计划](../superpowers/plans/2026-11-17-task34-1-geo-repair.md)。静态产物ignored data/geo-restore-20261117/dist及deployment-manifest.json已按上段发布。本补修不扩展功能；用户新授权Task63由原中台聊天独立设计/实施，不与本提交混收。
+
+## Task62 中台真实RAG/Agent评测（已发布并完成无收费现场验收）
+
+统筹2026-11-17已将96c1e05（含47.2与34.1）统一发布，本机uvicorn53764/launcher28836。独立Mock测试8 passed/7.92s；14产物逐项hash核验，四页面与4个相关API共8项200。Chrome确认首页重复卡片删除、3共享模型及关闭思考模式选项，Agent单题/1调用额度预检通过，未点击真实启动、jobs仍0。项目内建聊和回收站永久删除入口可见，未动现场对象。原WAITING_USER先阻止发布；用户明确允许后通过现有cancel API结束该轮次，保留历史并重新备份无活跃的9库46表再切换。首次启动/预检后原表全部指纹一致；之后用户继续使用产生新turn及usage（3→4），不再宣称全库最终不变；备份中44消息/3833事件/23轮次全部逐行保留。截图与备份在ignored data/task62/live，完整事实见62 review。GEO历史回放旧search的404泛化误报已另交34.1补修，不混称GEO全链路验收。
+
+按用户要求删除首页“后续接入”重复卡片，实现中台真实在线评测：共享模型、RAG知识库/模式、问题/协议、Agent题集、限额/冻结预检、显式启动、进度/取消、Token与费用/报告跳转。新增独立evaluation-jobs库与有界执行器，复用RAG真实Ask及Agent真实聊天/动作解析，Agent只记录提案，不执行工具/分析。evaluation_id进入原60台账，终态进入59人工评审库；失败、取消、NOT_RUN和未知用量不当成功/0，取消所属Ask、迟到保护、重启不续付费、结果幂等。模型设置支持明确关闭DeepSeek思考模式，旧Agent导入hash兼容。
+
+TDD及Mock实际HTTP验证预算/幂等/队列/取消/重启/冻结变化/参考不入生成/输出限制/用量归属。中台集合111通过；工作台+分析/Ask/Wiki+knowledge253通过；前端43文件140通过，最终定向11通过；typecheck/隔离build通过，完整浏览器55通过5原环境跳过，Ruff/mypy138通过。最终取消传播补测与pre-commit/cached证据见[62 review](../reviews/2026-11-17-task62-live-evaluations.md)。所有本任务模型调用为Mock，未跑真实收费评测。
+
+62独立提交96c1e05，承接47.2 88ade5d及34.1 7a58aa0。App只改模型payload thinking，client新增6个在线评测方法，ModelCenter/ModelSettings全部在62范围。执行聊天的隔离产物data/task62/dist已由统筹按上段统一发布；原renv哈希不变。现场实际模型质量未评估，不自动开始下一编号任务。使用说明见[评测中心](../evaluation-center.md)。
+
+## Task34.1 GEO 现场故障补修（已随Task62组合发布，恢复误报补修见顶部）
+
+2026-11-17用户截图报GEO_SEARCH_INVALID，本机实测NCBI DNS为198.18.0.38/Fake-IP，被公网校验拒绝后错误归因输入。仅NCBI allowlist且解析全为198.18/15时用固定Cloudflare HTTPS DNS取得真实公网IP，保留TLS/公网/IP绑定；禁止重定向、10秒/16KiB限制，普通私网仍拒绝。修正错误提示、整句精确匹配、>100条直接失败，分页最多100候选/末页限额、失败时重复选择澄清卡片。真实lung cancer已返回10个GSE和下一页。
+
+最终定向Python39 passed（provider/service/transport/API）、前端24 passed、Chrome GEO route-fixture 1 passed，Ruff/mypy138/typecheck/独立build成功。首轮完整unit/geo沙箱有失败及停滞后中止，不声称全仓通过；fixture e2e旧2秒等待失败，20秒有界等待仍曾间歇失败，诊断重跑最终1 passed / 38.20s，全部原始失败与局限见review。无真实模型调用，未触8000/shared dist或用户数据库。
+
+重新联网下载counts哈希与历史一致；SOFT因平台成员更新报SOURCE_CHANGED，原失败保留、历史pin未修改。解析后GSE样本/title与历史相同，在ignored脚本副本明确锁定当前SOFT后，GEO搜索→选择→下载→映射→审批→真实R及单矩阵路径全部完成，批准前0次R，批准后各1次；20047行、上2794/下2953、结果SHA256 8127103408e0512880265c06e2d1f599326890ff1eaedc2693f67ca541fd319f，Mock Planner。旧哈希缓存单独复跑真实R1次亦相同，不称联网。数据/脚本/哈希比较及完整验收在ignored data/geo-fix-20261117，详见[34.1 review](../reviews/2026-11-17-task34-1-geo-repair.md)、[补修计划](../superpowers/plans/2026-11-17-task34-1-geo-repair.md)。截图长查询无匹配需简短关键词，真实模型聊天全流程尚未验收。
+
+本次保留Task47.2 88ade5d、Task62全部在途文件和原renv改动，只精确提交GEO任务文件；由统筹等待62后统一备份、组合构建、部署并亲验现场，不在本聊天自行发布。下一编号仍为Task62，不自动启动其他任务。
+
+## Task47.2 项目内建聊与回收站永久删除（代码验证完成，待独立发布）
+
+用户2026-11-17截图反馈项目内缺少建聊、回收站无删除；本次明确覆盖旧“无永久清除”限制。起点7dc8b35，既有agent/bio-agent-mvp worktree，不进入Task62。项目菜单新增目标固定的新建聊天，成功切到目标项目并展开，沿用失败保留/提交锁/迟到导航保护。设置→数据管理→回收站每条项目/聊天提供永久删除、不可恢复说明与可取消确认；项目连同全部子聊天在BEGIN IMMEDIATE中删除工作台messages/events/turns/owners/conversations/projects记录，不触独立科研运行/产物/文献。后端只允许回收站对象、重新检查active，restore/purge串行；POST purge需要明确confirmation字段，Host/Origin/CSRF原保护保留。
+
+先红后绿：Store新增2缺功能失败、项目内建聊缺入口1失败、回收站缺永久删除1失败；后续补跨连接恢复/purge竞态、父子/FK/重启、API确认与CSRF/Origin、UI取消/失败重试/管理自动移除。隔离7dc8b35+本任务13源文件验证：Python工作台/Store/API/本机会话103 passed/17.59s；前端42文件135 passed/76.61s，typecheck/build通过；Ruff通过，mypy135通过。独立4177浏览器完整58项53 passed/5原环境跳过/49.7s，新增1280/390项目内建聊、chat和project永久删除/取消/父子验证通过；四截图已目视。
+
+并发Task62及GEO所有文件保留。用户明确授权协调后已通知两聊天，Task62确认App thinking两处与client六live方法暂不再写、Git索引让出；本任务App/client用隔离快照的自有内容精确写索引，不包含对方改动。其余13源码及5文档合计18文件精确提交。使用pre-commit --files执行所有适用门禁（不stash他人未暂存内容），提交命令仅临时空hooksPath避免自动stash，检查未跳过，最终结果见review/Git。原renv SHA256保持，不push/merge。
+
+本任务未操作8000/现场数据库或共享frontend/dist；产物data/task47-2/dist基于已提交中台/用量/模型/评测+本修复，不包含Task62/GEO在途实现，需后续统一发布。index SHA256 525462BF8D76AEC23009B560862226F3962B8987AF221113EBA2D4C2883653AE；agent HTML SHA256 35747824D869E534861924179634E322CF218D9BC0583D639E2F555C35625EA6。说明见sidebar-management.md，完整测试/并发/文件清单见本次review。下一计划62仍由原聊天独立完成，本次不领取62。
+
+## Task59 中台RAG/Agent评测结果中心（已统一发布并完成现场验收）
+
+统筹2026-11-13将e98bbe9（含Task60 b44d0ef）统一部署到本机8000，新服务PID57732。独立复跑台账/回调/评测/API共17通过/7.89s；首轮沙箱停滞后中止，没有当成通过。发布前7个现有SQLite/40表已备份且无活跃任务，发布后所有原表行数与内容SHA256一致；新增usage/evaluations两库。组合构建16文件逐项核验，四页面与三新API均200。Chrome亲验用量空状态及3模型、Agent离线8/8、RAG合成两题NOT_RUN与禁评分、两记录导出200；新增两条明确Mock/预检记录，人工评分均空，台账调用仍0。原Agent设置→数据管理存在，未触原项目/聊天/文献内容。现场截图、备份与指纹在ignored data/task59/live；具体证据见59/60 review。真实在线有界执行仍属62，尚未实现。
+
+起点b44d0ef，按用户2026-11-13最终要求，评测统一放回中台，覆盖RAG和Agent。已实现#evaluations页、独立evaluations.sqlite3、RAG literature-eval.v1预检/结果导入、Agent共用既有8例Harness离线回归/agent-results.v1结果导入、逐题状态/答案/引用/人工评分、修订冲突与评分审计、同冻结配置比较、结果快照导出。未评分/未运行不当0或通过；Mock与预检显著区别于真实质量，外部报告标未经系统认证。无真实模型/用户文献调用，62在线预算/取消执行未实现。
+
+最终Python中台/用量/API/原评测72通过/10.35s，前端42文件130通过/7.29s、最终组件4通过，typecheck/独立build通过，Ruff通过/mypy135通过。全浏览器初轮50通过1失败5跳过，修正旧workbench fixture的DELETE未更新profiles后完整51通过5环境跳过/18.4s；最终定向评测/用量/原模型设置5通过/3.8s。StrictMode保存状态、布尔评分和NO_EVIDENCE均先红后绿。截图1280/390已目视。详见[59验证](../reviews/2026-11-13-task59-evaluation-center.md)、[使用指南](../evaluation-center.md)。
+
+生产App/sidebar/navigation/草稿源码未改；原renv哈希保持。执行聊天未触实际服务/用户SQLite/frontend/dist，交接后由统筹完成上段统一部署及亲验。隔离组合构建在ignored data/task59/dist；精确暂存pre-commit/cached与独立提交见Git。61/60/59额外整体复盘已完成（本轮两个编号任务）：配置/调用/质量是不同证据，未知保留未知。下一Task62按独立编号任务细化，不在59提交混入在线执行。下面旧评测归RAG决定已由新用户要求覆盖。
+
+## Task60 中台用量与费用（已统一发布并完成现场验收）
+
+2026-11-13由统筹随Task59统一发布并重启后端，开始采集后续正常调用。现场用量/价格API200、模型目录3项、空台账0条，未配置价格不显示假定费用；原数据库指纹保持。此前未采集历史不补算，验收未调用真实模型、未改价格或凭据。详情见本文件上段及60 review。
+
+用户2026-11-13授权开始Token/费用并将RAG和Agent评测统一放回中台。已先完成60：独立usage.sqlite3、模型回调采集Agent聊天/规划/Ask/Wiki/probe/evaluation、缓存子集规范化、未知/失败/取消/重启中断、不可变价格版本及Decimal分币种估算；同源中台新增「用量与费用」筛选/分页/价格配置。无提示词/答案/异常正文/Key入账；无真实供应商调用。历史未采集不反推；旧默认规划保留SDK重试并显式标为不完全可观察。
+
+新台账/回调/API10通过；模型/规划/新API/Wiki/检索116通过；工作台+分析+Ask/Wiki组合85通过1既有openai_compatible间歇失败，隔离重跑1通过33.24s，未混改分析逻辑。全前端41文件126通过，typecheck/隔离build通过，Ruff通过/mypy132通过，1280/390用量与三端模型同步4浏览器通过，截图目视。详见[60验证](../reviews/2026-11-13-task60-usage.md)与[用量指南](../usage-accounting.md)。
+
+执行聊天保留原renv哈希与所有科研数据，未触8000/PID8764/现场SQLite或生产dist；交接后已由统筹按上段统一部署。独立构建在ignored data/task60/dist。精确文件pre-commit/cached及提交号见Git。Task59结果中心已随本次发布，62执行闭环另行细化，不沿用下面旧评测归RAG决定。
+
+## Task61 中台统一模型目录（实现、同步与现场验证完成）
+
+用户批准用量方向并追加“中台API管理，Agent/RAG同步中台模型直接使用”，明确评测放RAG。优先执行61统一目录，下一60用量台账，59/62评测迁RAG后另行设计。本次只执行61：中台模型与API页（`/control-center/#models`）、复用model-profiles/keyring、完整目录分页、写成功无敏感信息通知、焦点/可见页30秒串行刷新；Agent和Wiki共用，不自动换选项。编辑快照保留草稿/原revision，凭据部分失败不重复创建；Wiki模型变更使预检失效，Embedding保持独立版本。旧Agent兼容设置仍共用目录，编辑暂停自动刷新但首次目录照常加载。
+
+从8a88dfc草稿到00ab737隔离合并，等待统筹47.1现场完成后基于bae135d写回；App仅目录hook的最小补丁，DataManagement/catalogRevision/catalogWrite/新Agent样式及草稿契约保留。共享最终40文件123 passed/6.34s、typecheck/build通过；模型store/API50 passed/10.35s；完整隔离浏览器47 passed/29.2s、5真实环境开关跳过。最后首次设置加载竞态红灯后修复，最终共享源码定向浏览器7 passed/6.4s。见[61验收](../reviews/2026-11-12-task61-shared-models.md)、[单任务计划](../superpowers/plans/2026-11-12-control-center-task61.md)、[模型指南](../model-directory.md)。
+
+生产静态构建已更新三应用，不重启PID8356；8000新Chrome只读确认中台/Agent/Wiki均为相同3模型、四入口200，Agent数据管理仍在，写请求0、无真实供应商调用。截图已目视，原renv SHA256不变，原47.1已完成现场段保留。精确22文件pre-commit/cached/本地提交以review/Git收尾为准，不提交产物/数据/Key，不push/merge。
+
+58.2/58.3/61整体复盘已完成：页面与配置都应有单一权威来源，集中目录不等于远程网关或已记账。下一Task60先设计逐次调用/重试/未知用量/价格版本契约与Mock测试；本轮不自动跨任务执行。
+
+## Task47.1 用户UI修订：设置内数据管理与Agent视觉（已发布并完成现场验收）
+
+用户现场明确要求归档/回收站进设置，并调整整体Agent观感；此新要求覆盖下面原侧栏入口说明。起点8a88dfc，已包含bf129bd中台及c168c51后端；只改Agent前端。归档/回收站迁入设置→数据管理内部选项卡，正常侧栏仅项目/聊天/底部导航。App持有catalogRevision；写请求成功即递增，并先应用返回状态，后续GET失败单独提示“已保存/已恢复，但列表刷新失败”，不再误报操作失败。管理页保留读取/失败/空状态、分页/归属/恢复去向、最新请求与卸载保护。设置期间聊天hidden保留，往返草稿不丢。
+
+Agent独立作用域agent-shell.css统一浅灰导航/白聊天、紧凑控件/设置/输入区、低噪分隔与轻量省略号；菜单为常用操作行+独立改名编辑，统一16px inline SVG线性图标（无依赖）。长标题省略/title，提示与删除说明统一指向设置→数据管理。中台/知识库源码和共享styles.css内容均未改。
+
+新入口先1失败→通过；原管理页自动同步3场景迁移到设置入口仍通过；写200后GET失败2回归先失败→通过。最终前端37文件111 passed/55.88s，typecheck/build退出0；宽窄屏定向2通过/6.1s；默认浏览器全集45 passed/5 skipped/37.0s。5项为原真实hybrid/knowledge/wiki环境开关及public matrix证据2尺寸未启用，未开启付费模型/R。首次默认集旧fixture因点击当前项目触发真实折叠2失败后停止，修正chat-workspace/workbench/GEO/GEO搜索4文件为验证已展开状态，最终全集通过。最终sidebar/settings-data的1280/390四截图已目视，清楚展示新入口/菜单/输入区；源码测试覆盖菜单错误保留、关闭/Esc/焦点、草稿、跨项目竞态和长标题。
+
+当前完整构建为8a88dfc+本修订，输出ignored data/sidebar-repair/dist，含已提交浅色中台。index SHA256 3A709EE392965D4A0D5A5E05AA43D52DEB48C869E3A6E22C14BA4D6A25935FBC；agent HTML SHA256 FA4FFD58B3C9C7A771200CD8A897174C212B89545DCFB82780217E84BDA2B245。没有改后端或重跑Python，不触8000/PID8356、现场SQLite/原1/test/专用对象或共享frontend/dist；renv原SHA256保持。精确17文件带47.1本地提交，门禁/提交号见review/Git；下一步由统筹仅发布静态并亲测，仍不启动59。
+
+统筹结案：c168c51后端已在确认无活跃任务并备份后重启为PID8356；8a88dfc与00ab737的最终前端已发布，29份产物逐文件SHA256匹配。真实Chrome亲测旧归档可找到、恢复/取消删除/回收站恢复、外点/Esc与焦点、折叠保留聊天与草稿、设置往返草稿，以及设置管理页保持打开时归档/删除自动出现和恢复自动移除。原项目1/test未操作；除专用验收对象外的2项目、3聊天、34消息、20轮次、3142事件全部行摘要与部署前相同。专用验收项目最终留在可恢复回收站，不占正常侧栏。现场截图与备份在ignored data/sidebar-repair/live；详细证据见本任务review。没有真实模型或统计调用，renv原hash未变，本轮不启动59。
+
+## Task47.1 现场补修：已打开目录自动刷新（历史阶段，已并入顶部最终界面）
+
+统筹已部署c168c51并亲测旧归档可发现、项目恢复、外点/Esc/焦点、折叠与主区草稿保留；现场发现已打开Library仍停在归档前快照。本次同任务补修起点c168c51（包含bf129bd中台），只改ProjectSidebar与其组件/App集成/浏览器回归及本进度、单任务计划、review。成功归档/删除/恢复及改名递增显式catalogRevision，已打开archive/trash据此重验；恢复共用该信号，保留loading/latest/unmount保护，不以函数引用作为依赖。编辑草稿或无关渲染不会重拉。
+
+红绿：保持目录打开的chat归档、chat删除、project删除3个App集成回归先失败→通过；1280/390浏览器先2失败（无法出现恢复按钮）→2通过/5.6s。恢复后条目自动消失，无手工刷新；另补无关渲染/输入不重拉回归。最终前端36文件106 passed/51.56s，typecheck/build退出0，截图已目视。后端未改，按统筹要求不重跑Python。最终独立data/sidebar-repair/dist含bf129bd+c168c51+本次补修；index SHA256 3A709EE392965D4A0D5A5E05AA43D52DEB48C869E3A6E22C14BA4D6A25935FBC，agent HTML SHA256 80136C2D7DCA4035C13089B1DFBFA4FA75179AEC4E67BABC91C2D39CBFDD524E。
+
+不触8000/PID8356、现场DB/归档专用对话、shared frontend/dist或中台源码。原renv修改/哈希保持。精确7文件补修提交，门禁/提交号见review及Git；下一步统筹仅更新静态并复验原现场，仍不进入59。
+
+## Task47.1 Agent侧栏交互（历史阶段，最终部署见顶部）
+
+本次用户bugfix授权优先于59；起点e59c29c，最终基于已提交bf129bd（58.3浅色中台）继续，只修Agent侧栏与工作台生命周期。原worktree/agent分支，不派子代理、不启动59。保留下面58.3进度。受控菜单外点/Esc/互斥关闭，失败保留输入/提交锁、非模态删除确认；单项目展开独立于聊天选择，折叠保留主区与草稿。已归档/回收站显眼入口、所属项目及恢复去向提示，项目/聊天分页遍历；旧JSON默认deleted=false，持久软删除不物理删除消息/运行/产物，父恢复不改子状态。删除与提交由BEGIN IMMEDIATE串行，进行中任务删除409，删除后提交（含未选模型）明确409，原Host/Origin/CSRF/本机访问保留。
+
+红绿：store生命周期5失败→5通过；组件初始4失败→通过；统筹预审跨项目展开/恢复迟到/删除非当前项目3失败→通过；无模型已删除提交错误码1失败→通过。最终规定Python集合110 passed/116.75s；前端36文件102 passed/53.03s，typecheck/build退出0；Ruff通过、mypy129源文件通过。1280/390浏览器2 passed/5.6s，项目及聊天archive→恢复/delete→回收站恢复、取消、外点/Esc、折叠/恢复草稿均覆盖，最终截图已目视。全部Mock与临时SQLite，不访问模型/R；实际8000与用户SQLite、现场归档验收数据保持未动。
+
+完整边界/命令/精确文件和API兼容见[Task47.1审查](../reviews/2026-11-12-task47-1-sidebar.md)，使用说明见[侧栏管理](../sidebar-management.md)，[单任务计划](../superpowers/plans/2026-11-12-task47-1-sidebar.md)。最终构建当前frontend（bf129bd+本修复）到ignored data/sidebar-repair/dist，未覆盖frontend/dist或重启PID33244。原renv SHA256保持A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A；不提交数据/截图/Key/renv，不push/merge。功能代码无阻塞；pre-commit/cached/提交结果见收尾review及Git。下一步由统筹独立部署并亲自验收现场项目，然后停在59之前。
+
+## Task58.3 浅色中台与可读性（实现与现场验证完成）
+
+用户反馈中台看不清，并明确选择浅灰底/白卡/蓝主色。本任务只改独立中台3份实现文件：去除网格发光、增大正文/日期/说明字号，指标/入口/图表和近期记录分组，任务行式布局和无详情时列表满宽；58.2语义配色使用浅底版本，三应用入口/API/审批边界保留。规格/计划为2026-11-12-control-center-readability-design与control-center-task58-3，不启动59。
+
+浏览器先6失败后修复，五文件20 passed/9.5s，最终截图焦点调整后6 passed/5.3s；1920/1280/390代表性正文与脚注对比度≥4.5:1、无横向溢出。自身组件13 passed；e59c29c已提交frontend＋本任务3实现文件的隔离副本全量34文件91 passed/6.54s、typecheck/build通过。共享首轮typecheck曾因Task47.1在途侧栏类型失败，未混修；47.1继续独立验收。详见[58.3验收](../reviews/2026-11-12-task58-3-console-readability.md)。
+
+统筹确认47.1安全点停写后授予短窗口，核对公共资源hash相同，只发布隔离构建的中台两HTML与main-AhcfFA7-.js/main-MiGZ6HQJ.css，不覆盖Agent/KB/公共资源，不重启PID33244。8000真实新页四入口200、背景rgb(244,246,250)、失败红/完成绿、任务列表1678/1680px填充，无页面错误；真实及合成截图已查看。原renv与47.1在途文件保留，精确9文件提交、pre-commit/cached结果见review/Git，不push/merge；收尾释放窗口给47.1，59仍另行设计。
+
+## Task58.2 中台状态颜色（修复与现场验证完成）
+
+用户截图反馈失败与完成均为绿色。本次只修 58.1 体验：移除大屏统一绿色覆盖和图表按位置取色，任务徽标/近期记录/资料徽标/图表与图例共享状态 CSS。完成绿、失败红、运行蓝、等待/待核验琥珀、准备/排队紫、取消灰；保留原状态文字与业务含义。没有启动59或修改后端/会话规则。
+
+浏览器先6失败后修复；四文件14 passed/7.6s，最终fixture/截图调整后6 passed/5.3s；前端34文件91 passed/8.62s，typecheck/build退出0。1280/390所有状态文字对比度≥4.5:1，重排/缺失状态颜色稳定、无横向溢出，截图已目视。真实8000新页验证7条任务，失败红/完成绿，四入口HTTP200、无页面错误；只更新静态dist，没有重启PID33244或执行真实模型。见[58.2验收](../reviews/2026-11-12-task58-2-status-colors.md)、[单任务计划](../superpowers/plans/2026-11-12-control-center-task58-2.md)。
+
+统筹Task56现场文档a51dc7e提交后释放窗口，本任务精确12文件提交，保留原renv SHA256，不提交dist/截图/运行数据，不push/merge。pre-commit四项通过、四项无适用文件跳过，cached检查及提交号见review/Git。收尾释放dist/Git给统筹，统筹另有Agent侧栏反馈待处理，不混入本提交；下一编号59评测仍单独设计。
+
+## Task56 本机工作区访问修复（实现与验收完成）
+
+本次用户已批准的Task56体验修复优先于下一编号59，不推进59。起点cf0804a、agent/bio-agent-mvp、既有worktree。正常API统一显式本机聊天存在检查，不再依赖/写入浏览器owner绑定；旧表/记录原样保留，旧聊天含未绑定聊天自动可用。换浏览器、清Cookie或重启后选择历史聊天即可继续，无需迁移。知识/证据/笔记/矩阵/聊天GEO同时适用；GEO保留双向真实关联和独立搜索Cookie边界，不新增远程认证。前端移除恢复步骤，关联错误不再归因Cookie，失败保留草稿。
+
+主后端162 passed/213.34s；最终owner/GEO/tool13 passed/9.54s；前端34文件91 passed、typecheck与独立目录build通过，浏览器两context宽窄屏2 passed/4.5s（HTTP Mock），截图已查看。Ruff及mypy129文件通过。额外openai_compatible既有Mock分析用例两次扩展运行失败后，隔离重跑1 passed/35.98s；历次结果如实记录于[验收记录](../reviews/2026-11-12-task56-workspace-access.md)，不混修分析范围。规格/单任务计划为2026-11-12-task56-workspace-access。
+
+保留renv原hash和并发Task58.1全部未提交内容；不重启用户8000、不覆盖frontend/dist、不改用户数据、不调用真实模型/R。统筹给独占提交窗口，精确暂存22文件；pre-commit适用5项通过、3项无适用文件跳过，cached diff检查退出0。创建任务56本地commit，提交号以Git为准；本聊天收尾停写，交统筹独立验收部署。不启动Task59。
+
+## Task58.1 独立中台与三应用入口（实现与验收完成）
+
+用户明确纠正57/58内嵌式入口：中台应独立数字大屏，点击进入Agent和知识库，二者也可回中台。已改为Vite多HTML/独立挂载：根`/`与`/control-center/`为Dashboard，`/agent/`为研究工作台，`/knowledge/`为KnowledgePortal；Agent内嵌中台/知识管理分支已移除。Agent导航新页打开以保留原页草稿。三处跳转和API地址可构建配置，后端/数据库暂共享，未声称完成服务迁移。
+
+大屏真实状态指标、条形/环形图与近期记录，1920聚合布局/1280两列/390单列；无API时横线，断线历史值显著标记，无假Token/趋势。静态路由按应用回退且兼容Windows分隔符，根页不再是Agent，README/启动说明已同步。业务API、模型凭据、审批和原文完整性边界保留。
+
+前端34文件91 passed/9.40s、typecheck通过；静态/中台Python35 passed/11.40s、Ruff/mypy129通过；完整浏览器31 passed/28.3s、5项真实环境开关跳过。截图已目视；图表演示数来自合成HTTP fixture，不当作用户真实资产。详见[58.1验收与整体复盘](../reviews/2026-11-12-task58-1-independent-console.md)、[中台指南](../control-center.md)。
+
+同期Task56由统筹提交8f573be，保留上方完整记录。本聊天ready后停写/让出Git与dist窗口，获准后独占完成最终生产build；不自行重启8000，交统筹组合部署。只提交58.1精确清单，保留renv原hash，不混Task56 owner/相关测试，不push/merge。最终产物hash与本地提交号以review/Git为准。
+
+57/58/58.1整体复盘已完成：数据层复用，但页面入口必须独立，不能把隐藏侧栏当拆分应用；未来拆后端需统一身份/API来源/数据迁移方案。下一Task59仍为评测结果中心，另行设计，不在本次启动。
+
+## Task58 知识库运营（实现与验收完成）
+
+用户在Task57完成后要求“开始做”，本聊天只领取下一Task58。起点fb053c5，既有agent/bio-agent-mvp/worktree。设计与计划分别为`2026-11-12-control-center-knowledge-design.md`、`2026-11-12-control-center-task58.md`。只读库/资料汇总、筛选分页、解析与索引版本、失败定位及受控原文入口，不执行模型/解析/统计，不实现59–62。
+
+保留既有renv原hash与会话归属隔离未提交内容，不混暂存、不重启用户8000、不push/merge。功能测试先红灯后实现，最终验证与提交状态在本节收尾记录。
+
+已完成“管理中台→知识库运营”页签：库/状态数量、资料库与状态/文件名/失败筛选、服务端分页、原文hash、解析/索引版本和模型、最近索引失败与受控PDF入口。元数据GET不读原文；READY和登记版本匹配不冒充本轮物理/科学校验。断线保留旧列表但禁用选择并移除详情/原文；删除或筛选变化关闭旧选择，迟到响应不能恢复来源。
+
+最终Python指定集合66 passed/15.08s，无跳过/警告；Ruff通过、mypy129源文件通过；前端31文件85 passed/9.67s，typecheck/build通过；Task57/58宽窄屏浏览器4 passed/4.0s，4张截图已目视检查。红绿、环境与具体命令见[Task58验收](../reviews/2026-11-12-task58-knowledge-operations.md)，操作见[科研中台](../control-center.md)。未调用真实模型、未执行统计分析、未push/merge，本次不启动59。
+
+精确暂存本任务19文件；pre-commit适用5项Passed、3项无适用文件Skipped，cached diff退出0。仅创建包含任务58编号的本地提交，最终提交号以Git为准；用户renv继续保留为未提交状态。
+
+执行中按统筹请求暂停工作区与Git写入，配合旧聊天授权修复部署。该修复由另一聊天提交08ccf43、验收47cae12，现已部署并确认旧chat/草稿正常；见[聊天授权修复现场](2026-11-12-chat-owner-repair.md)。收到部署窗口结束通知后恢复58，未覆盖修复内容。renv原SHA256不变，最终状态以Git为准。
+
+下一编号任务为Task59评测结果中心，需先细化规格和计划；完成57–59后整体复盘。
+
+## Task57 科研中台（已完成，本地提交）
+
+用户确认本地单用户、复用工作台的六阶段方案。本聊天只领取 Task57 中台总览与只读任务中心，不启动58–62。设计：`docs/superpowers/specs/2026-11-12-research-control-center-design.md`；实施：`docs/superpowers/plans/2026-11-12-control-center-task57.md`。来源固定本机Bio-Agent/RAG，状态快照不证明进程存活、不虚构百分比。后续任务顺序为知识库运营、评测结果中心、复盘、用量台账、模型/API、评测执行闭环。
+
+分支agent/bio-agent-mvp，worktree `.worktrees/bio-agent-mvp`，起点b657fac。保留用户 `renv/activate.R`；不动根data/runs、旧模型预算、用户8000，不真实调用模型、不执行统计、不push/merge。验证与完成状态以本节收尾记录和Git为准。
+
+已实现固定本机Bio-Agent/RAG只读汇总、来源健康、任务筛选/详情、5秒串行刷新和断线历史快照；PARSED等待索引，坏manifest不算成功，损坏记录更新时间为null。使用与限制见[科研管理中台](../control-center.md)，完整红绿、环境问题、门禁与文件边界见[Task57验证](../reviews/2026-11-12-task57-control-center.md)。
+
+最终指定Python集合69 passed/1 skipped/105.48s，跳过为Windows符号链接权限，5条既有matrix OpenAPI警告；Ruff通过、mypy125源文件通过。前端原工作区71项/typecheck/build通过；针对仅含本任务的索引导出快照再次29文件71 passed/5.64s，typecheck/build退出0。Playwright宽窄屏2 passed/2.8s，截图已目视检查。23份精确暂存文件pre-commit适用5项Passed、3项无适用文件Skipped，cached diff通过。全部为本地合成数据/Mock，未运行真实模型、解析或统计。
+
+并发边界：用户与统筹确认会话归属隔离聊天暂停，Git索引由本聊天收尾。其workbench_owner/routes、ownerSession及相关前端/后端测试改动不纳入Task57提交；保留给该聊天继续。renv原SHA256保持不变。本任务23文件已在本地提交，commit hook适用检查通过且已恢复其他未暂存改动，最终提交号以Git为准。本次结束后下一项Task58知识库运营需单独细化规格和计划，不自动实施58。
 
 **当前分支：** `agent/bio-agent-mvp`
 
 **开发 worktree：** `.worktrees/bio-agent-mvp`
 
-**当前阶段：** Task 52 整理可共享安装和个人 API 配置。发布提交从既有远端 `main` 接续，携带审查后的源码快照。开发分支保留完整本地历史。使用 Git 克隆、恢复锁定依赖，再在工作台设置自己的模型。Task 51 科研成果仍位于本机忽略目录，分析和审计细节见下文。
+**上一轮阶段（2026-11-11）：** Task54–56已分别在三个新聊天实现、提交并通过统筹独立验收；整体复盘完成后停止扩展。2026-11-12用户另行授权Task57中台，最新状态见顶部。54–56功能提交为c67d797、7b52561、24b64e6，均在agent/bio-agent-mvp本地，未push/merge。
+
+统筹最终验收：在三个执行聊天全部停写后，独立重跑最终知识库/工作台/API集合221 passed/70.14s（5条既有matrix OpenAPI警告），前端全量28文件66 passed/4.22s；提交diff检查通过，renv原SHA256未变。核对Task56代码、能力ID发布链、队列/撤销与实际模型上下文测试及浏览器截图。执行聊天的静态/typecheck/build检查通过；浏览器4通过、3旧环境用例跳过的限制保留。详见[Task56验收与整体复盘](../reviews/2026-11-11-task56-integration.md)。用户使用步骤见[个人文章知识库](../personal-articles.md)。
+
+## Task56 工作台证据与研究笔记（2026-11-11）
+
+- 执行聊天`01a1ca5e-2e22-7882-be6c-c9946821f5e2`；统筹`01a1ca18-8649-74c0-966f-ebb324c0592a`。既有worktree/agent分支，起点f886c86，唯一实现写入者，无子代理或新聊天。
+- 会话最多4包，提交冻结；跨包去重6条/完整原文证据24000 UTF8 bytes。旧JSON默认空。模型前、发布前、历史/SSE/预览重验；get各自保留sticky撤销事务，不因外层失败复活旧来源。实际送模chunk从规范索引校验返回，历史ask正文副本篡改不能成为模型输入。
+- 带包轮次仅讨论显式所选引用，走原AnswerService能力ID发布链，无普通消息正文或工作台事件文本副本，不追加检索或进入工具执行。无包行为保留，原科研计划/hash/审批契约不改；需要发起分析时先移除证据选择。当前未实现自动结果解读工作流。
+- 前端引用选择/用于研究/移除/失效预览、原文批注与研究笔记显式保存；文章详情可读来源及状态，用户文字与系统来源分开。来源失效/离线隐藏正文而保留草稿；CAS旧revision与保存锁保留。按会话key隔离迟到返回。run关联继续使用55后端完整性验证，UI本轮只显式关联ask/bundle。
+- 业务红灯1 failed/38 passed（缺resolve）；另历史ask正文篡改红灯1 failed后修复。最终规定Python集合221 passed/69.08s，无跳过，5条既有matrix operation ID警告；真实TestClient冻结/回答/撤销闭环单文件3 passed/9.94s。Ruff通过（既有ACL warning），mypy121源文件通过。前端28文件/66项通过，typecheck/build通过；规定Playwright4 passed/3 skipped，跳过为未启用旧本地真实解析/模型服务器环境开关。新浏览器用例为Mock HTTP fixture，不能当服务端验收；另有真实SQLite/索引/引用验证TestClient链路，模型为Mock。
+- 1280/390px截图位于ignored data/task56/screenshots，已目视检查选择说明、窄屏、文本转义、失效后用户文字可编辑；文档与精确文件/失败修复/门禁见docs/reviews/2026-11-11-task56-integration.md和docs/personal-articles.md。pre-commit/cached/commit结果以收尾记录和Git为准。
+- 54–56整体复盘：元数据、私人文字、可撤销原文能力分层完成；引用身份/存活不代表语义支持或问答准确率提升。当前带包讨论为固定证据上下文，不是自动科研结果解读。Jev/Zotero/网页/Markdown/重排/新统计流程均未实施。完成后停写，交统筹独立验收，不自行进入57。
+- renv/activate.R原SHA256保持A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A；不暂存用户文件、运行数据/产物或凭据，不读Key、不下载模型/升级依赖、不执行统计、不使用用户8000/旧付费额度、不push/merge。无Task56功能阻塞，3项旧浏览器环境验收保留限制。
+
+## Task55 有限证据包与来源笔记（2026-11-11）
+
+统筹验收：7b52561的13份文件与撤销/预算/归属实现已核对，父窗口独立31 passed/23.49s，提交diff检查通过，原renv SHA256未变。执行聊天55已停写；下一项56由统筹新建聊天，聊天ID创建后登记。详见[Task55复核](../reviews/2026-11-11-task55-evidence.md)。
+
+- 协调：执行聊天`01a1ca44-de0f-7d71-90f7-07f9d08f93df`，统筹`01a1ca18-8649-74c0-966f-ebb324c0592a`；起点9c1c08f，唯一实现写入者。本任务完成后停写，无新聊天/子代理。
+- 新EvidenceService与独立workbench_evidence_routes；包创建仅接受turn_id/ask_id/实际引用chunk IDs，限制1–6条与整个items规范JSON24000 UTF8字节，不截断。固定source SHA256、parse/index/epoch、mode/wiki与审计，规范hash稳定；新增持久化记录只有ID/坐标/快照hash，不复制原文/回答/Wiki陈述。元数据不撤销，新文章不扩大包。
+- source_comment/research兼容原notes API，body与能力引用分开；来源动态解析，重建/删除/篡改隐藏系统正文，保留用户文字。研究笔记run经当前会话归属及完整manifest/计划/GEO来源/所有结果hash验证；没有run可只关联ask。没有owner验证能力时不公开来源正文。
+- 重要修复：统筹预审后先补红灯2失败，去除Wiki导航陈述持久化并把SourceSpan正文计入预算；文件恢复后不可复活先1失败，再让_publication提交已观察的Ask撤销后返回错误，来源笔记也沿用此事务边界。
+- 最终计划指定Python集合152 passed in60.49s，无跳过；5条既有matrix路由OpenAPI operation ID警告。Ruff通过（既有ACL warning），mypy121 source files通过。基础安装不导入Torch/Docling回归包含在集合内。模型与embedding为Mock，索引/SQLite/TestClient/规范hash/合成manifest产物hash为真实本地验证，无供应商/统计执行。
+- 说明及准确调用接口见docs/personal-articles.md；红绿、完整文件清单、事务竞态限制见docs/reviews/2026-11-11-task55-evidence.md。收尾pre-commit/cached检查/commit以Git及review追加记录为准。
+- 保留用户renv SHA256 A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A；不操作用户8000、根data/runs、科研产物、凭据/旧付费额度，不下载或升级依赖，不push/merge。
+- 下一步仅供统筹：独立验收55后派发56，新增会话选择/提交冻结/模型前与发布前get校验，UI与研究笔记显式保存。Task55没有聊天上下文或前端选择能力，不能声称已完成54–56闭环。
+
+## Task54 文章管理与个人笔记（2026-11-11）
+
+统筹验收：执行聊天停写后，独立Python四文件回归36 passed/13.09s，前端详情/笔记/列表3文件6项通过，提交diff检查通过；renv SHA256与起点一致。核对21份提交与前端/浏览器证据后批准进入55。详见[Task54复核](../reviews/2026-11-11-task54-articles.md)。当前执行聊天54已停写，下一执行聊天55创建后登记ID；统筹不与执行者同时编辑。
+
+- 协调：执行聊天`01a1ca2a-4b0b-7041-90cd-bf83896f033c`，统筹`01a1ca18-8649-74c0-966f-ebb324c0592a`；起点61c6f77，既有worktree与agent/bio-agent-mvp，唯一实现写入者为本执行聊天。不新建worktree/聊天，不派子代理。
+- 独立article_metadata与article_notes表复用KnowledgeStore事务；默认读不创建元数据行、CAS修订、跨重启、Unicode标签/DOI规范化、当前库重复DOI提示、参数化SQL筛选/分页。元数据编辑不更改原文/hash/parse/index。个人笔记纯文本，有独立可空source_reference_json预留；API拒绝客户端来源/AI字段，source_comment/research明确422/NOTE_KIND_UNSUPPORTED。删除文档/库后接口不可见。
+- 前端新增文章列表/筛选/详情与个人笔记，保留原上传/解析/索引/Wiki。切换库/文章忽略迟到响应；409保留草稿。统筹预审指出草稿竞态后，先补红灯3失败/2通过，再修为5通过：保存字段暂时禁用、笔记刷新保留dirty文字及原revision。
+- TDD：后端首次1个收集错误（article_models不存在）；前端两个新组件分别因尚不存在而失败。明确种类错误码红灯1 failed（REQUEST_INVALID不满足NOTE_KIND_UNSUPPORTED），修复后纳入最终回归。语法错误/环境临时目录错误不计功能红灯。
+- 最终指定Python集合36 passed in12.89s；Vitest26文件/63 passed；typecheck/build退出0；Playwright articles.spec.ts两个宽度1280/390px为2 passed in3.4s。Ruff通过（既有ACL warning），mypy118 source files通过。旧检索/Wiki/工作台专项55 passed in30.91s。21份任务文件pre-commit退出0：5 hooks通过，3项YAML/TOML/JSON无适用文件跳过。使用Mock和合成PDF，不调用真实模型/读取凭据/联网下载或重跑统计拟合。
+- 使用说明docs/personal-articles.md；精确文件、命令和限制见docs/reviews/2026-11-11-task54-articles.md。提交前hooks/cached检查及commit以Git收尾为准。保留renv原SHA256 A36F28F84219B6B9A89C4E5EB365A0F44D2F01F4FB9CFEDB0940D1CC7D09103A，根data/runs与旧调用台账不操作，未使用用户8000、不push/merge。
+- Task55契约：ArticleStore(raw)复用catalog.sqlite事务；NoteRecord(id/base_id/document_id/kind/body/revision/created_at/updated_at)目前仅personal，article_notes.source_reference_json可空且当前接口不暴露正文引用；扩展来源类型时必须加入实际证据与撤销验证，不能让个人笔记变成RAG证据。元数据修订不撤销来源；原document UUID仍为唯一文章身份。
+
+## 个人文章知识库设计（2026-11-11）
+
+用户确认“仓库内独立知识模块＋统一接口”，首轮聚焦文章管理、笔记与证据包接入。已核对现有 document/retrieval/answer/workbench 契约，设计见 [个人文章知识库与证据接入](../superpowers/specs/2026-11-11-personal-article-knowledge-design.md)。先复用现有 PDF 导入；元数据独立于解析/索引，笔记与原文事实分层，证据包沿用来源版本、归属和撤销校验。Jev、Zotero、Markdown/网页与重排分别留作独立扩展，原文 RAG 继续默认。
+
+设计阶段仅新增设计文档与本进度记录，不运行付费模型、不改实现/依赖、不重启服务、不迁移数据。保留已有 `renv/activate.R` 未提交改动及主目录 data/runs。书面规格自检已核对范围、版本/撤销、接口、并发与验收条件；提交前检查结果见下文。
+
+验证：指定两份文档的 pre-commit 检查退出0，冲突标记、大小写冲突、大文件、私钥检查4项通过，Ruff/YAML/TOML/JSON因无适用文件跳过。首次 uv 默认缓存写入失败，改用项目 ignored 缓存；随后 pre-commit 共享数据库只读，经授权执行同一离线检查通过。全仓 `git diff --check` 报既有 `renv/activate.R` 空白，未修改该文件；本次文档单独 diff 检查通过。没有运行功能测试，文档检查不能代表新增功能已实现。
+
+执行计划：[Task54–56个人文章知识库](../superpowers/plans/2026-11-11-personal-article-knowledge.md)。本轮按用户要求依次创建新聊天：54文章管理与个人笔记、55有限证据包与来源批注、56工作台接入与研究笔记闭环。每项须先运行失败测试、完成验证与提交，统筹独立验收后派发下一项；56后整体复盘并停在本轮范围内。历史恢复指令中“不自动新增编号”约束旧科研任务；本轮新增方向已获用户授权，但不恢复旧真实模型调用额度。
+
+统筹收尾：三个执行聊天ID已记录在各任务段落，计划复选框全部完成，54→55→56依次验收；当前没有在途实现聊天。原有renv改动不入本轮提交，缓存问题按前述本地路径处理。未经新的范围授权不自动增加57或真实供应商调用。
+
+**Task 53 已在本地验收。** 宽屏消息与输入框按统一列宽对齐，保留移动端和文件预览。聊天支持讨论单细胞、ATAC-seq、蛋白组等方法，并以注册工具为执行边界。新增只读单细胞 10x MEX 质控 MCP，需显式连接和批准。独立复算公开 PBMC 1,222 个条形码，结果与工具一致。[单细胞使用与验证](../single-cell-qc.md) · [实施记录](../superpowers/plans/2026-11-06-chat-and-single-cell-qc.md)
+
+Task 53 相关 Python 40 项、前端 57 项、浏览器 6 项通过，Ruff 和 mypy 115 个源文件通过。已确认本机服务提供新前端，更新问答指令需重新启动后端。聚类、细胞注释及其他数据类型的执行入口待独立实现。
+
+Task 53 追加修复聊天工具调用流式解析。SDK 对单个分片生成的临时对象可能缺失字段或包含补齐的数据。改用原始分片，等整个调用流结束后再做严格校验。三项回归先失败后通过，相关套件 141 项通过、1 项因 Windows 符号链接权限跳过，Ruff 和 mypy 通过。模型以 Mock 验证，实际 DeepSeek 新请求需从更新后的服务发起。
+
+Task 53 修复 MCP 工具短名选择。聊天工具 schema 枚举当前可选名称，唯一短名在审批前解析为注册全名。同名（含禁用项）、禁用全名和未知名称不会被当作可调用的短名。端到端回归先复现 `TOOL_NOT_AVAILABLE`，再验证分片、审批及真实 MCP 一次执行。公开 PBMC 矩阵独立复跑通过。相关套件 147 项通过、1 项因 Windows 符号链接权限跳过，Ruff 和 mypy 通过。模型以 Mock 验证。
 
 **任务44历史验收：** 44实现46a0b59、故障修复3a27695、初评记录7e6eb58；父会话新跑35项聚焦回归及真实本地链路通过，复核真实三组三十题与台账。原预算共49/50次、584607输入bytes，RAG10完成、Wiki9完成/1失败、hybrid10完成；混合未显示稳定优势且更慢，继续保留RAG默认。正式专家盲评仍HUMAN_BLIND_REVIEW_PENDING，不能宣称准确率提升或历史MODEL_UNAVAILABLE唯一根因已确定。真实GEO公网验收与Task15发布收尾独立保留。
 
@@ -18,12 +929,14 @@
 
 Windows 启动修复将 R 检查作为单行表达式传给 Windows PowerShell，避免 CRLF 截断。脚本仅接受 R 探针带标记的有效目录。启动回归及隔离工作台的 HTTP 200 实测通过。
 
+聊天启动后的历史失败提示已修复。旧事件仍用于恢复会话，打开聊天后发生的失败才显示在当前错误横幅。前端 57 项、类型检查、构建和真实浏览器回归通过。
+
 **2026-10-23 验收收尾：** 用户授权逐项完成、父窗口检查，并明确要求增加并行聊天。三路按文件互斥修复，父窗口是唯一Git索引/提交者；现均已停写。48/49父验收完成，已达到本轮批准的表达矩阵链路，收尾提交后删除bio-agent自动跟进。保留renv、旧49/50台账、用户8000与根runs，不自动新增编号。
 
 1. 进入 `.worktrees/bio-agent-mvp`。
 2. 阅读根目录 `AGENTS.md`、已批准设计、实施计划和本文件。
 3. 运行 `git status --short --branch` 和 `git log -5 --oneline`。
-4. 先查看Task51父审查与Git收尾状态；已有10模型/18ORA家族/144产物独立核查完成，不重复启动旧付费脚本或盲目重拟合。科研后续细节可自行判断，但不自动扩展产品或新增52。
+4. 2026-11-11个人文章知识库54–56已完成并通过统筹验收；先读本文件顶部、personal-articles与Task56复盘，不重复领取54–56，不自动新增57。Task51已有10模型/18ORA家族/144产物独立核查完成，不重复启动旧付费脚本或盲目重拟合；旧科研验收不授权恢复真实模型预算。
 5. 自动模型测试继续Mock；本轮真实DeepSeek授权仅用于已完成的帕金森验收，累计5请求（含1旧环境401、1早期成功聊天、完整成功3次），不能据此恢复旧文献额度或无界继续调用。旧PR保持Draft，本地验收不代表远端CI通过。
 
 ## Task51 帕金森科研深化（2026-10-28）

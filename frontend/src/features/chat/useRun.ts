@@ -10,7 +10,12 @@ export function useRun(api: ApiClient, runId: string | null) {
     setRun(null); setPlan(null); setFiles([]); setError(""); setBusy(false);
     const load = async () => { if (!runId || loading) return; loading = true;
       try { const value = await api.run(runId); if (generation.current !== version) return;
-        const current = { status: String(value.status ?? ""), qc_status: typeof value.qc_status === "string" ? value.qc_status : null };
+        const qc = value.qc;
+        const quality = qc && typeof qc === "object" && "status" in qc ? qc.status : value.qc_status;
+        const current = {
+          status: String(value.status ?? ""),
+          qc_status: typeof quality === "string" ? quality : null,
+        };
         setRun(current);
         if (current.status === "AWAITING_APPROVAL") { const next = await api.runPlan(runId); if (generation.current === version) setPlan(next); }
         else setPlan(null);

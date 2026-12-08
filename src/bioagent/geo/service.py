@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Event, RLock
@@ -15,6 +17,7 @@ from uuid import UUID, uuid4
 
 from bioagent.geo.client import GeoDiscoveryError, normalize_accession
 from bioagent.geo.download import DownloadResult, GeoDownloadError
+from bioagent.geo.export import export_file
 from bioagent.geo.models import (
     GeoCandidate,
     GeoImportStatus,
@@ -22,7 +25,7 @@ from bioagent.geo.models import (
     GeoSource,
     SourceSelection,
 )
-from bioagent.geo.repository import GeoRepository, GeoRepositoryError
+from bioagent.geo.repository import GeoRepository, GeoRepositoryError, GeoSourceRecord
 from bioagent.geo.search_repository import (
     GeoSearchRepository,
     GeoSearchRepositoryError,
@@ -36,12 +39,14 @@ from bioagent.geo.transform import (
 )
 from bioagent.geo.transport import GeoTransportError
 from bioagent.services.datasets import DatasetImportError, DatasetImportService
+from bioagent.services.input_inspection import inspect_download
 
 _NEXT = {
     "DISCOVERING": {"AWAITING_SELECTION"},
     "AWAITING_SELECTION": {"DOWNLOADING"},
-    "DOWNLOADING": {"AWAITING_MAPPING"},
-    "AWAITING_MAPPING": {"VALIDATING"},
+    "DOWNLOADING": {"AWAITING_MAPPING", "DOWNLOADED"},
+    "DOWNLOADED": {"AWAITING_MAPPING"},
+    "AWAITING_MAPPING": {"VALIDATING", "DOWNLOADED"},
     "VALIDATING": {"READY"},
 }
 
@@ -80,6 +85,15 @@ class _ImportKey:
     source_id: UUID
     candidate_id: UUID
     revision: int
+
+
+@dataclass(frozen=True)
+class GeoDownloadEvidence:
+    id: UUID
+    source: GeoSource
+    candidate: GeoCandidate
+    sha256: str
+    path: Path
 
 
 class GeoImportService:
@@ -201,24 +215,45 @@ class GeoImportService:
             raise GeoServiceError("GEO_SOURCE_NOT_FOUND") from error
 
     def request_import(
-        self, source_id: UUID | str, candidate_id: UUID | str, revision: int
+        self, source_id: UUID | str, candidate_id: UUID | str, revision: int,
+        *, prepare_mapping: bool = True, conversation_id: UUID | None = None,
+        turn_id: UUID | None = None, user_message_id: UUID | None = None,
+        export_directory: str | None = None,
     ) -> dict[str, object]:
         source = self.get_source(source_id)
         if source.get("status") != GeoImportStatus.AWAITING_SELECTION.value:
             raise GeoServiceError("GEO_SOURCE_NOT_READY")
         if revision != source.get("revision") or revision < 1:
             raise GeoServiceError("SOURCE_SELECTION_CONFLICT")
+        owner = source.get("context")
+        if conversation_id is not None and (
+            not isinstance(owner, dict) or owner.get("conversation_id") != str(conversation_id)
+        ):
+            raise GeoServiceError("GEO_SOURCE_NOT_FOUND")
         parsed_source, parsed_candidate = _uuid(source_id), _uuid(candidate_id)
         record = _source_model(source)
         candidate = next((item for item in record.candidates if item.id == parsed_candidate), None)
         if candidate is None or candidate.source_id != parsed_source:
             raise GeoServiceError("GEO_CANDIDATE_NOT_FOUND")
-        if candidate.data_kind.value not in {"RAW_COUNTS", "UNKNOWN"}:
-            raise GeoServiceError("GEO_COUNTS_INVALID")
         key = _ImportKey(parsed_source, parsed_candidate, revision)
         with self._lock:
             existing = self._find_import(key)
             if existing is not None:
+                if export_directory is not None and existing.get("status") in {
+                    "DOWNLOADED", "AWAITING_MAPPING", "READY",
+                }:
+                    context = existing.get("context")
+                    if not isinstance(context, dict) or not isinstance(
+                        context.get("conversation_id"), str
+                    ):
+                        raise GeoServiceError("GEO_IMPORT_NOT_FOUND")
+                    return self.export_download(
+                        UUID(context["conversation_id"]), parsed_source,
+                        UUID(str(existing["id"])), Path(export_directory),
+                    )
+                if (export_directory is not None and existing.get("export_directory")
+                        != export_directory and existing.get("status") == "DOWNLOADING"):
+                    raise GeoServiceError("SOURCE_SELECTION_CONFLICT")
                 return existing
             import_id = uuid4()
             state: dict[str, object] = {
@@ -235,7 +270,12 @@ class GeoImportService:
                 "raw_path": None,
                 "raw_sha256": None,
                 "bytes_downloaded": 0,
-                "context": source.get("context"),
+                "prepare_mapping": prepare_mapping,
+                "export_directory": export_directory,
+                "created_at": datetime.now(UTC).isoformat(),
+                "user_message_id": str(user_message_id) if user_message_id else None,
+                "context": _context(str(conversation_id), str(turn_id))
+                if conversation_id is not None and turn_id is not None else owner,
             }
             self._write_import(state)
             self._cancellations[import_id] = Event()
@@ -251,6 +291,107 @@ class GeoImportService:
             return self._repository.read_state("imports", import_id)
         except FileNotFoundError as error:
             raise GeoServiceError("GEO_IMPORT_NOT_FOUND") from error
+
+    def source_imports(self, source_id: UUID, conversation_id: UUID) -> list[dict[str, object]]:
+        source = self.get_source(source_id)
+        owner = source.get("context")
+        if not isinstance(owner, dict) or owner.get("conversation_id") != str(conversation_id):
+            raise GeoServiceError("GEO_SOURCE_NOT_FOUND")
+        states = [
+            state for state in self._repository.list_states("imports")
+            if state.get("source_id") == str(source_id)
+        ]
+        return sorted(states, key=lambda state: str(state.get("created_at", "")))[-30:]
+
+    def prepare_mapping(self, conversation_id: UUID, import_id: UUID) -> dict[str, object]:
+        with self._lock:
+            state = self.get_import(import_id)
+            source_id = UUID(_state_id(state, "source_id"))
+            item = self.verified_download(conversation_id, source_id, import_id)
+            if state.get("status") == "AWAITING_MAPPING":
+                return state
+            if state.get("status") != "DOWNLOADED":
+                raise GeoServiceError("SOURCE_SELECTION_CONFLICT")
+            if item.candidate.data_kind.value not in {"RAW_COUNTS", "UNKNOWN"}:
+                raise GeoServiceError("GEO_COUNTS_INVALID")
+            try:
+                preview = preview_mapping(item.path, item.source, item.candidate)
+            except GeoTransformError as error:
+                raise GeoServiceError(error.code) from error
+            state["preview"] = _preview(preview)
+            self._transition(state, "AWAITING_MAPPING")
+            self._write_import(state)
+            return state
+
+    def verified_download(
+        self, conversation_id: UUID, source_id: UUID, import_id: UUID,
+    ) -> GeoDownloadEvidence:
+        state = self.get_import(import_id)
+        owner = state.get("context")
+        if (not isinstance(owner, dict) or owner.get("conversation_id") != str(conversation_id)
+                or state.get("source_id") != str(source_id)):
+            raise GeoServiceError("GEO_IMPORT_NOT_FOUND")
+        if state.get("status") not in {"DOWNLOADED", "AWAITING_MAPPING", "READY"}:
+            raise GeoServiceError("GEO_IMPORT_NOT_READY")
+        source_state = self.get_source(source_id)
+        if state.get("revision") != source_state.get("revision"):
+            raise GeoServiceError("SOURCE_SELECTION_CONFLICT")
+        source = _source_model(source_state)
+        candidate = _candidate(source, state["candidate_id"])
+        _search_provenance(
+            source_state, source.accession, self._search_repository, source.id,
+            expected_status=GeoSearchStatus.SELECTED,
+        )
+        path = Path(_state_id(state, "raw_path"))
+        root = self._repository._root / ".geo-downloads" / str(import_id)
+        if (not path.resolve().is_relative_to(root) or path.is_symlink() or not path.is_file()):
+            raise GeoServiceError("SOURCE_CHANGED")
+        with path.open("rb") as stream:
+            digest = sha256()
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+        if digest.hexdigest() != state.get("raw_sha256"):
+            raise GeoServiceError("SOURCE_CHANGED")
+        return GeoDownloadEvidence(import_id, source, candidate, digest.hexdigest(), path)
+
+    def export_download(
+        self, conversation_id: UUID, source_id: UUID, import_id: UUID, directory: Path,
+    ) -> dict[str, object]:
+        """Copy owned, hash-verified evidence to a directory explicitly selected by the user."""
+        with self._lock:
+            evidence = self.verified_download(conversation_id, source_id, import_id)
+            try:
+                saved = export_file(evidence.path, Path(directory),
+                                    evidence.candidate.file_name, evidence.sha256)
+            except (GeoDownloadError, OSError) as error:
+                raise GeoServiceError(_code(error, "DOWNLOAD_EXPORT_FAILED")) from error
+            state = self.get_import(import_id)
+            state.update(saved_path=str(saved), export_directory=str(saved.parent),
+                         export_error_code=None)
+            self._write_import(state)
+            return state
+
+    def mapped_inputs(
+        self, conversation_id: UUID, source_id: UUID, import_id: UUID,
+    ) -> GeoSourceRecord:
+        downloaded = self.verified_download(conversation_id, source_id, import_id)
+        state = self.get_import(import_id)
+        if state.get("status") != GeoImportStatus.READY.value:
+            raise GeoServiceError("GEO_SAMPLE_MAPPING_REQUIRED")
+        try:
+            selection = SourceSelection.model_validate(state.get("selection"))
+            if _selection_digest(selection) != state.get("selection_hash"):
+                raise GeoServiceError("SOURCE_CHANGED")
+            record = self._repository.assert_selection_current(
+                _state_id(state, "published_source_id"), revision=selection.revision,
+                raw_sha256=downloaded.sha256, selection=selection.model_dump(mode="json"),
+            )
+        except (OSError, ValueError) as error:
+            raise GeoServiceError("SOURCE_CHANGED") from error
+        if (record.raw_sha256 != downloaded.sha256
+                or record.dataset_id != state.get("dataset_id")):
+            raise GeoServiceError("SOURCE_CHANGED")
+        return record
 
     def submit_selection(
         self, import_id: UUID | str, selection: SourceSelection
@@ -292,8 +433,14 @@ class GeoImportService:
         identity = _uuid(import_id)
         with self._lock:
             state = self.get_import(identity)
+            if state.get("status") == "AWAITING_MAPPING" and state.get("prepare_mapping") is False:
+                self._transition(state, "DOWNLOADED")
+                state["preview"] = None
+                self._write_import(state)
+                return state
             if state.get("status") in {
                 GeoImportStatus.READY.value,
+                GeoImportStatus.DOWNLOADED.value,
                 GeoImportStatus.FAILED.value,
                 GeoImportStatus.CANCELLED.value,
             }:
@@ -336,6 +483,8 @@ class GeoImportService:
             suffix = Path(candidate.file_name).suffix
             if suffix.casefold() == ".gz":
                 suffix = Path(Path(candidate.file_name).stem).suffix + suffix
+            if not re.fullmatch(r"(?:\.[A-Za-z0-9]{1,12}){1,2}", suffix):
+                suffix = ".bin"
             destination = root / f"source{suffix}"
             result = self._downloader.download(
                 candidate.url,
@@ -343,19 +492,44 @@ class GeoImportService:
                 cancel_event=self._cancellations.get(import_id),
                 progress=lambda total: self._progress(import_id, total),
             )
+            inspection = inspect_download(result.path)
             with self._lock:
                 current = self.get_import(import_id)
                 if current.get("status") != GeoImportStatus.DOWNLOADING.value:
                     result.path.unlink(missing_ok=True)
                     return
-                preview = preview_mapping(result.path, source, candidate)
                 current.update(
                     raw_path=str(result.path),
                     raw_sha256=result.sha256,
                     bytes_downloaded=result.bytes_downloaded,
-                    preview=_preview(preview),
+                    inspection=inspection,
+                    source_file={
+                        "accession": source.accession, "file_name": candidate.file_name,
+                        "url": candidate.url, "retrieved_at": datetime.now(UTC).isoformat(),
+                        "content_type": result.content_type, "etag": result.etag,
+                        "last_modified": result.last_modified,
+                    },
                 )
-                self._transition(current, GeoImportStatus.AWAITING_MAPPING.value)
+                if isinstance(current.get("export_directory"), str):
+                    try:
+                        saved = export_file(
+                            result.path, Path(str(current["export_directory"])),
+                            candidate.file_name, result.sha256,
+                        )
+                        current.update(saved_path=str(saved), export_error_code=None)
+                    except (GeoDownloadError, OSError) as error:
+                        current["export_error_code"] = _code(error, "DOWNLOAD_EXPORT_FAILED")
+                target = GeoImportStatus.DOWNLOADED
+                if current.get("prepare_mapping", True) and candidate.data_kind.value in {
+                    "RAW_COUNTS", "UNKNOWN",
+                }:
+                    try:
+                        preview = preview_mapping(result.path, source, candidate)
+                        current["preview"] = _preview(preview)
+                        target = GeoImportStatus.AWAITING_MAPPING
+                    except GeoTransformError as error:
+                        current["mapping_error_code"] = error.code
+                self._transition(current, target.value)
                 self._write_import(current)
             return
         except (GeoDownloadError, GeoTransformError, OSError, ValueError) as error:

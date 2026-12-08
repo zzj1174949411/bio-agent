@@ -58,15 +58,13 @@ class NcbiGeoCatalogProvider:
                 "term": _term(query),
                 "retmode": "json",
                 "retstart": offset,
-                "retmax": query.page_size,
+                "retmax": min(query.page_size, _MAX_RESULTS - offset),
             },
         )
         result = esearch.get("esearchresult")
         if not isinstance(result, dict):
             raise GeoSearchError("GEO_SEARCH_MALFORMED")
-        count = _positive_or_zero(result.get("count"))
-        if count > _MAX_RESULTS:
-            raise GeoSearchError("GEO_SEARCH_OVER_LIMIT")
+        count = min(_positive_or_zero(result.get("count")), _MAX_RESULTS)
         identifiers = result.get("idlist")
         if not isinstance(identifiers, list) or not all(
             isinstance(item, str) for item in identifiers
@@ -155,7 +153,7 @@ def _offset(token: str | None) -> int:
 
 
 def _term(query: DatasetSearchQuery) -> str:
-    terms = [f'"{_escape(query.text)}"', "gse[ETYP]"]
+    terms = [*(f'"{_escape(word)}"' for word in query.text.split()), "gse[ETYP]"]
     for value in (query.organism, query.tissue, query.technology):
         if value is not None:
             terms.append(f'"{_escape(value)}"')
@@ -248,6 +246,8 @@ def _count(value: object) -> int | None:
 
 
 def _transport_code(code: str) -> str:
+    if code == "DOWNLOAD_HOST_REJECTED":
+        return "GEO_SEARCH_HOST_REJECTED"
     if code == "DOWNLOAD_TIMEOUT":
         return "GEO_SEARCH_TIMEOUT"
     if code in {"DOWNLOAD_NETWORK_ERROR", "DOWNLOAD_DNS_FAILED", "DOWNLOAD_TLS_ERROR"}:

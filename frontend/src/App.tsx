@@ -1,49 +1,107 @@
+import { useModelDirectory } from './features/models/modelDirectory';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiClient } from "./api/client";
-import type { Conversation, McpServer, ModelProfile, Project, ToolDescriptor } from "./api/types";
+import type { Conversation, McpServer, Project, ToolDescriptor } from "./api/types";
 import type { KnowledgeBase } from "./api/knowledge";
+import "./agent-shell.css";
+import { DataManagement } from "./features/projects/DataManagement";
 import { ProjectSidebar } from "./features/projects/ProjectSidebar";
-import { ModelSettings } from "./features/models/ModelSettings";
+import { ModelSettings, type ModelPayload } from "./features/models/ModelSettings";
+import type {ModelConnection} from './api/modelConnections';
 import { modelFailure as turnFailure } from "./features/models/errors";
 import { SkillSettings, type SkillView } from "./features/extensions/SkillSettings";
 import { McpSettings, type McpDraft } from "./features/extensions/McpSettings";
-import { KnowledgeManager } from "./features/knowledge/KnowledgeManager";
+
+import { appApiBase, appLinks } from "./apps/links";
 import { ChatWorkspace, emptyDraft, type ChatDraft } from "./features/chat/ChatWorkspace";
 
 export function App({ api: suppliedApi }: { api?: ApiClient }) {
+
   const navigation = useRef(0);
-  const defaultApi = useMemo(() => new ApiClient(), []); const api = suppliedApi ?? defaultApi;
+  const defaultApi = useMemo(() => new ApiClient(appApiBase), []); const api = suppliedApi ?? defaultApi;
   const [projects, setProjects] = useState<Project[]>([]), [activeProjectId, setActiveProjectId] = useState("");
   const [conversations, setConversations] = useState<Conversation[]>([]), [selected, setSelected] = useState<Conversation | null>(null);
+  const activeProjectRef=useRef(activeProjectId); activeProjectRef.current=activeProjectId;
+  const selectedRef=useRef(selected); selectedRef.current=selected;
+  const projectsRef=useRef(projects); projectsRef.current=projects;
   const [drafts, setDrafts] = useState<Record<string, ChatDraft>>({});
-  const [profiles, setProfiles] = useState<ModelProfile[]>([]), [editingProfileId, setEditingProfileId] = useState("");
+  const [editingProfileId, setEditingProfileId] = useState("");
   const [skillRoot, setSkillRoot] = useState(""), [skills, setSkills] = useState<SkillView[]>([]), [skillErrors, setSkillErrors] = useState<Array<{ relative_path: string; code: string }>>([]);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]), [tools, setTools] = useState<ToolDescriptor[]>([]);
-  const [showExtensions, setShowExtensions] = useState(false), [showKnowledge, setShowKnowledge] = useState(false), [extensionTab, setExtensionTab] = useState<"models" | "skills" | "mcp">("models");
+  const [showExtensions, setShowExtensions] = useState(false), [extensionTab, setExtensionTab] = useState<"models" | "skills" | "mcp" | "data">("models");
+  const { profiles, setProfiles } = useModelDirectory(api, !(showExtensions && extensionTab === "models"));
+  const [modelConnections,setModelConnections]=useState<ModelConnection[]>([]);
+  useEffect(()=>{let alive=true;void api.modelConnections().then(value=>{if(alive)setModelConnections(value.items);}).catch(()=>{});return()=>{alive=false;};},[api,profiles]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false), [error, setError] = useState("");
+  const [notice,setNotice]=useState("");
+  const [catalogRevision,setCatalogRevision]=useState(0);
+  async function catalogWrite<T>(write:()=>Promise<T>):Promise<T> {
+    const value=await write(); setCatalogRevision(revision=>revision+1); return value;
+  }
+  const applyProjectState=(value:Project)=>{
+    setProjects(items=>items.map(item=>item.id===value.id?value:item));
+    if(value.archived||value.deleted){
+      if(activeProjectRef.current===value.id){navigation.current++;setConversations([]);setActiveProjectId(projectsRef.current.find(item=>item.id!==value.id&&!item.archived&&!item.deleted)?.id??'');}
+      setSelected(current=>current?.project_id===value.id?null:current);
+    }
+  };
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const refreshKnowledge = () => void api.knowledgeBases().then((result) => setKnowledgeBases(result.items)).catch(() => undefined);
-  const refreshProjects = () => void api.projects().then((result) => { setProjects(result.items.filter((p) => !p.archived)); setActiveProjectId((id) => result.items.some((p) => p.id === id && !p.archived) ? id : result.items.find((p) => { try { return p.id === JSON.parse(localStorage.getItem("bioagent.workbench.chat") ?? "null")?.project; } catch { return false; } })?.id ?? result.items.find((p) => !p.archived)?.id ?? ""); }).catch(() => setError("无法读取项目列表。"));
-  useEffect(() => { void api.bootstrap().then(() => { refreshProjects(); refreshKnowledge(); void api.profiles().then((result) => setProfiles(result.items)); }).catch(() => setError("后端尚未连接，请检查本地 API。")); }, [api]);
-  useEffect(() => { if (!activeProjectId) return; let live = true; void api.conversations(activeProjectId).then((result) => { if (!live) return; const items = result.items.filter((item) => !item.archived && item.project_id === activeProjectId); setConversations(items); let remembered = ""; try { const saved = JSON.parse(localStorage.getItem("bioagent.workbench.chat") ?? "null"); if (saved?.project === activeProjectId) remembered = saved.chat; } catch {} setSelected((current) => current?.project_id === activeProjectId && items.some((item) => item.id === current.id) ? current : items.find((item) => item.id === remembered) ?? null); }).catch(() => { if (live) setError("无法读取项目对话。"); }); return () => { live = false; }; }, [api, activeProjectId]);
+  const projectRefresh = useRef(0);
+  const urlTarget = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return { project: params.get("project") ?? "", chat: params.get("chat") ?? "" };
+  }, []);
+  const refreshProjects = async () => { const request = ++projectRefresh.current; const result = await api.projects(); if(request !== projectRefresh.current) return; setProjects(result.items); const visible=result.items.filter(p=>!p.archived&&!p.deleted); setActiveProjectId(id=> { if(visible.some(p=>p.id===id))return id; if(urlTarget.project && visible.some(p=>p.id===urlTarget.project)) return urlTarget.project; let remembered=''; try { remembered=JSON.parse(localStorage.getItem('bioagent.workbench.chat')??'null')?.project; } catch {} return visible.find(p=>p.id===remembered)?.id??visible[0]?.id??''; }); setSelected(current=>current&&visible.some(p=>p.id===current.project_id)?current:null); };
+  useEffect(() => { void api.bootstrap().then(() => { void refreshProjects().catch(()=>setError("无法读取项目列表。")); refreshKnowledge(); }).catch(() => setError("后端尚未连接，请检查本地 API。")); }, [api]);
+  useEffect(() => { if (!activeProjectId) { setConversations([]); setSelected(null); return; } let live = true; const version=navigation.current; void api.conversations(activeProjectId).then((result) => { if (!live || version!==navigation.current) return; const items = result.items.filter((item) => !item.archived && !item.deleted && item.project_id === activeProjectId); setConversations(items); let remembered = urlTarget.chat && items.some(item => item.id === urlTarget.chat) ? urlTarget.chat : ""; if (!remembered) { try { const saved = JSON.parse(localStorage.getItem("bioagent.workbench.chat") ?? "null"); if (saved?.project === activeProjectId) remembered = saved.chat; } catch {} } setSelected((current) => current?.project_id === activeProjectId && items.some((item) => item.id === current.id) ? current : items.find((item) => item.id === remembered) ?? null); }).catch(() => { if (live) setError("无法读取项目对话。"); }); return () => { live = false; }; }, [api, activeProjectId]);
   useEffect(() => { if (selected) localStorage.setItem("bioagent.workbench.chat", JSON.stringify({ project: selected.project_id, chat: selected.id })); }, [selected?.id]);
   const updateConversation = (value: Conversation) => { setConversations((items) => items.map((item) => item.id === value.id ? value : item)); setSelected((current) => current?.id === value.id ? value : current); };
   const chooseProject = (project: Project) => { navigation.current++; if (project.id !== activeProjectId) { setSelected(null); setConversations([]); setActiveProjectId(project.id); } setMobileSidebarOpen(false); };
-  const createProject = (title: string) => { const version = navigation.current; void api.createProject(title).then((project) => { setProjects((items) => [...items, project]); if (version !== navigation.current) return; navigation.current++; setSelected(null); setConversations([]); setActiveProjectId(project.id); }).catch(() => { if (version === navigation.current) setError("创建项目失败。"); }); };
-  const renameProject = (id: string, title: string) => void api.updateProject(id, { title }).then(refreshProjects).catch(() => setError("重命名项目失败。"));
-  const archiveProject = (id: string) => void api.updateProject(id, { archived: true }).then(() => { if (selected?.project_id === id) setSelected(null); refreshProjects(); }).catch(() => setError("归档项目失败。"));
-  const createConversation = (projectId: string, title: string) => { const version = navigation.current; void api.createConversation(projectId, title).then((value) => { if (version !== navigation.current) return; setConversations((items) => [...items, value]); setSelected(value); setMobileSidebarOpen(false); }).catch(() => { if (version === navigation.current) setError("创建对话失败。"); }); };
-  const renameConversation = (id: string, title: string) => void api.updateConversation(id, { title }).then(updateConversation).catch(() => setError("重命名对话失败。"));
-  const archiveConversation = (id: string) => void api.updateConversation(id, { archived: true }).then(() => { setConversations((items) => items.filter((item) => item.id !== id)); setSelected((current) => current?.id === id ? null : current); }).catch(() => setError("归档对话失败。"));
-  const openKnowledge = () => { setShowExtensions(false); setShowKnowledge(true); setMobileSidebarOpen(false); refreshKnowledge(); };
-  const openSettings = () => { setShowKnowledge(false); setShowExtensions(true); setMobileSidebarOpen(false); };
+  const createProject = async (title: string) => { const version = navigation.current; const project=await api.createProject(title); setProjects(items=>[...items,project]); if(version!==navigation.current)return; navigation.current++; setSelected(null); setConversations([]); setActiveProjectId(project.id); };
+  const renameProject = async (id:string,title:string) => { const value=await catalogWrite(()=>api.updateProject(id,{title})); setProjects(items=>items.map(p=>p.id===id?value:p)); setNotice("项目已改名。"); };
+  const hideProject = async (id:string,trash:boolean) => {
+    const value=await catalogWrite(()=>trash?api.deleteProject(id):api.updateProject(id,{archived:true}));
+    applyProjectState(value); setNotice(trash?'项目已移入回收站，可在设置 → 数据管理 → 回收站恢复。':'项目已归档，可在设置 → 数据管理 → 已归档恢复。');
+    try{await refreshProjects();}catch{setError('项目操作已保存，但项目列表刷新失败。请稍后刷新列表。');}
+  };
+  const createConversation = async (projectId:string,title:string) => { const version=navigation.current; const value=await api.createConversation(projectId,title); if(version!==navigation.current)return; navigation.current++; setActiveProjectId(projectId); setConversations(items=>items.filter(item=>item.project_id===projectId).concat(value)); setSelected(value); setMobileSidebarOpen(false); };
+  const renameConversation = async(id:string,title:string)=>{updateConversation(await catalogWrite(()=>api.updateConversation(id,{title})));setNotice("聊天已改名。");};
+  const hideConversation = async(id:string,trash:boolean)=>{await catalogWrite(()=>trash?api.deleteConversation(id):api.updateConversation(id,{archived:true}));if(selectedRef.current?.id===id)navigation.current++;setConversations(items=>items.filter(c=>c.id!==id));setSelected(current=>current?.id===id?null:current);setNotice(trash?'聊天已移入回收站，可在设置 → 数据管理 → 回收站恢复。':'聊天已归档，可在设置 → 数据管理 → 已归档恢复。');};
+  const lifecycle = async(action:()=>Promise<unknown>)=>{try { await action(); } catch(e) { const code=e instanceof Error?e.message:''; throw new Error(code==='DELETE_ACTIVE_TURN'?'请先处理进行中的任务（排队、运行或待审批），再删除。':code==='PURGE_REQUIRES_TRASH'?'该项目或聊天已不在回收站，请刷新列表后重试。':code==='WORKBENCH_DELETED'?'该项目或聊天已在回收站，请先恢复。':'操作失败，请重试。'); }};
+  const loadLibrary = async()=>{const {items}=await api.projects(); const pages=await Promise.all(items.map(p=>api.conversations(p.id)));return {projects:items,conversations:pages.flatMap(p=>p.items)};};
+  const restore = async(item:Project,chat:boolean,trash:boolean)=>{
+    const version=navigation.current;
+    await lifecycle(async()=>{
+      if(chat){
+        const value=await catalogWrite(()=>trash?api.restoreConversation(item.id):api.updateConversation(item.id,{archived:false}));
+        const projectId=value.project_id;
+        if(version===navigation.current&&projectId===activeProjectRef.current)setConversations(items=>[...items.filter(current=>current.id!==value.id),...(!value.archived&&!value.deleted?[value]:[])]);
+        try{const result=await api.conversations(projectId);if(version===navigation.current&&projectId===activeProjectRef.current)setConversations(result.items.filter(current=>!current.archived&&!current.deleted));}
+        catch{setError('聊天已恢复，但对话列表刷新失败。请稍后刷新列表。');}
+      }else{
+        const value=await catalogWrite(()=>trash?api.restoreProject(item.id):api.updateProject(item.id,{archived:false}));applyProjectState(value);
+        if(!activeProjectRef.current&&version===navigation.current&&!value.archived&&!value.deleted){navigation.current++;setActiveProjectId(value.id);}
+        try{await refreshProjects();}catch{setError('项目已恢复，但项目列表刷新失败。请稍后刷新列表。');}
+      }
+      setNotice(trash&&item.archived?'已恢复到已归档，请在设置 → 数据管理 → 已归档继续恢复。':'已恢复到所属项目的正常列表。');
+    });
+  };
+  const purge = async(item:Project,chat:boolean)=>lifecycle(async()=>{
+    await catalogWrite(()=>chat?api.purgeConversation(item.id):api.purgeProject(item.id));
+    if(!chat)setProjects(items=>items.filter(current=>current.id!==item.id));
+    setConversations(items=>items.filter(current=>chat?current.id!==item.id:current.project_id!==item.id));
+    setNotice('已永久删除工作台记录，无法恢复。独立科研分析记录和产物保留。');
+  });
+  const openKnowledge = () => { window.open(appLinks.knowledge, "_blank", "noopener,noreferrer"); };
+  const openSettings = () => { setShowExtensions(true); setMobileSidebarOpen(false); };
   const refreshExtensions = () => void (async () => { try { const [root, records, servers, directory] = await Promise.all([api.skillRoot(), api.skills(), api.mcpServers(), api.tools()]); const details = await Promise.all(records.items.map((record) => api.skill(record.id).catch(() => ({ record })))); setSkillRoot(root.root); setSkills(details.map((detail) => ({ ...detail.record, preview: "snapshot" in detail ? detail.snapshot?.content : undefined, references: "snapshot" in detail ? detail.snapshot?.references : undefined }))); setMcpServers(servers.items); setTools(directory.items); } catch { setError("无法读取扩展设置。"); } })();
   useEffect(() => { refreshExtensions(); }, [api]);
-  const persistModel = async (payload: { label: string; provider: string; model: string; baseUrl: string; apiKey: string }, id?: string, revision?: number) => {
-    const configuration = { label: payload.label, provider: payload.provider, model: payload.model, base_url: payload.baseUrl, structured_method: "function_calling", thinking: "default" };
+  const persistModel = async (payload: ModelPayload, id?: string, revision?: number) => {
+    const configuration = { label: payload.label, provider: payload.provider, model: payload.model, base_url: payload.baseUrl, structured_method: "function_calling", thinking: payload.thinking ?? "default" };
     let createdId = id;
     try {
-      const profile = id && revision ? await api.updateProfile(id, revision, configuration) : await api.saveProfile(configuration);
+      const profile = id && revision ? await api.updateProfile(id, revision, configuration) : payload.connectionId && payload.connectionRevision ? await api.enableConnectionModel(payload.connectionId,{model:payload.model,label:payload.label,expected_revision:payload.connectionRevision,structured_method:'function_calling',thinking:payload.thinking??'default'}) : await api.saveProfile(configuration);
       createdId = profile.id;
       const saved = payload.apiKey && payload.provider !== "ollama" ? await api.saveCredential(profile.id, payload.apiKey) : profile;
       setProfiles((items) => [...items.filter((item) => item.id !== saved.id), saved]);
@@ -54,10 +112,10 @@ export function App({ api: suppliedApi }: { api?: ApiClient }) {
       throw new Error("配置或凭据保存失败，请检查后端连接及系统凭据库后重试。部分配置可能已保存，请确认凭据状态。");
     }
   };
-  const saveModel = (payload: { label: string; provider: string; model: string; baseUrl: string; apiKey: string }) => persistModel(payload);
-  const updateModel = (id: string, revision: number, payload: { label: string; provider: string; model: string; baseUrl: string; apiKey: string }) => persistModel(payload, id, revision);
+  const saveModel = (payload: ModelPayload) => persistModel(payload);
+  const updateModel = (id: string, revision: number, payload: ModelPayload) => persistModel(payload, id, revision);
   const saveMcp = async (draft: McpDraft) => { try { const payload = { label: draft.label, transport: draft.transport, ...(draft.transport === "stdio" ? { stdio: { executable: draft.executable, argv: draft.argv, cwd: draft.cwd, env_refs: draft.credentialRef ? { MCP_CREDENTIAL: draft.credentialRef } : {} } } : { http: { endpoint: draft.endpoint, header_refs: draft.credentialRef ? { Authorization: draft.credentialRef } : {} } }) }; const server = draft.serverId && draft.revision !== undefined ? await api.updateMcpServer(draft.serverId, draft.revision, payload) : await api.createMcpServer(payload); if (draft.credentialValue) await api.setMcpCredential(server.id, draft.credentialRef, draft.credentialValue); refreshExtensions(); } catch { setError("MCP 服务保存失败。"); } };
   const rescanSkills = () => void api.rescanSkills().then((result) => { setSkills((current) => result.items.map((record) => ({ ...record, changed: current.some((skill) => skill.id === record.id && skill.sha256 !== record.sha256) }))); setSkillErrors(result.errors); if (result.errors.length) setError("Skills 扫描发现校验错误。"); }).catch(() => setError("Skills 扫描失败。"));
   const activeProject = projects.find((item) => item.id === activeProjectId);
-  return <div className="app-shell"><ProjectSidebar projects={projects} activeProjectId={activeProjectId} selectedConversationId={selected?.id} conversations={conversations} mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} onProject={chooseProject} onConversation={(chat) => { navigation.current++; setSelected(chat); setMobileSidebarOpen(false); }} onCreateProject={createProject} onRenameProject={renameProject} onArchiveProject={archiveProject} onCreateConversation={createConversation} onRenameConversation={renameConversation} onArchiveConversation={archiveConversation} onOpenKnowledge={openKnowledge} onOpenSettings={openSettings} /><main className="conversation"><header className="workspace-topbar"><button className="mobile-sidebar-toggle" onClick={() => setMobileSidebarOpen(true)}>项目与对话</button><span>{activeProject?.title ?? "本地工作台"} / {selected?.title ?? "选择或创建聊天"}</span>{error && <button onClick={() => setError("")}>清除提示</button>}</header>{error && <p className="error" role="alert">{error}</p>}<div className="chat-host" hidden={showExtensions || showKnowledge}>{selected ? <ChatWorkspace key={selected.id} api={api} conversation={selected} profiles={profiles} knowledgeBases={knowledgeBases} draft={drafts[selected.id] ?? emptyDraft()} onDraftChange={(value) => setDrafts((current) => ({ ...current, [selected.id]: value }))} onConversationChange={updateConversation} onOpenSettings={openSettings} onOpenKnowledge={openKnowledge} tools={tools} mcpServers={mcpServers} /> : <div className="workspace-empty"><h1>今天想研究什么？</h1><p>从左侧选择或创建聊天，即可提问或导入分析数据。</p></div>}</div>{showKnowledge && <div className="settings-view"><KnowledgeManager api={api} onChanged={refreshKnowledge} onClose={() => { setShowKnowledge(false); refreshKnowledge(); }} /></div>}{showExtensions && <section className="settings-view" aria-label="设置"><div className="settings-header"><h1>设置</h1><button type="button" onClick={() => setShowExtensions(false)}>返回聊天</button></div><div className="extension-tabs" role="tablist" aria-label="设置分类"><button type="button" role="tab" aria-selected={extensionTab === "models"} onClick={() => setExtensionTab("models")}>模型与 API</button><button type="button" role="tab" aria-selected={extensionTab === "skills"} onClick={() => setExtensionTab("skills")}>Skills</button><button type="button" role="tab" aria-selected={extensionTab === "mcp"} onClick={() => setExtensionTab("mcp")}>MCP</button></div>{extensionTab === "models" ? <ModelSettings onSave={saveModel} profiles={profiles} selectedProfileId={editingProfileId} onSelectProfile={setEditingProfileId} onUpdate={updateModel} onDelete={(id, revision) => api.deleteProfile(id, revision).then(() => { setProfiles((items) => items.filter((item) => item.id !== id)); setEditingProfileId(""); }).catch(() => { throw new Error("删除模型失败，请重试。"); })} onClearCredential={(id) => api.clearCredential(id).then((profile) => setProfiles((items) => items.map((item) => item.id === id ? profile : item))).catch(() => { throw new Error("清除凭据失败，请重试。"); })} onProbe={(id) => api.probeProfile(id).then((result) => { if (!result.ok) throw new Error(turnFailure(result.code)); setError("连接及结构化输出探测成功；尚未验证全部工具能力。"); })} /> : extensionTab === "skills" ? <SkillSettings root={skillRoot} skills={skills} errors={skillErrors} onRescan={rescanSkills} onSetRoot={(root) => void api.setSkillRoot(root).then((result) => setSkillRoot(result.root)).catch(() => setError("Skill 根目录保存失败。"))} onSetEnabled={(skill, enabled) => void api.setSkillEnabled(skill.id, enabled, skill.sha256).then(refreshExtensions).catch(() => setError("Skill 状态更新失败。"))} /> : <McpSettings servers={mcpServers} tools={tools} onSave={saveMcp} onConnect={(id) => void api.connectMcpServer(id).then((connection) => { setMcpServers((items) => items.map((server) => server.id === id ? { ...server, protocol_version: connection.protocol_version ?? null } : server)); void api.tools().then((directory) => setTools(directory.items)); }).catch(() => setError("MCP 连接失败。"))} onDisconnect={(id) => void api.disconnectMcpServer(id).then(() => setMcpServers((items) => items.map((server) => server.id === id ? { ...server, protocol_version: null } : server))).catch(() => setError("MCP 断开失败。"))} onPolicyChange={(tool, policy) => void api.setToolPolicy(tool.qualified_name, policy, tool.capability_revision).then(refreshExtensions).catch(() => setError("工具权限更新失败。"))} />}</section>}</main></div>;
+  return <div className="app-shell"><ProjectSidebar projects={projects} activeProjectId={activeProjectId} selectedConversationId={selected?.id} conversations={conversations} mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} onProject={chooseProject} onConversation={(chat) => { navigation.current++; setSelected(chat); setMobileSidebarOpen(false); }} onCreateProject={createProject} onRenameProject={renameProject} onArchiveProject={(id)=>lifecycle(()=>hideProject(id,false))} onDeleteProject={(id)=>lifecycle(()=>hideProject(id,true))} onCreateConversation={createConversation} onRenameConversation={renameConversation} onArchiveConversation={(id)=>lifecycle(()=>hideConversation(id,false))} onDeleteConversation={(id)=>lifecycle(()=>hideConversation(id,true))} onOpenSettings={openSettings} /><main className="conversation"><header className="workspace-topbar"><button className="mobile-sidebar-toggle" onClick={() => setMobileSidebarOpen(true)}>项目与对话</button><span title={`${activeProject?.title??"本地工作台"} / ${selected?.title??"选择或创建聊天"}`}>{activeProject?.title ?? "本地工作台"} / {selected?.title ?? "选择或创建聊天"}</span><nav className="workspace-switcher" aria-label="工作区切换"><span className="is-current">生信对话</span><a href={`${appLinks.control}#aidd`}>AIDD 审计</a><a href={appLinks.knowledge}>知识库</a><a href={appLinks.control}>管理中台</a></nav>{(error||notice) && <button onClick={() => {setError("");setNotice("");}}>清除提示</button>}</header>{error && <p className="error" role="alert">{error}</p>}{notice&&<p className="hint sidebar-notice" role="status">{notice}</p>}<div className="chat-host" hidden={showExtensions}>{selected ? <ChatWorkspace key={selected.id} api={api} conversation={selected} profiles={profiles} knowledgeBases={knowledgeBases} draft={drafts[selected.id] ?? emptyDraft()} onDraftChange={(value) => setDrafts((current) => ({ ...current, [selected.id]: value }))} onConversationChange={updateConversation} onOpenSettings={openSettings} onOpenKnowledge={openKnowledge} tools={tools} mcpServers={mcpServers} /> : <div className="workspace-empty"><h1>今天想研究什么？</h1><p>从左侧选择或创建聊天，即可提问或导入分析数据。</p></div>}</div>{showExtensions && <section className="settings-view" aria-label="设置"><div className="settings-header"><h1>设置</h1><button type="button" onClick={() => setShowExtensions(false)}>返回聊天</button></div><div className="extension-tabs" role="tablist" aria-label="设置分类"><button type="button" role="tab" aria-selected={extensionTab === "models"} onClick={() => setExtensionTab("models")}>模型与 API</button><button type="button" role="tab" aria-selected={extensionTab === "skills"} onClick={() => setExtensionTab("skills")}>Skills</button><button type="button" role="tab" aria-selected={extensionTab === "mcp"} onClick={() => setExtensionTab("mcp")}>MCP</button><button type="button" role="tab" aria-selected={extensionTab === "data"} onClick={() => setExtensionTab("data")}>数据管理</button></div>{extensionTab === "data" ? <DataManagement revision={catalogRevision} load={loadLibrary} restore={restore} purge={purge}/> : extensionTab === "models" ? <ModelSettings includeJev connections={modelConnections} onSave={saveModel} profiles={profiles} selectedProfileId={editingProfileId} onSelectProfile={setEditingProfileId} onUpdate={updateModel} onDelete={(id, revision) => api.deleteProfile(id, revision).then(() => { setProfiles((items) => items.filter((item) => item.id !== id)); setEditingProfileId(""); }).catch(() => { throw new Error("删除模型失败，请重试。"); })} onClearCredential={(id) => api.clearCredential(id).then((profile) => setProfiles((items) => items.map((item) => item.id === id ? profile : item))).catch(() => { throw new Error("清除凭据失败，请重试。"); })} onProbe={(id) => api.probeProfile(id).then((result) => { if (!result.ok) throw new Error(turnFailure(result.code)); setError("连接及结构化输出探测成功；尚未验证全部工具能力。"); })} /> : extensionTab === "skills" ? <SkillSettings root={skillRoot} skills={skills} errors={skillErrors} onRescan={rescanSkills} onSetRoot={(root) => void api.setSkillRoot(root).then((result) => setSkillRoot(result.root)).catch(() => setError("Skill 根目录保存失败。"))} onSetEnabled={(skill, enabled) => void api.setSkillEnabled(skill.id, enabled, skill.sha256).then(refreshExtensions).catch(() => setError("Skill 状态更新失败。"))} /> : <McpSettings servers={mcpServers} tools={tools} onSave={saveMcp} onConnect={(id) => void api.connectMcpServer(id).then((connection) => { setMcpServers((items) => items.map((server) => server.id === id ? { ...server, protocol_version: connection.protocol_version ?? null } : server)); void api.tools().then((directory) => setTools(directory.items)); }).catch(() => setError("MCP 连接失败。"))} onDisconnect={(id) => void api.disconnectMcpServer(id).then(() => setMcpServers((items) => items.map((server) => server.id === id ? { ...server, protocol_version: null } : server))).catch(() => setError("MCP 断开失败。"))} onPolicyChange={(tool, policy) => void api.setToolPolicy(tool.qualified_name, policy, tool.capability_revision).then(refreshExtensions).catch(() => setError("工具权限更新失败。"))} />}</section>}</main></div>;
 }

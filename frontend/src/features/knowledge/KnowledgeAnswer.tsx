@@ -1,3 +1,4 @@
+import { EvidenceActions } from "./EvidenceActions";
 import { EvidenceSurface } from "../../components/FilePreview";
 import { useEffect, useRef, useState } from "react";
 import { ApiClient } from "../../api/client";
@@ -51,8 +52,10 @@ export function KnowledgeAnswer({ api, conversationId, turnId }: { api: ApiClien
     {!revoked && !error && !["FAILED", "CANCELLED"].includes(task?.status ?? "") && <>
       <p className="knowledge-answer-text">{text}</p>
       {!!task?.wiki_navigation?.length && <details className="wiki-navigation-used"><summary>本轮 Wiki 派生导航（{task.wiki_navigation.length} 页）</summary><p>AI 派生整理，不算独立研究；最终事实与数值以以下原文证据为准。</p>{task.wiki_navigation.map((page) => <article key={page.page_id}><h3>{page.title}</h3><p>{page.statements.join("\n")}</p><small>{page.human_reviewed ? "已标记人工复核" : "尚未人工复核"}</small></article>)}</details>}
+
       {task?.citations.map((ref) => { const hit = task.evidence.find((item) => item.reference.chunk_id === ref.chunk_id); if (!hit) return null; return <article className="evidence" key={ref.chunk_id}><h3>{names[ref.document_id] ?? "本地文献"} · PDF 第 {ref.page} 页</h3><p>{hit.chunk.section.join(" › ")}</p><blockquote>{hit.chunk.text}</blockquote>{hit.chunk.context && <details><summary>相邻原文上下文</summary><p>{hit.chunk.context}</p></details>}<button onClick={() => void open(ref.chunk_id, false)}>打开 PDF 第 {ref.page} 页</button>{hit.chunk.kind === "table" && <button onClick={() => void open(ref.chunk_id, true)}>查看表格结构</button>}{hit.chunk.asset_id && <button onClick={() => void open(ref.chunk_id, true)}>查看裁剪图片</button>}{hit.chunk.kind === "picture" && <p className="hint">仅依据图注 / OCR；未进行视觉理解（not_performed），不能读取柱高或精确图表数值。</p>}</article>; })}
     </>}
+    {task && <EvidenceActions key={`${conversationId}/${turnId}`} api={api} conversationId={conversationId} turnId={turnId} task={task} active={task.status === "COMPLETED" && !error}/> }
     {task?.status === "FAILED" && !revoked && <p role="alert">{modelFailure(task.error_code)}</p>}
     {preview && !revoked && !error && <EvidenceSurface title="原文证据预览" onClose={() => setPreview(null)}><button onClick={() => setPreview(null)}>关闭预览</button><h3>PDF 第 {preview.value.page} 页 · 原文证据</h3>{preview.image ? <>{preview.value.element.table && <EvidenceTable table={preview.value.element.table} />}<p>{preview.value.element.text}</p><p>{preview.value.element.captions.join("\n")}</p><p>{preview.value.element.footnotes.join("\n")}</p><p>{preview.value.element.ocr_text}</p>{task?.evidence.find((hit) => hit.chunk.id === preview.chunk)?.chunk.asset_id && <img src={api.evidenceUrl(conversationId, turnId, preview.chunk, "image")} alt="论文图表裁剪" />}</> : <><a href={api.evidenceUrl(conversationId, turnId, preview.chunk, "pdf")} download="document.pdf">下载原始 PDF</a><img className="pdf-page" alt={`PDF 第 ${preview.value.page} 页`} src={api.evidenceUrl(conversationId, turnId, preview.chunk, "page")} onError={() => setError("PDF 页预览不可用，请检查本地解析依赖并重新打开。")} /></>}{preview.value.warnings.length > 0 && <p className="hint">OCR、双栏阅读顺序及跨页表格可能不完整，请对照 PDF 核查。</p>}</EvidenceSurface>}
   </section>;

@@ -14,6 +14,7 @@ from bioagent.knowledge.answers import AnswerService
 from bioagent.knowledge.store import KnowledgeError
 from bioagent.workbench.actions import parse_action
 from bioagent.workbench.models import TurnModelSnapshot
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.turns import PreparedChat, TurnService
 
@@ -40,6 +41,208 @@ def test_knowledge_action_has_no_model_selectable_scope():
             parse_action({"kind": "knowledge_ask", "question": "q", field: "hybrid"})
 
 
+def test_detached_knowledge_binds_parent_budget_explicitly(engine, tmp_path):  # noqa: F811
+    import httpx
+    from langchain_openai import ChatOpenAI
+
+    from bioagent.knowledge.retrieval_models import AskRequest
+    from bioagent.models.call_budget import BudgetCallback, CallBudget, budget_scope
+    from bioagent.models.profiles import ModelSnapshot
+    from bioagent.workbench.models import TurnStatus
+
+    engine, doc = engine
+    engine.build(doc["id"])
+    wire = []
+    snapshot = ModelSnapshot(
+        provider="openai_compatible",
+        model="fixture",
+        revision=1,
+        base_url="https://fixture.invalid/v1",
+        thinking="disabled",
+        structured_method="function_calling",
+    )
+
+    def respond(request):
+        payload = json.loads(request.content)
+        wire.append(payload)
+        evidence = json.loads(payload["messages"][-1]["content"])["evidence"]
+        answer = json.dumps(
+            {"answer": "fixture answer", "citations": [hit["chunk_id"] for hit in evidence]}
+        )
+        return httpx.Response(
+            200,
+            json={
+                "id": "fixture",
+                "model": "fixture",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": answer},
+                    }
+                ],
+            },
+        )
+
+    async def scenario():
+        with WorkbenchStore(tmp_path / "budget.sqlite", harness_v2=True) as store:
+            chat = store.create_conversation(store.create_project("p").id, "c")
+            turn = store.begin_turn(chat.id, uuid4(), "goal", None)
+            store.update_turn(turn.id, TurnStatus.RUNNING)
+            other_chat = store.create_conversation(chat.project_id, "unrelated")
+            other = store.begin_turn(other_chat.id, uuid4(), "unrelated", None)
+            store.update_turn(other.id, TurnStatus.RUNNING)
+            for _ in range(11):
+                store.harness.reserve_request(turn.id, {})
+            answers = AnswerService(engine, SimpleNamespace(), SimpleNamespace())
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+                model = ChatOpenAI(
+                    model="fixture",
+                    api_key="fixture-value",
+                    max_retries=0,
+                    base_url=snapshot.base_url,
+                    http_async_client=http,
+                    callbacks=[BudgetCallback()],
+                )
+                for expected in ("COMPLETED", "FAILED"):
+                    # Deliberately inherit the wrong context. The explicit parent wins.
+                    with budget_scope(CallBudget(store.harness, other.id)):
+                        task = await answers.submit(
+                            AskRequest(
+                                question="untrusted",
+                                knowledge_base_ids=(UUID(doc["base_id"]),),
+                                model_profile_id=uuid4(),
+                            ),
+                            model=model,
+                            snapshot=snapshot,
+                            parent_budget=CallBudget(store.harness, turn.id),
+                        )
+                    for _ in range(500):
+                        task = answers.get(str(task.id))
+                        if task.status in {"COMPLETED", "FAILED"}:
+                            break
+                        await asyncio.sleep(.01)
+                    assert task.status == expected, task
+                    if expected == "FAILED":
+                        assert task.error_code == "MODEL_REQUEST_BUDGET_EXCEEDED"
+                assert len(wire) == 1
+                assert (
+                    store._db.execute(
+                        "SELECT count(*) FROM harness_attempts WHERE turn_id=?", (str(other.id),)
+                    ).fetchone()[0]
+                    == 0
+                )
+                rows = store._db.execute(
+                    "SELECT purpose FROM harness_attempts WHERE turn_id=?", (str(turn.id),)
+                ).fetchall()
+                assert len(rows) == 12 and rows[-1][0] == "knowledge"
+            await answers.close()
+
+    asyncio.run(scenario())
+
+
+def test_native_knowledge_completion_waits_for_persisted_observation(engine, tmp_path):  # noqa: F811
+    from bioagent.workbench.actions import KnowledgeAskAction
+    from bioagent.workbench.harness.contracts import AssistantStep, ToolCall
+    from bioagent.workbench.knowledge import WorkbenchKnowledge
+    from bioagent.workbench.models import TurnStatus
+    from bioagent.workbench.tool_loop import ToolLoop
+
+    engine, doc = engine
+    engine.build(doc["id"])
+    snapshot = TurnModelSnapshot(
+        provider="openai_compatible",
+        model="fixture",
+        revision=1,
+        base_url="https://fixture.invalid/v1",
+        thinking="disabled",
+        structured_method="function_calling",
+    )
+
+    class Crash(BaseException):
+        pass
+
+    class Model:
+        async def ainvoke(self, messages):
+            evidence = json.loads(messages[-1].content)["evidence"]
+            return SimpleNamespace(content=json.dumps({"answer": "fixture", "citations": [
+                hit["chunk_id"] for hit in evidence]}))
+
+    async def scenario():
+        with WorkbenchStore(tmp_path / "w.sqlite", harness_v2=True) as store:
+            chat = store.create_conversation(store.create_project("p").id, "c")
+            turn = store.begin_turn(
+                chat.id,
+                uuid4(),
+                "untrusted",
+                snapshot,
+                profile_id=uuid4(),
+                knowledge_base_ids=(UUID(doc["base_id"]),),
+                knowledge_revisions=engine.snapshot([doc["base_id"]]),
+            )
+            store.update_turn(turn.id, TurnStatus.RUNNING)
+            answers = AnswerService(engine, SimpleNamespace(), SimpleNamespace())
+            bridge = WorkbenchKnowledge(store, answers)
+
+            async def stream(messages):
+                identity = store.harness.reserve_request(turn.id, {})
+                step = AssistantStep(
+                    step_id=identity,
+                    tool_calls=(
+                        ToolCall(
+                            id="a", name="knowledge_ask", arguments_json='{"question":"untrusted"}'
+                        ),
+                    ),
+                    actions_json=('{"kind":"knowledge_ask","question":"untrusted"}',),
+                )
+                store.harness.settle_step(identity, step)
+                yield step
+
+            def crash(*args):
+                raise Crash()
+
+            store.harness.observe = crash
+            loop = ToolLoop(SimpleNamespace(available_tools=lambda: ()),
+                SimpleNamespace(enabled_directory=lambda: ()), workbench=store)
+            with pytest.raises(Crash):
+                await loop.run(
+                    stream,
+                    store.context_messages(chat.id),
+                    conversation_id=str(chat.id),
+                    turn_id=str(turn.id),
+                    on_action=lambda action: bridge.run(
+                        turn,
+                        KnowledgeAskAction(kind="knowledge_ask", question="untrusted"),
+                        Model(),
+                    ),
+                )
+            assert store.get_turn(turn.id).status == TurnStatus.RUNNING
+            await answers.close()
+        with WorkbenchStore(tmp_path / "w.sqlite", harness_v2=True) as reopened:
+            from bioagent.workbench.harness.protocol import validate_history
+            from bioagent.workbench.turns import TurnService
+
+            def forbidden(*args):
+                pytest.fail("completed knowledge must not resample or resubmit")
+
+            service = TurnService(
+                reopened,
+                forbidden,
+                services=PlanningServices(knowledge=WorkbenchKnowledge(reopened, answers)),
+            )
+            await service.start()
+            recovered = reopened.get_turn(turn.id)
+            request = uuid4()
+            finished = await service.resume(turn.id, recovered.recovery_revision, request)
+            assert finished.status == TurnStatus.COMPLETED
+            validate_history(reopened.harness.history(turn.id))
+            assert all(not message.partial for message in reopened.list_messages(chat.id).items)
+            assert await service.resume(turn.id, recovered.recovery_revision, request) == finished
+            await service.close()
+
+    asyncio.run(scenario())
+
+
 def test_chat_mode_and_wiki_are_frozen_at_submission_and_persisted(tmp_path):
     from bioagent.knowledge.retrieval_models import WikiSnapshot
 
@@ -59,10 +262,16 @@ def test_chat_mode_and_wiki_are_frozen_at_submission_and_persisted(tmp_path):
             chat = store.create_conversation(store.create_project("p").id, "c")
             assert chat.knowledge_mode == "rag"
             store.set_knowledge_selection(chat.id, (base,), mode="hybrid")
-            service = TurnService(store, lambda *_: PreparedChat(snapshot, stream))
-            service.bind_knowledge(SimpleNamespace(
-                snapshot=lambda _: (revision,), wiki_snapshot=lambda _: frozen_wiki,
-            ))
+            service = TurnService(
+                store,
+                lambda *_: PreparedChat(snapshot, stream),
+                services=PlanningServices(
+                    knowledge=SimpleNamespace(
+                        snapshot=lambda _: (revision,),
+                        wiki_snapshot=lambda _: frozen_wiki,
+                    )
+                ),
+            )
             await service.start()
             turn = await service.submit(chat.id, uuid4(), "question", uuid4())
             store.set_knowledge_selection(chat.id, (), mode="rag")
@@ -87,7 +296,7 @@ def test_pre_knowledge_json_records_restore_with_empty_defaults(tmp_path):
             for row in store._db.execute(f"SELECT id,record FROM {table}").fetchall():
                 record = json.loads(row["record"])
                 for field in tuple(record):
-                    if "knowledge" in field:
+                    if "knowledge" in field or "evidence_bundle" in field:
                         del record[field]
                 store._db.execute(
                     f"UPDATE {table} SET record=? WHERE id=?", (json.dumps(record), row["id"])
@@ -96,6 +305,8 @@ def test_pre_knowledge_json_records_restore_with_empty_defaults(tmp_path):
         assert store.get_conversation(chat.id).selected_knowledge_base_ids == ()
         restored = store.get_turn(turn.id)
         assert restored.knowledge_base_ids == restored.knowledge_revisions == ()
+        assert restored.frozen_evidence_bundle_ids == ()
+        assert store.get_conversation(chat.id).selected_evidence_bundle_ids == ()
         assert restored.knowledge_ask_id is None
         assert store.list_messages(chat.id).items[0].knowledge_ask_id is None
 
@@ -132,8 +343,8 @@ def test_chat_knowledge_routes_require_owner_and_validate_selected_library(tmp_p
         client.cookies.clear()
         for suffix in ["knowledge", "knowledge/events", f"evidence/{uuid4()}/pdf"]:
             response = client.get(f"{prefix}/turns/{uuid4()}/{suffix}")
-            assert response.status_code == 403
-            assert response.json()["detail"]["code"] == "KNOWLEDGE_TURN_MISMATCH"
+            assert response.status_code == 404
+            assert response.json()["detail"]["code"] == "TURN_NOT_FOUND"
 
 
 def test_chat_freezes_selection_and_model_and_revokes_history(engine, tmp_path):  # noqa: F811
@@ -173,9 +384,10 @@ def test_chat_freezes_selection_and_model_and_revokes_history(engine, tmp_path):
             answers = AnswerService(engine, SimpleNamespace(), SimpleNamespace())
             bridge = WorkbenchKnowledge(store, answers)
             service = TurnService(
-                store, lambda *_: PreparedChat(fixed, stream, answer_model=MockModel())
+                store,
+                lambda *_: PreparedChat(fixed, stream, answer_model=MockModel()),
+                services=PlanningServices(knowledge=bridge),
             )
-            service.bind_knowledge(bridge)
             await service.start()
             turn = await service.submit(chat.id, uuid4(), "question", profile)
             store.set_knowledge_selection(chat.id, ())
@@ -236,9 +448,10 @@ def test_knowledge_turn_cancellation_and_queued_snapshot(engine, tmp_path, mode)
             answers = AnswerService(engine, SimpleNamespace(), SimpleNamespace())
             bridge = WorkbenchKnowledge(store, answers)
             service = TurnService(
-                store, lambda *_: PreparedChat(snapshot, stream, answer_model=Model())
+                store,
+                lambda *_: PreparedChat(snapshot, stream, answer_model=Model()),
+                services=PlanningServices(knowledge=bridge),
             )
-            service.bind_knowledge(bridge)
             await service.start()
             try:
                 turn = await service.submit(chat.id, uuid4(), "question", uuid4())

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 async function mockBackend(page: Page) {
-  let turnSubmitted = false;
+  let failedAt: string | null = null;
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request(); const url = new URL(request.url()); const path = url.pathname;
     if (path.endsWith("/workbench/bootstrap")) return route.fulfill({json:{csrf_token:"demo-csrf-token"}, headers:{"Cache-Control":"no-store"}});
@@ -10,17 +10,17 @@ async function mockBackend(page: Page) {
     if (path.endsWith("/workbench/conversations") && request.method() === "GET") return route.fulfill({json:{items:[{id:"c1",project_id:"p1",title:"演示对话",archived:false,selected_profile_id:"profile-1"}]}});
     if (path.endsWith("/workbench/conversations/c1") && request.method() === "PATCH") return route.fulfill({json:{id:"c1",project_id:"p1",title:"演示对话",archived:false,...request.postDataJSON()}});
     if (path.endsWith("/messages")) return route.fulfill({json:{items:[]}});
-    if (path.endsWith("/events")) return turnSubmitted ? route.fulfill({contentType:"text/event-stream",body:'id: 1\nevent: message.completed\ndata: {"turn_id":"turn-1","message_id":"message-user","role":"user","text":"第一行\\n","partial":false}\n\nid: 2\nevent: turn.failed\ndata: {"turn_id":"turn-1","status":"FAILED","error_code":"MODEL_AUTH_FAILED"}\n\n'}) : route.abort("connectionreset");
-    if (path.endsWith("/turns") && request.method() === "POST") { turnSubmitted = true; return route.fulfill({status:202,json:{id:"turn-1",status:"QUEUED",run_id:null,input_revision:0,pending_input:null,error_code:null}}); }
-    if (path.endsWith("/turns/turn-1") && request.method() === "GET") return route.fulfill({json:{id:"turn-1",status:"FAILED",run_id:null,input_revision:0,pending_input:null,error_code:"MODEL_AUTH_FAILED"}});
+    if (path.endsWith("/events")) return failedAt ? route.fulfill({contentType:"text/event-stream",body:'id: 1\nevent: message.completed\ndata: {"turn_id":"turn-1","message_id":"message-user","role":"user","text":"第一行\\n","partial":false}\n\nid: 2\nevent: turn.failed\ndata: {"turn_id":"turn-1","status":"FAILED","error_code":"MODEL_AUTH_FAILED"}\n\n'}) : route.abort("connectionreset");
+    if (path.endsWith("/turns") && request.method() === "POST") { failedAt = new Date().toISOString(); return route.fulfill({status:202,json:{id:"turn-1",status:"QUEUED",run_id:null,input_revision:0,pending_input:null,error_code:null}}); }
+    if (path.endsWith("/turns/turn-1") && request.method() === "GET") return route.fulfill({json:{id:"turn-1",status:"FAILED",run_id:null,input_revision:0,pending_input:null,error_code:"MODEL_AUTH_FAILED",updated_at:failedAt}});
     if (path.includes("/model-profiles/") && path.endsWith("/test")) return route.fulfill({json:{ok:false,code:"MODEL_AUTH_FAILED"}});
     return route.fulfill({json:{items:[]}});
   });
 }
 
 test("workbench supports keyboard composer, model switching, refresh, and narrow layout", async ({ page }) => {
-  test.setTimeout(20_000); await mockBackend(page); await page.goto("/", {waitUntil:"domcontentloaded"});
-  await expect(page.getByRole("heading", {name:"Bio-Agent"})).toBeVisible(); await page.getByRole("button", {name:"演示项目", exact:true}).click(); await page.getByRole("button", {name:"演示对话", exact:true}).click();
+  test.setTimeout(20_000); await mockBackend(page); await page.goto("/agent/", {waitUntil:"domcontentloaded"});
+  await expect(page.getByRole("heading", {name:"Bio-Agent"})).toBeVisible(); await expect(page.getByRole("button", {name:"演示项目", exact:true})).toHaveAttribute("aria-expanded", "true"); await page.getByRole("button", {name:"演示对话", exact:true}).click();
   await expect(page.getByRole("textbox", {name:"消息"})).toBeVisible(); await expect(page.getByRole("button", {name:"发送", exact:true})).toBeVisible();
   await page.getByLabel("本轮模型").selectOption("profile-1"); await expect(page.getByLabel("本轮模型")).toHaveValue("profile-1");
   await page.getByRole("button", {name:"设置", exact:true}).click(); await page.getByLabel("已保存模型").selectOption("profile-1"); await page.getByRole("button", {name:"探测连接"}).click();
@@ -32,6 +32,8 @@ test("workbench supports keyboard composer, model switching, refresh, and narrow
   await composer.fill("重试");
   await expect(page.getByRole("button", {name:"发送", exact:true})).toBeEnabled();
   await page.reload(); await expect(page.getByRole("textbox", {name:"消息"})).toBeVisible(); await page.setViewportSize({width:800,height:900}); await expect(page.getByRole("textbox", {name:"消息"})).toBeVisible();
+  await expect(page.locator("article.message.user").filter({hasText:"第一行"})).toBeVisible();
+  await expect(page.getByText(/MODEL_AUTH_FAILED/)).toHaveCount(0);
   await expect(page.getByRole("button", {name:"项目与对话"})).toBeVisible();
   await page.getByRole("button", {name:"项目与对话"}).click();
   await expect(page.getByRole("heading", {name:"Bio-Agent"})).toBeVisible();
@@ -59,6 +61,12 @@ test("model settings keep editing separate, remember conversations, and create a
       profile.credential_configured = true;
       return route.fulfill({ json: profile });
     }
+    if (request.method() === "DELETE" && path.includes("/model-profiles/")) {
+      const index = profiles.findIndex((item) => path.endsWith(`/model-profiles/${item.id}`));
+      expect(index).toBeGreaterThanOrEqual(0);
+      profiles.splice(index, 1);
+      return route.fulfill({ status: 204 });
+    }
     if (path.endsWith("/conversations")) return route.fulfill({ json: { items: conversations } });
     const conversation = conversations.find((item) => path.endsWith(`/conversations/${item.id}`));
     if (conversation && request.method() === "PATCH") {
@@ -76,8 +84,8 @@ test("model settings keep editing separate, remember conversations, and create a
     if (path.endsWith("/r1/artifacts")) return route.fulfill({ json: { artifacts: [] } });
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto("/");
-  await page.getByRole("button", { name: "模型测试", exact: true }).click();
+  await page.goto("/agent/");
+  await expect(page.getByRole("button", { name: "模型测试", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "对话一", exact: true }).click();
   await page.getByRole("button", { name: "管理模型" }).click();
   await expect(page.getByRole("tab", { name: "模型与 API" })).toHaveAttribute("aria-selected", "true");
@@ -108,7 +116,7 @@ test("model settings keep editing separate, remember conversations, and create a
   await page.getByRole("button", { name: "对话一", exact: true }).click();
   await expect(page.getByLabel("本轮模型")).toHaveValue("model-1");
   await page.reload();
-  await page.getByRole("button", { name: "模型测试", exact: true }).click();
+  await expect(page.getByRole("button", { name: "模型测试", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("button", { name: "对话一", exact: true }).click();
   await expect(page.getByLabel("本轮模型")).toHaveValue("model-1");
   await page.getByRole("textbox", { name: "消息" }).fill("比较 AD 与 Control");

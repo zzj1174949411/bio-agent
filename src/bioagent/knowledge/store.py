@@ -175,6 +175,22 @@ class KnowledgeStore:
                 document["warnings"] = json.loads(parsed_path.read_bytes())["warnings"]
             return document
 
+    def monitor_jobs(self, *, limit: int = 501) -> list[dict[str, Any]]:
+        """Read current non-deleted job metadata without loading parsed content."""
+        if type(limit) is not int or not 1 <= limit <= 501:
+            raise KnowledgeError("REQUEST_INVALID")
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT j.id,j.updated_at,d.status AS document_status,"
+                "d.filename,b.name AS base_name "
+                "FROM jobs j "
+                "JOIN documents d ON d.id=j.document_id AND d.current_revision=j.revision_id "
+                "JOIN bases b ON b.id=d.base_id "
+                "WHERE d.deleted=0 AND b.deleted=0 "
+                "ORDER BY j.updated_at DESC,j.id LIMIT ?", (limit,),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
     def documents(self, base_id: str) -> list[dict[str, Any]]:
         with self._db() as db:
             self._one(db, "bases", base_id, "BASE_NOT_FOUND")

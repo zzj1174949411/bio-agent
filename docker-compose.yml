@@ -1,0 +1,38 @@
+services:
+  bioagent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      BIOAGENT_LLM_PROVIDER: "${BIOAGENT_LLM_PROVIDER:-deepseek}"
+      BIOAGENT_DEEPSEEK_BASE_URL: "${BIOAGENT_DEEPSEEK_BASE_URL:-https://api.deepseek.com}"
+      BIOAGENT_DEEPSEEK_MODEL: "${BIOAGENT_DEEPSEEK_MODEL:-deepseek-v4-flash}"
+      BIOAGENT_OLLAMA_BASE_URL: "${BIOAGENT_OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
+      BIOAGENT_OLLAMA_MODEL: "${BIOAGENT_OLLAMA_MODEL:-qwen3:8b}"
+      BIOAGENT_DATA_DIR: "/app/data"
+      BIOAGENT_RUNS_DIR: "/app/runs"
+      BIOAGENT_CHECKPOINT_DB: "/app/data/checkpoints.sqlite"
+      BIOAGENT_WORKBENCH_DB: "/app/data/workbench.sqlite"
+      BIOAGENT_SKILL_ROOT: "/app/skills"
+      BIOAGENT_HARNESS_V2: "true"
+      BIOAGENT_RSCRIPT: "Rscript"
+    volumes:
+      - bioagent_data:/app/data
+      - bioagent_runs:/app/runs
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.1
+    profiles: ["rag"]
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    restart: unless-stopped
+
+volumes:
+  bioagent_data:
+  bioagent_runs:
+  qdrant_storage:

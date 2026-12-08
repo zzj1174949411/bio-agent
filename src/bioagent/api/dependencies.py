@@ -12,12 +12,16 @@ from threading import RLock, local
 from typing import Any, cast
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import Request
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from bioagent.artifacts.manager import ArtifactManager
 from bioagent.artifacts.manifest import RunManifest
 from bioagent.config import Settings
+from bioagent.control_center.evaluations import EvaluationStore
+from bioagent.control_center.live_evaluations import LiveEvaluationService
+from bioagent.control_center.usage import UsageStore
 from bioagent.datasets.repository import DatasetRepository
 from bioagent.domain.plans import AnalysisPlan
 from bioagent.domain.runs import RunStatus
@@ -40,6 +44,7 @@ from bioagent.geo.search_service import GeoSearchService
 from bioagent.geo.service import GeoImportService
 from bioagent.geo.transport import GeoTransport
 from bioagent.knowledge.answers import AnswerService
+from bioagent.knowledge.assessment import KnowledgeAssessment
 from bioagent.knowledge.retrieval import RetrievalEngine
 from bioagent.knowledge.service import KnowledgeService
 from bioagent.knowledge.store import KnowledgeStore
@@ -47,21 +52,32 @@ from bioagent.knowledge.wiki import WikiService
 from bioagent.llm.factory import create_chat_model
 from bioagent.llm.planner import AnalysisPlanner
 from bioagent.models.adapters import ModelAdapter
+from bioagent.models.jev import JevClient
+from bioagent.models.jev_config import JevSettingsStore
 from bioagent.models.secrets import SecretStore, SystemSecretStore
 from bioagent.models.store import ModelProfileStore
 from bioagent.reporting.workflow import ArtifactReporter
 from bioagent.retrieval.knowledge import KnowledgeRetriever, NullKnowledgeRetriever
 from bioagent.services.analysis import AnalysisService
 from bioagent.services.datasets import DatasetImportService
+from bioagent.services.matrices import MatrixService
+from bioagent.services.research import ResearchService
 from bioagent.storage.checkpoint import sqlite_checkpoint
 from bioagent.storage.runs import RunRepository
 from bioagent.tools.registry import ToolRegistry
 from bioagent.workbench.knowledge import WorkbenchKnowledge
 from bioagent.workbench.models import EventKind, TurnStatus
+from bioagent.workbench.routing import IntentRouter
+from bioagent.workbench.services import PlanningServices
 from bioagent.workbench.store import WorkbenchStore
 from bioagent.workbench.tool_loop import ToolLoop
 from bioagent.workbench.turns import ChatFactory, ConfiguredChatFactory, TurnService
 from bioagent.workflow.graph import build_graph
+from bioagent.workflows.adapters import DESeq2Adapter
+from bioagent.workflows.capabilities import CapabilityCatalog
+from bioagent.workflows.planner import WorkflowPlanner
+from bioagent.workflows.service import WorkflowService
+from bioagent.workflows.store import WorkflowStore
 
 ReadinessCheck = Callable[[], bool]
 CancellationCheck = Callable[[], bool]
@@ -127,9 +143,11 @@ class DependencyContainer:
     mcp_client: McpClientAdapter
     secret_store: SecretStore
     gateway: ToolGateway
+    capabilities: CapabilityCatalog
     model_adapter: ModelAdapter
     workbench: WorkbenchStore
-    turn_service: TurnService
+    turn_service: TurnService = field(init=False)
+    jev_settings: JevSettingsStore
     geo_repository: GeoRepository
     geo_search_repository: GeoSearchRepository
     geo_service: GeoImportService
@@ -139,7 +157,13 @@ class DependencyContainer:
     retrieval_engine: RetrievalEngine
     answer_service: AnswerService
     wiki_service: WikiService
+    usage: UsageStore
+    evaluations: EvaluationStore
+    live_evaluations: LiveEvaluationService
+    knowledge_assessment: KnowledgeAssessment
     analysis_service: AnalysisService = field(init=False)
+    workflows: WorkflowService = field(init=False)
+    research: ResearchService = field(init=False)
     jobs_by_run: dict[str, str] = field(default_factory=dict)
     jobs_lock: RLock = field(default_factory=RLock)
     run_locks: dict[str, RLock] = field(default_factory=dict)
@@ -206,22 +230,20 @@ def build_dependencies(
         supplied.get("mcp_client")
         or McpClientAdapter(secret_resolver=_mcp_secret_resolver(secrets)),
     )
+    usage = stack.enter_context(UsageStore(settings.workbench_db.parent / "usage.sqlite3"))
+    evaluations = stack.enter_context(
+        EvaluationStore(settings.workbench_db.parent / "evaluations.sqlite3")
+    )
     model_adapter = cast(
-        ModelAdapter, supplied.get("model_adapter") or ModelAdapter(model_profiles)
+        ModelAdapter, supplied.get("model_adapter") or ModelAdapter(model_profiles, usage)
     )
-    workbench = stack.enter_context(WorkbenchStore(settings.workbench_db))
+    workbench = stack.enter_context(WorkbenchStore(
+        settings.workbench_db, harness_v2=settings.harness_v2,
+    ))
+    jev_settings = JevSettingsStore(model_profiles)
+    jev_transport = cast(httpx.AsyncBaseTransport | None, supplied.get("jev_transport"))
+    jev_router = IntentRouter(jev_settings, JevClient(jev_transport), usage)
     gateway = ToolGateway(extension_store, mcp_client, workbench)
-    factory = cast(
-        ChatFactory,
-        supplied.get("chat_model_factory")
-        or ConfiguredChatFactory(model_profiles, gateway=gateway, extension_store=extension_store),
-    )
-    turn_service = TurnService(
-        workbench,
-        factory,
-        tool_loop=ToolLoop(gateway, extension_store),
-        gateway=gateway,
-    )
     project_root = Path(__file__).resolve().parents[3]
     errors: list[str] = []
 
@@ -261,24 +283,39 @@ def build_dependencies(
     planner = supplied.get("planner")
     if planner is None:
         try:
-            planner = AnalysisPlanner(create_chat_model(settings))
+            planner = AnalysisPlanner(create_chat_model(settings, usage=usage))
         except Exception as error:
             errors.append(f"planner: {type(error).__name__}")
             planner = _UnavailableDependency("planner dependency is unavailable")
 
     executor = supplied.get("executor")
-    if executor is None:
-        try:
+    builtin_spec, builtin_version = None, None
+    try:
+        tool_registry = ToolRegistry(project_root)
+        software_versions = _software_versions(project_root)
+        builtin_spec = tool_registry.get("deseq2")
+        builtin_version = software_versions["deseq2"]
+        if executor is None:
             executor = _build_controller(
                 settings=settings,
                 project_root=project_root,
                 dataset_repository=dataset_repository,
                 artifact_manager=artifact_manager,
                 search_repository=search_repository,
+                tool_registry=tool_registry,
+                software_versions=software_versions,
             )
-        except Exception as error:
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+        if executor is None:
             errors.append(f"executor: {type(error).__name__}")
             executor = _UnavailableDependency("execution dependency is unavailable")
+    capabilities = CapabilityCatalog(
+        builtin_spec, builtin_version, gateway,
+        runtime_available=(
+            not isinstance(executor, _UnavailableDependency)
+            and shutil.which(settings.rscript) is not None
+        ),
+    )
 
     graph = supplied.get("graph")
     planning_graph: Callable[[object], Any]
@@ -416,6 +453,14 @@ def build_dependencies(
     answer_service = AnswerService(
         retrieval_engine, model_profiles, model_adapter, wiki=wiki_service
     )
+    live_evaluations = LiveEvaluationService(
+        settings.workbench_db.parent / "evaluation-jobs.sqlite3",
+        evaluations,
+        model_profiles,
+        model_adapter,
+        answer_service,
+    )
+    stack.callback(live_evaluations.close_store)
     container = DependencyContainer(
         settings=settings,
         dataset_repository=dataset_repository,
@@ -436,9 +481,10 @@ def build_dependencies(
         mcp_client=mcp_client,
         secret_store=secrets,
         gateway=gateway,
+        capabilities=capabilities,
         model_adapter=model_adapter,
         workbench=workbench,
-        turn_service=turn_service,
+        jev_settings=jev_settings,
         geo_repository=geo_repository,
         geo_search_repository=search_repository,
         geo_service=geo_service,
@@ -453,13 +499,58 @@ def build_dependencies(
         retrieval_engine=retrieval_engine,
         answer_service=answer_service,
         wiki_service=wiki_service,
+        usage=usage,
+        evaluations=evaluations,
+        live_evaluations=live_evaluations,
+        knowledge_assessment=KnowledgeAssessment(
+            answer_service, model_profiles, model_adapter, usage
+        ),
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service
-    turn_service.bind_analysis(analysis_service)
-    turn_service.bind_knowledge(WorkbenchKnowledge(workbench, answer_service))
-    turn_service.bind_geo(geo_service)
-    turn_service.bind_geo_search(geo_search_service)
+    workbench_knowledge = WorkbenchKnowledge(workbench, answer_service)
+    container.workflows = WorkflowService(
+        WorkflowStore(settings.data_dir / "workflows.sqlite"),
+        capabilities,
+        DESeq2Adapter(container),
+        method_evidence_guard=workbench_knowledge.method_evidence_guard,
+    )
+    container.research = ResearchService(
+        settings.data_dir / "research", project_root, settings.rscript, job_runner
+    )
+    container.research.bind_geo(
+        geo_service, lambda chat: workbench.get_conversation(chat).geo_source_id,
+        lambda binding: (
+            (turn := workbench.get_turn(binding.turn_id)).status == "COMPLETED"
+            and turn.input_revision == binding.input_revision
+        ),
+    )
+    capabilities.bind_research(container.research.registered_capabilities)
+    services = PlanningServices(
+        analysis=analysis_service, research=container.research,
+        workflow_planner=WorkflowPlanner(container.workflows), knowledge=workbench_knowledge,
+    )
+    factory_value = supplied.get("chat_model_factory")
+    if factory_value is None:
+        factory: ChatFactory = ConfiguredChatFactory(
+            model_profiles, services=services, gateway=gateway, extension_store=extension_store,
+            adapter=model_adapter, workbench=workbench, geo_repository=geo_repository,
+            geo_search_repository=search_repository,
+            input_context=MatrixService(settings.data_dir / "matrices.sqlite").context,
+        )
+    elif isinstance(factory_value, ConfiguredChatFactory):
+        factory = factory_value.with_services(
+            services, geo_repository=geo_repository, geo_search_repository=search_repository,
+        )
+    else:
+        factory = cast(ChatFactory, factory_value)
+    turn_service = TurnService(
+        workbench, factory, services=services, geo=geo_service, geo_search=geo_search_service,
+        geo_repository=geo_repository, geo_search_repository=search_repository,
+        tool_loop=ToolLoop(gateway, extension_store, workbench=workbench),
+        gateway=gateway, intent_router=jev_router,
+    )
+    container.turn_service = turn_service
     geo_service.bind_event_sink(_workbench_geo_event_sink(workbench))
     geo_search_service.bind_event_sink(_workbench_geo_event_sink(workbench))
     geo_service.bind_ready_sink(turn_service.resume_geo_ready)
@@ -653,15 +744,17 @@ def _build_controller(
     dataset_repository: DatasetRepository,
     artifact_manager: ArtifactManager,
     search_repository: GeoSearchRepository,
+    tool_registry: ToolRegistry,
+    software_versions: dict[str, str],
 ) -> ExecutionController:
     return ExecutionController(
         project_root=project_root,
         r_runner=RRunner(project_root=project_root, rscript=settings.rscript),
         dataset_repository=dataset_repository,
         artifact_manager=artifact_manager,
-        tool_registry=ToolRegistry(project_root),
+        tool_registry=tool_registry,
         git_commit=_git_commit(project_root),
-        software_versions=_software_versions(project_root),
+        software_versions=software_versions,
         search_repository=search_repository,
     )
 

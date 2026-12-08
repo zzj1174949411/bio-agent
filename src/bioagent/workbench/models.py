@@ -9,10 +9,18 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from bioagent.knowledge.snapshots import WikiSnapshot
 from bioagent.models.diagnostics import ModelDiagnostic
+from bioagent.models.jev import JevModel, JevProbabilities
 
 Title = Annotated[str, Field(min_length=1, max_length=200)]
 EventKind = Literal[
+    "harness.step.started",
+    "harness.step.completed",
+    "harness.tool.started",
+    "harness.tool.completed",
+    "harness.review.completed",
     "turn.started",
+    "context.updated",
+    "route.updated",
     "message.delta",
     "message.completed",
     "action.started",
@@ -20,6 +28,7 @@ EventKind = Literal[
     "action.failed",
     "input.required",
     "run.updated",
+    "research.prepared",
     "geo.source",
     "geo.import_suggested",
     "geo.updated",
@@ -45,6 +54,7 @@ class Project(TimedRecord):
     id: UUID
     title: Title
     archived: bool = False
+    deleted: bool = False
 
     @field_validator("title")
     @classmethod
@@ -55,12 +65,22 @@ class Project(TimedRecord):
 
 
 class Conversation(Project):
+    agent_instructions: str = ""
+    instructions_revision: int = Field(default=0, ge=0)
+    selected_evidence_bundle_ids: tuple[UUID, ...] = Field(default=(), max_length=4)
     project_id: UUID
     selected_profile_id: UUID | None = None
     geo_source_id: UUID | None = None
     geo_search_id: UUID | None = None
     selected_knowledge_base_ids: tuple[UUID, ...] = Field(default=(), max_length=16)
     knowledge_mode: Literal["rag", "hybrid"] = "rag"
+
+    @field_validator("agent_instructions")
+    @classmethod
+    def bounded_instructions(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 8192:
+            raise ValueError("INSTRUCTIONS_TOO_LARGE")
+        return value
 
 
 class TurnStatus(StrEnum):
@@ -95,7 +115,33 @@ class PendingInput(Record):
     question: str = Field(min_length=1, max_length=4096)
 
 
+Route = Literal[
+    "llm", "rag", "chat_memory", "controlled", "rag_then_workflow", "clarify",
+    "legacy_actions", "geo_selection", "resume", "not_dispatched",
+]
+
+
+class TurnRouting(Record):
+    route: Route | None = None
+    source: Literal["jev", "legacy", "deterministic"]
+    reason_code: str
+    question_version: str | None = None
+    policy_version: str | None = None
+    config_revision: int | None = None
+    requested_model: JevModel | None = None
+    actual_model: JevModel | None = None
+    probabilities: JevProbabilities | None = None
+    deferred: tuple[Literal["personal_memory", "execution"], ...] = ()
+    workflow_status: Literal[
+        "pending_evidence", "pending_plan", "awaiting_approval", "blocked", "cancelled",
+    ] | None = None
+
+
 class Turn(TimedRecord):
+    harness_version: Literal["legacy", "v2"] = "legacy"
+    agent_instructions: str = ""
+    instructions_revision: int = Field(default=0, ge=0)
+    frozen_evidence_bundle_ids: tuple[UUID, ...] = Field(default=(), max_length=4)
     id: UUID
     conversation_id: UUID
     client_request_id: UUID
@@ -108,6 +154,8 @@ class Turn(TimedRecord):
     requested_profile_id: UUID | None = None
     cancel_requested: bool = False
     input_revision: int = 0
+    recovery_revision: int = 0
+    resumable: bool = False
     pending_input: PendingInput | None = None
     action_count: int = Field(default=0, ge=0, le=8)
     active_seconds: float = Field(default=0.0, ge=0.0, le=120.0)
@@ -117,6 +165,8 @@ class Turn(TimedRecord):
     knowledge_mode: Literal["rag", "hybrid"] = "rag"
     knowledge_wiki_snapshot: tuple[WikiSnapshot, ...] = ()
     knowledge_ask_id: UUID | None = None
+    routing: TurnRouting | None = None
+    derived_method_evidence_id: UUID | None = None
 
 
 class Message(TimedRecord):
@@ -129,6 +179,8 @@ class Message(TimedRecord):
     partial: bool = False
     knowledge_ask_id: UUID | None = None
     knowledge_base_ids: tuple[UUID, ...] = ()
+    context_only: bool = False
+    context_kind: Literal["chat", "tool_result", "skill"] = "chat"
 
     @field_validator("content")
     @classmethod

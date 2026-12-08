@@ -1,0 +1,46 @@
+.control-toolbar, .control-filters { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.control-caption, .control-toolbar, .control-tasks small { color: var(--muted); }
+.control-toolbar { justify-content: flex-start; font-size: 13px; margin-bottom: 20px; }
+.control-sources, .control-metrics { display: grid; gap: 12px; margin: 18px 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.control-sources article, .control-metrics article { border: 1px solid var(--line); padding: 16px; border-radius: 12px; display: flex; flex-direction: column; gap: 8px; }
+.control-sources article { background: #f5f8f5; }
+.control-sources small { color: var(--muted); }
+.control-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.control-metrics span { font-size: 12px; color: var(--muted); }
+.control-metrics strong { font-size: 26px; }
+.control-caption { font-size: 13px; line-height: 1.7; }
+.control-notice { padding: 12px 16px; border-radius: 8px; background: #fff4dc; color: #7a501a; }
+.control-filters { justify-content: flex-start; padding: 20px 0; }
+.control-filters label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.control-filters select { max-width: 190px; }
+.control-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, .65fr); gap: 20px; align-items: start; }
+.control-tasks { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.control-tasks li { padding: 16px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; display: grid; gap: 10px; }
+.control-tasks li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
+.control-tasks button { text-align: left; overflow-wrap: anywhere; white-space: normal; max-width: 100%; font-family: monospace; }
+.control-badge { border-radius: 5px; padding: 4px 8px; background: var(--status-surface); color: var(--status-ink); border:1px solid var(--status-mark); }
+.control-detail { position: sticky; top: 0; border: 1px solid var(--line); border-radius: 12px; padding: 20px; overflow-wrap: anywhere; min-width: 0; }
+.control-detail h2 { margin-top: 0; font-size: 17px; }
+.control-detail dt { color: var(--muted); font-size: 12px; margin-top: 15px; }
+.control-detail dd { margin: 5px 0 0; font-size: 13px; }
+.control-detail p, .control-empty { color: var(--muted); font-size: 13px; line-height: 1.7; }
+.control-task-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.control-task-heading button { flex: 1; font-family: inherit; font-weight: 600; line-height: 1.6; }
+.control-task-heading .control-badge { flex-shrink: 0; }
+.control-task-context, .control-task-stage { margin: 0; font-size: 14px; line-height: 1.7; }
+.control-task-context { color: var(--muted); overflow-wrap: anywhere; }
+.control-task-stage { display: flex; gap: 12px; flex-wrap: wrap; }
+.control-task-stage > span { color: var(--muted); }
+.control-task-stage > strong { font-weight: 500; color: var(--text); }
+.control-task-footer { display: flex; gap: 8px 18px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.control-progress h3 { font-size: 15px; margin: 18px 0 6px; }
+.control-progress-steps { padding-left: 20px; display: grid; gap: 12px; font-size: 13px; }
+.control-progress-steps li { padding-left: 3px; }
+.control-progress-steps strong, .control-progress-steps small { display: block; line-height: 1.7; }
+.control-progress-steps strong { font-weight: 500; }
+.control-progress-steps span, .control-progress-steps small { color: var(--muted); }
+.control-progress-steps [data-step-state="RUNNING"] strong { color: #1d4ed8; font-weight: 600; }
+.control-progress-steps [data-step-state="COMPLETED"] span { color: #087f5b; }
+.control-progress-steps [data-step-state="FAILED"] span { color: #b42318; }
+@media (max-width: 900px) { .control-body { grid-template-columns: minmax(0, 1fr); } .control-detail { position: static; } .control-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .control-sources { grid-template-columns: minmax(0, 1fr); } }

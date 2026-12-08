@@ -90,6 +90,7 @@ def test_workbench_turn_uses_controlled_action_loop(tmp_path):
     app = create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # Legacy text/dict adapter fixture.
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",
             checkpoint_db=tmp_path / "checkpoint.sqlite",
@@ -145,6 +146,7 @@ def test_workbench_dataset_search_waits_for_user_selection_and_recovers_search_s
     app = create_app(
         Settings(
             _env_file=None,
+            harness_v2=False,  # Legacy text/dict adapter fixture.
             data_dir=tmp_path / "data",
             runs_dir=tmp_path / "runs",
             checkpoint_db=tmp_path / "checkpoint.sqlite",
@@ -193,21 +195,21 @@ def test_workbench_dataset_search_waits_for_user_selection_and_recovers_search_s
             f"/api/v1/geo/searches/{search.search_id}",
             params={"conversation_id": conversation["id"]},
         )
-        attacker = TestClient(app, base_url="http://127.0.0.1:8000")
+        second_browser = TestClient(app, base_url="http://127.0.0.1:8000")
         try:
-            attacker.get("/api/v1/workbench/bootstrap")
-            foreign_search = attacker.get(
+            second_browser.get("/api/v1/workbench/bootstrap")
+            shared_search = second_browser.get(
                 f"/api/v1/geo/searches/{search.search_id}",
                 params={"conversation_id": conversation["id"]},
             )
-            foreign_selection = attacker.post(
+            foreign_selection = second_browser.post(
                 f"/api/v1/geo/searches/{search.search_id}/selection",
-                params={"conversation_id": conversation["id"]},
+                params={"conversation_id": str(uuid4())},
                 json={"accession": "GSE111", "revision": 2},
-                headers={"X-CSRF-Token": attacker.app.state.csrf_token},
+                headers={"X-CSRF-Token": second_browser.app.state.csrf_token},
             )
         finally:
-            attacker.close()
+            second_browser.close()
         events = client.app.state.dependencies.workbench.list_events(conversation["id"])
 
     assert turn["status"] == "WAITING_USER"
@@ -216,6 +218,6 @@ def test_workbench_dataset_search_waits_for_user_selection_and_recovers_search_s
     assert search.calls[0][0].text == "AD brain RNA-seq"
     assert restored[0]["geo_search_id"] == search.search_id
     assert search_state.status_code == 200
-    assert foreign_search.status_code == 404
+    assert shared_search.status_code == 200
     assert foreign_selection.status_code == 404
     assert any(event.kind == "geo.search.updated" for event in events)

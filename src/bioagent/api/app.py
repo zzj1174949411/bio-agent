@@ -16,23 +16,34 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from bioagent.api.aidd_routes import router as aidd_router
+from bioagent.api.control_center_routes import router as control_center_router
 from bioagent.api.dependencies import build_dependencies
 from bioagent.api.extension_routes import router as extension_router
 from bioagent.api.geo_routes import router as geo_router
+from bioagent.api.knowledge_article_routes import router as knowledge_article_router
+from bioagent.api.knowledge_assessment_routes import router as knowledge_assessment_router
 from bioagent.api.knowledge_retrieval_routes import router as retrieval_router
 from bioagent.api.knowledge_routes import router as knowledge_router
 from bioagent.api.local_access import LocalAccessMiddleware, is_workbench_path
 from bioagent.api.matrix_routes import router as matrix_router
 from bioagent.api.model_routes import router as model_router
+from bioagent.api.research_routes import router as research_router
 from bioagent.api.routes import router
 from bioagent.api.wiki_routes import router as wiki_router
+from bioagent.api.workbench_evidence_routes import router as evidence_router
 from bioagent.api.workbench_routes import router as workbench_router
+from bioagent.api.workflow_routes import router as workflow_router
 from bioagent.config import Settings
+from bioagent.control_center.evaluations import EvaluationError
 from bioagent.extensions.policy import ExtensionError
 from bioagent.knowledge.store import KnowledgeError
 from bioagent.models.profiles import ModelError
 from bioagent.services.datasets import DatasetImportError
 from bioagent.services.matrices import MatrixService
+from bioagent.services.research import ResearchError
+from bioagent.workflows.constraints import ToolConstraintError
+from bioagent.workflows.models import WorkflowConflict
 
 
 class RequestSizeLimitMiddleware:
@@ -100,7 +111,13 @@ class FrontendStaticFiles(StaticFiles):
         except StarletteHTTPException as error:
             if error.status_code != 404 or "." in Path(path).name:
                 raise
-            response = await super().get_response("index.html", scope)
+            entry = "index.html"
+            application_path = path.replace("\\", "/").lstrip("/")
+            for application in ("agent", "knowledge", "control-center"):
+                if application_path.startswith(application + "/"):
+                    entry = application + "/index.html"
+                    break
+            response = await super().get_response(entry, scope)
         if response.status_code == 200:
             if Path(path).suffix.lower() in {".js", ".mjs"}:
                 # Windows may register JavaScript as text/plain. ES modules are
@@ -133,13 +150,17 @@ def create_app(
             MatrixService(configured_settings.data_dir / "matrices.sqlite").recover(
                 app.state.dependencies.workbench
             )
+            stack.enter_context(app.state.dependencies.workflows.scheduler())
             await app.state.dependencies.turn_service.start()
             await app.state.dependencies.answer_service.start()
             await app.state.dependencies.wiki_service.start()
+            await app.state.dependencies.knowledge_assessment.start()
             try:
                 yield
             finally:
                 try:
+                    await app.state.dependencies.knowledge_assessment.close()
+                    await app.state.dependencies.live_evaluations.close()
                     await app.state.dependencies.wiki_service.close()
                     await app.state.dependencies.answer_service.close()
                     await app.state.dependencies.turn_service.close()
@@ -149,9 +170,46 @@ def create_app(
     app = FastAPI(title="Bio-Agent API", version="0.1.0", lifespan=lifespan)
     app.state.csrf_token = token_urlsafe(32)
 
+    @app.exception_handler(EvaluationError)
+    async def evaluation_error(request: Request, error: EvaluationError) -> JSONResponse:
+        code = str(error)
+        codes = {
+            "EVALUATION_JOB_NOT_FOUND": 404,
+            "EVALUATION_MODEL_CHANGED": 409,
+            "EVALUATION_PREFLIGHT_CHANGED": 409,
+            "EVALUATION_REQUEST_CONFLICT": 409,
+            "EVALUATION_QUEUE_FULL": 429,
+            "EVALUATION_SERVICE_CLOSED": 503,
+            "EVALUATION_QUESTION_SET_INVALID": 422,
+            "EVALUATION_LIMITS_UNSUPPORTED": 422,
+            "EVALUATION_WIKI_SNAPSHOT_REQUIRED": 409,
+            "EVALUATION_SNAPSHOT_MISMATCH": 409,
+            "EVALUATION_NO_READY_DOCUMENTS": 409,
+            "EVIDENCE_STALE": 409,
+            "EVALUATION_NOT_FOUND": 404,
+            "EVALUATION_QUESTION_NOT_FOUND": 404,
+            "EVALUATION_REVISION_CONFLICT": 409,
+            "EVALUATION_PROTOCOL_MISMATCH": 409,
+            "EVALUATION_REPORT_INVALID": 422,
+            "EVALUATION_SCORE_INVALID": 422,
+            "EVALUATION_PROTOCOL_INVALID": 422,
+            "EVALUATION_SPLIT_INVALID": 422,
+            "UNRUN_CANNOT_BE_SCORED": 422,
+            "FAILED_CANNOT_BE_CORRECT": 422,
+            "EVALUATION_FIXTURE_UNAVAILABLE": 503,
+        }
+        return JSONResponse(
+            {"detail": {"code": code if code in codes else "EVALUATION_UNAVAILABLE"}},
+            status_code=codes.get(code, 503),
+        )
+
     @app.exception_handler(KnowledgeError)
     async def knowledge_error(request: Request, error: KnowledgeError) -> JSONResponse:
         codes = {
+            "REVISION_CONFLICT": 409,
+            "NOTE_NOT_FOUND": 404,
+            "NOTE_KIND_UNSUPPORTED": 422,
+            "REQUEST_INVALID": 422,
             "BASE_NOT_FOUND": 404,
             "DOCUMENT_NOT_FOUND": 404,
             "JOB_NOT_FOUND": 404,
@@ -176,7 +234,14 @@ def create_app(
             "INDEX_OWNER_CONFLICT": 409,
             "INDEX_INTEGRITY_FAILED": 503,
             "EVIDENCE_INVALID": 422,
+            "EVIDENCE_LIMIT": 422,
+            "EVIDENCE_NOT_FOUND": 404,
             "EVIDENCE_STALE": 409,
+            "ASSESSMENT_NOT_FOUND": 404,
+            "ASSESSMENT_DATASET_NOT_FOUND": 404,
+            "ASSESSMENT_REQUEST_CONFLICT": 409,
+            "ASSESSMENT_RESUME_UNAVAILABLE": 409,
+            "ASSESSMENT_DOCUMENT_NOT_READY": 409,
             "ASK_NOT_FOUND": 404,
             "ASK_QUEUE_FULL": 429,
             "EVALUATION_LIMITS_UNSUPPORTED": 422,
@@ -198,6 +263,22 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+        if request.url.path == "/api/v1/knowledge/assessment-datasets":
+            fields = {
+                "schema_version", "name", "questions", "id", "question", "answerable",
+                "reference_answer", "reference_claims", "category", "evidence",
+                "source_sha256", "page", "quote",
+            }
+            issues = [
+                {"field": ".".join(str(part) for part in item["loc"]
+                                   if type(part) is int or part in fields) or "dataset",
+                 "issue": item["type"]}
+                for item in error.errors()[:10]
+            ]
+            return JSONResponse(
+                {"detail": {"code": "ASSESSMENT_DATASET_INVALID", "issues": issues}},
+                status_code=422,
+            )
         if is_workbench_path(request.url.path):
             # Pydantic errors include raw inputs by default, including malformed keys.
             return JSONResponse({"detail": {"code": "REQUEST_INVALID"}}, status_code=422)
@@ -211,6 +292,18 @@ def create_app(
     async def model_error(request: Request, error: ModelError) -> JSONResponse:
         codes = {
             "PROFILE_READ_ONLY": 409,
+            "CONNECTION_NOT_FOUND": 404,
+            "CONNECTION_REVISION_CONFLICT": 409,
+            "CONNECTION_IN_USE": 409,
+            "CONNECTION_EDIT_REQUIRED": 409,
+            "MODEL_CONNECTION_CHANGED": 409,
+            "MODEL_CATALOG_REDIRECT": 502,
+            "MODEL_CATALOG_INVALID": 502,
+            "MODEL_CATALOG_TOO_LARGE": 502,
+            "MODEL_CATALOG_UNSUPPORTED": 422,
+            "MODEL_CATALOG_UNAVAILABLE": 502,
+            "MODEL_CATALOG_TIMEOUT": 504,
+            "MODEL_AUTH_FAILED": 401,
             "PROFILE_REVISION_CONFLICT": 409,
             "PROFILE_INVALID": 422,
             "INVALID_LIMIT": 422,
@@ -256,25 +349,69 @@ def create_app(
         code = error.code if error.code in codes else "EXTENSION_UNAVAILABLE"
         return JSONResponse({"detail": {"code": code}}, status_code=codes.get(code, 503))
 
+    @app.exception_handler(ResearchError)
+    async def research_error(request: Request, error: ResearchError) -> JSONResponse:
+        return JSONResponse({"detail": {"code": error.code}}, status_code=error.status)
+
+    @app.exception_handler(WorkflowConflict)
+    async def workflow_error(request: Request, error: WorkflowConflict) -> JSONResponse:
+        status = 404 if error.code == "WORKFLOW_NOT_FOUND" else 409
+        return JSONResponse({"detail": {"code": error.code}}, status_code=status)
+
+    @app.exception_handler(ToolConstraintError)
+    async def tool_constraint_error(request: Request, error: ToolConstraintError) -> JSONResponse:
+        return JSONResponse({"detail": {"code": error.code}}, status_code=422)
+
     @app.exception_handler(DatasetImportError)
     async def matrix_error(request: Request, error: DatasetImportError) -> JSONResponse:
         return JSONResponse({"detail": {"code": error.code}}, status_code=error.status_code)
 
     @app.exception_handler(ValueError)
     async def workbench_error(request: Request, error: ValueError) -> JSONResponse:
-        protected_error_path = request.url.path == "/api/v1/extensions" or (
-            request.url.path.startswith(("/api/v1/workbench/", "/api/v1/extensions/"))
+        protected_prefixes = ("/api/v1/workbench/", "/api/v1/extensions/", "/api/v1/workflows/")
+        protected_error_path = (
+            request.url.path == "/api/v1/extensions"
+            or request.url.path.startswith(protected_prefixes)
         )
-        if not (request.url.path.startswith("/api/v1/workbench/") or protected_error_path):
+        if not protected_error_path:
             raise error
         codes = {
             "TURN_BUSY": 409,
+            "INSTRUCTIONS_REVISION_CONFLICT": 409,
+            "TOOL_RESULTS_PENDING": 409,
+            "HARNESS_COMPACTION_UNAVAILABLE": 409,
+            "DELETE_ACTIVE_TURN": 409,
+            "WORKBENCH_DELETED": 409,
             "KNOWLEDGE_TURN_MISMATCH": 403,
             "EVIDENCE_ASSET_UNAVAILABLE": 404,
             "REQUEST_ID_CONFLICT": 409,
             "INPUT_RESPONSE_CONFLICT": 409,
+            "RESUME_REVISION_CONFLICT": 409,
+            "TURN_NOT_RESUMABLE": 409,
+            "OUTCOME_UNKNOWN": 409,
+            "APPROVAL_REQUIRED": 409,
+            "BACKGROUND_TASK_REQUIRES_RECONCILIATION": 409,
+            "MODEL_REQUEST_BUDGET_EXCEEDED": 409,
+            "TURN_BUDGET_EXCEEDED": 409,
+            "NO_PROGRESS": 409,
             "TURN_QUEUE_FULL": 429,
             "TURN_SERVICE_UNAVAILABLE": 503,
+            "CONTEXT_UNAVAILABLE": 503,
+            "CONTEXT_BUDGET_EXCEEDED": 409,
+            "CONTEXT_HISTORY_TOO_LARGE": 409,
+            "COMPACTION_BUSY": 409,
+            "COMPACTION_CAPACITY_UNKNOWN": 409,
+            "COMPACTION_NOTHING_TO_COMPACT": 409,
+            "COMPACTION_CONFLICT": 409,
+            "COMPACTION_SOURCE_CHANGED": 409,
+            "COMPACTION_CANNOT_REDUCE": 409,
+            "COMPACTION_INPUT_TOO_LARGE": 409,
+            "COMPACTION_FAILED": 502,
+            "COMPACTION_OUTPUT_INVALID": 502,
+            "COMPACTION_OUTPUT_TOO_LARGE": 502,
+            "COMPACTION_OUTPUT_INCOMPLETE": 502,
+            "COMPACTION_SOURCE_INVALID": 502,
+            "CONTEXT_RECORD_NOT_FOUND": 404,
             "MODEL_NOT_CONFIGURED": 409,
             "TURN_NOT_FOUND": 404,
             "CONVERSATION_NOT_FOUND": 404,
@@ -308,13 +445,20 @@ def create_app(
         matrix_request_bytes=max_request_bytes,
     )
     app.include_router(router)
+    app.include_router(control_center_router)
+    app.include_router(aidd_router)
     app.include_router(model_router)
     app.include_router(workbench_router)
+    app.include_router(workflow_router)
+    app.include_router(research_router)
     app.include_router(matrix_router)
     app.include_router(matrix_router)
     app.include_router(geo_router)
     app.include_router(extension_router)
     app.include_router(knowledge_router)
+    app.include_router(knowledge_assessment_router)
+    app.include_router(knowledge_article_router)
+    app.include_router(evidence_router)
     app.include_router(retrieval_router)
     app.include_router(wiki_router)
 

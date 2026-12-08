@@ -6,7 +6,7 @@ import importlib
 import importlib.metadata
 import json
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from bioagent.knowledge.retrieval_models import RetrievalReadiness
 from bioagent.knowledge.runtime import bundle_path
@@ -90,24 +90,42 @@ class LocalE5:
 
     def encode(self, texts: list[str], *, query: bool = False) -> list[list[float]]:
         torch = self.torch
-        output = []
-        for text in texts:
-            prefix = "query: " if query else "passage: "
-            prefix_tokens = self.tokenizer.encode(prefix, add_special_tokens=False)
+        if not texts:
+            return []
+        prefix = "query: " if query else "passage: "
+        prefix_tokens = self.tokenizer.encode(prefix, add_special_tokens=False)
+        sequences = []
+        owners = []
+        for owner, text in enumerate(texts):
             tokens = self.tokenizer.encode(text, add_special_tokens=False)
-            windows = [tokens[i : i + 480] for i in range(0, len(tokens), 480)] or [[]]
-            pooled = []
-            for window in windows:
-                ids = self.tokenizer.build_inputs_with_special_tokens(prefix_tokens + window)
-                encoded = {
-                    "input_ids": torch.tensor([ids]),
-                    "attention_mask": torch.ones((1, len(ids)), dtype=torch.long),
-                }
-                with torch.inference_mode():
-                    hidden = self.model(**encoded).last_hidden_state
-                    mask = encoded["attention_mask"].unsqueeze(-1).bool()
-                    vector = hidden.masked_fill(~mask, 0.0).sum(dim=1) / mask.sum(dim=1)
-                    pooled.append(torch.nn.functional.normalize(vector, p=2, dim=1))
-            combined = torch.nn.functional.normalize(torch.stack(pooled).mean(dim=0), p=2, dim=1)
-            output.append(combined[0].tolist())
-        return output
+            for start in range(0, max(1, len(tokens)), 480):
+                sequences.append(self.tokenizer.build_inputs_with_special_tokens(
+                    prefix_tokens + tokens[start : start + 480]
+                ))
+                owners.append(owner)
+
+        pooled: list[list[Any]] = [[] for _ in texts]
+        # Bound actual model forwards, including windows from a single long text.
+        for start in range(0, len(sequences), 8):
+            batch = sequences[start : start + 8]
+            width = max(len(ids) for ids in batch)
+            input_ids = torch.full(
+                (len(batch), width), self.tokenizer.pad_token_id, dtype=torch.long
+            )
+            attention_mask = torch.zeros_like(input_ids)
+            for row, ids in enumerate(batch):
+                input_ids[row, : len(ids)] = torch.tensor(ids)
+                attention_mask[row, : len(ids)] = 1
+            with torch.inference_mode():
+                hidden = self.model(
+                    input_ids=input_ids, attention_mask=attention_mask
+                ).last_hidden_state
+                mask = attention_mask.unsqueeze(-1).bool()
+                vectors = hidden.masked_fill(~mask, 0.0).sum(dim=1) / mask.sum(dim=1)
+                normalized = torch.nn.functional.normalize(vectors, p=2, dim=1)
+                for owner, vector in zip(owners[start : start + 8], normalized, strict=True):
+                    pooled[owner].append(vector)
+        return [
+            torch.nn.functional.normalize(torch.stack(windows).mean(dim=0), p=2, dim=0).tolist()
+            for windows in pooled
+        ]

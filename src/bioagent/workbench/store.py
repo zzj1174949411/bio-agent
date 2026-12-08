@@ -5,6 +5,7 @@ import json
 import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from hashlib import sha256
 from hmac import compare_digest
@@ -15,6 +16,8 @@ from uuid import UUID, uuid4
 
 from bioagent.knowledge.snapshots import WikiSnapshot
 from bioagent.models.diagnostics import ModelDiagnostic
+from bioagent.workbench.compaction_store import CompactionStore
+from bioagent.workbench.harness.store import HarnessStore
 from bioagent.workbench.models import (
     Conversation,
     Event,
@@ -26,9 +29,13 @@ from bioagent.workbench.models import (
     Record,
     Turn,
     TurnModelSnapshot,
+    TurnRouting,
     TurnStatus,
     WorkbenchError,
 )
+
+_completion: ContextVar[tuple[UUID, dict[str, bool]] | None] = ContextVar(
+    "deferred_harness_completion", default=None)
 
 _UNSET = object()
 
@@ -68,6 +75,62 @@ _MIGRATIONS = (
             conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
             owner_token_sha256 TEXT NOT NULL)""",
     ),
+    (
+        """CREATE TABLE chat_summaries (
+            conversation_id TEXT PRIMARY KEY REFERENCES conversations(id), record TEXT NOT NULL)""",
+        """CREATE TABLE context_compaction_attempts (
+            id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id),
+            status TEXT NOT NULL, record TEXT NOT NULL)""",
+        """CREATE UNIQUE INDEX one_compaction ON context_compaction_attempts(conversation_id)
+            WHERE status='RUNNING'""",
+    ),
+    (
+        """CREATE TABLE harness_steps (
+            id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+            seq INTEGER NOT NULL, status TEXT NOT NULL, record TEXT,
+            FOREIGN KEY(conversation_id, turn_id) REFERENCES turns(conversation_id,id)
+                ON DELETE CASCADE, UNIQUE(conversation_id,seq))""",
+        """CREATE TABLE harness_attempts (
+            id TEXT PRIMARY KEY REFERENCES harness_steps(id) ON DELETE CASCADE,
+            turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+            snapshot TEXT NOT NULL)""",
+        """CREATE TABLE harness_calls (
+            step_id TEXT NOT NULL REFERENCES harness_steps(id) ON DELETE CASCADE,
+            call_id TEXT NOT NULL, position INTEGER NOT NULL, status TEXT NOT NULL,
+            call_record TEXT NOT NULL, action TEXT NOT NULL, observation TEXT,
+            PRIMARY KEY(step_id,call_id))""",
+    ),
+    (
+        "ALTER TABLE harness_attempts ADD COLUMN purpose TEXT NOT NULL DEFAULT 'chat'",
+        "ALTER TABLE harness_attempts ADD COLUMN ordinal INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE harness_attempts ADD COLUMN outcome TEXT NOT NULL DEFAULT 'RESERVED'",
+        "ALTER TABLE harness_attempts ADD COLUMN usage_ref TEXT",
+        """CREATE TABLE IF NOT EXISTS harness_runtime (
+            turn_id TEXT PRIMARY KEY REFERENCES turns(id) ON DELETE CASCADE,
+            fingerprint TEXT NOT NULL DEFAULT '', repeats INTEGER NOT NULL DEFAULT 0,
+            active_at REAL, compacted INTEGER NOT NULL DEFAULT 0, background_intent TEXT)""",
+        """CREATE TABLE IF NOT EXISTS harness_resumes (
+            turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+            request_id TEXT NOT NULL, revision INTEGER NOT NULL,
+            PRIMARY KEY(turn_id, request_id))""",
+        """CREATE TABLE IF NOT EXISTS harness_evidence (
+            id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id)
+            ON DELETE CASCADE, source_kind TEXT NOT NULL, source_id TEXT NOT NULL,
+            revision TEXT NOT NULL, digest TEXT NOT NULL, record TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS harness_compactions (
+            conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL, record TEXT NOT NULL)""",
+    ),
+    (
+        """CREATE TABLE harness_reviews (
+            step_id TEXT PRIMARY KEY REFERENCES harness_steps(id) ON DELETE CASCADE,
+            turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+            record TEXT NOT NULL, final_hash TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0)
+        """,
+        "CREATE UNIQUE INDEX harness_one_final ON harness_reviews(turn_id) WHERE published=1",
+        "CREATE UNIQUE INDEX harness_one_repair ON harness_attempts(turn_id) "
+        "WHERE purpose='repair'",
+    ),
 )
 _TRANSITIONS = {
     TurnStatus.QUEUED: {TurnStatus.RUNNING, TurnStatus.FAILED, TurnStatus.CANCELLED},
@@ -103,7 +166,8 @@ def _limit(limit: int) -> None:
 
 
 class WorkbenchStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, harness_v2: bool = False) -> None:
+        self.harness_v2 = harness_v2
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
         self._db = sqlite3.connect(path, timeout=10, check_same_thread=False, isolation_level=None)
@@ -111,6 +175,9 @@ class WorkbenchStore:
         try:
             self._db.execute("PRAGMA foreign_keys = ON")
             self._migrate()
+            self.compactions = CompactionStore(self)
+            self.harness = HarnessStore(self)
+            self.harness.index_evidence()
         except BaseException:
             self._db.close()
             raise
@@ -172,6 +239,12 @@ class WorkbenchStore:
                 "turn_request_once",
                 "one_active_turn",
                 "event_sequence",
+                "chat_summaries",
+                "context_compaction_attempts",
+                "one_compaction",
+                "harness_steps", "harness_attempts", "harness_calls",
+                "harness_runtime", "harness_resumes", "harness_evidence", "harness_compactions",
+                "harness_reviews",
             }
             objects = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
             if not required <= objects:
@@ -213,7 +286,9 @@ class WorkbenchStore:
             updated_at=now,
         )
         with self._transaction() as db:
-            self._get(db, "projects", project_id, Project, "PROJECT_NOT_FOUND")
+            parent = self._get(db, "projects", project_id, Project, "PROJECT_NOT_FOUND")
+            if parent.deleted:
+                raise WorkbenchError("WORKBENCH_DELETED")
             db.execute(
                 """INSERT INTO conversations (id, project_id, updated_at, record)
                           VALUES (?, ?, ?, ?)""",
@@ -294,7 +369,21 @@ class WorkbenchStore:
         archived: bool | None = None,
         selected_profile_id: UUID | None = None,
         select_profile: bool = False,
+        agent_instructions: str | None = None,
+        expected_instructions_revision: int | None = None,
     ) -> Conversation:
+        if agent_instructions is not None:
+            with self._transaction() as db:
+                chat = self._get(db, "conversations", conversation_id, Conversation,
+                                 "CONVERSATION_NOT_FOUND")
+                if expected_instructions_revision != chat.instructions_revision:
+                    raise WorkbenchError("INSTRUCTIONS_REVISION_CONFLICT")
+                changed = Conversation.model_validate(chat.model_dump() | {
+                    "agent_instructions": agent_instructions,
+                    "instructions_revision": chat.instructions_revision + 1,
+                })
+                db.execute("UPDATE conversations SET record=? WHERE id=?",
+                           (changed.model_dump_json(), str(chat.id)))
         return self._update(
             "conversations",
             conversation_id,
@@ -305,6 +394,59 @@ class WorkbenchStore:
             selected_profile_id,
             select_profile,
         )
+
+    def set_deleted(self, identity: UUID | str, *, conversation: bool, deleted: bool) -> Project:
+        """Preserve all descendants and artifacts; serialize deletion with turn creation."""
+        table = "conversations" if conversation else "projects"
+        model = Conversation if conversation else Project
+        code = "CONVERSATION_NOT_FOUND" if conversation else "PROJECT_NOT_FOUND"
+        with self._transaction() as db:
+            original = self._get(db, table, identity, model, code)
+            if deleted:
+                predicate = "t.conversation_id=?" if conversation else "c.project_id=?"
+                active = db.execute(
+                    "SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id "
+                    f"WHERE {predicate} AND t.status IN ('QUEUED','RUNNING','WAITING_USER')",
+                    (_id(identity),),
+                ).fetchone()
+                if active is not None:
+                    raise WorkbenchError("DELETE_ACTIVE_TURN")
+            changed = original.model_copy(
+                update={"deleted": deleted, "updated_at": datetime.now(UTC)}
+            )
+            db.execute(
+                f"UPDATE {table} SET updated_at=?, record=? WHERE id=?",
+                (changed.updated_at.isoformat(), changed.model_dump_json(), _id(identity)),
+            )
+            return changed
+
+    def purge(self, identity: UUID | str, *, conversation: bool) -> None:
+        """Remove only trashed workbench records, preserving independent research stores."""
+        with self._transaction() as db:
+            table = "conversations" if conversation else "projects"
+            model = Conversation if conversation else Project
+            code = "CONVERSATION_NOT_FOUND" if conversation else "PROJECT_NOT_FOUND"
+            original = self._get(db, table, identity, model, code)
+            if not original.deleted:
+                raise WorkbenchError("PURGE_REQUIRES_TRASH")
+            predicate = "id=?" if conversation else "project_id=?"
+            chats = f"SELECT id FROM conversations WHERE {predicate}"
+            parameters = (_id(identity),)
+            active = db.execute(
+                f"SELECT 1 FROM turns WHERE conversation_id IN ({chats}) "
+                "AND status IN ('QUEUED','RUNNING','WAITING_USER')",
+                parameters,
+            ).fetchone()
+            if active is not None:
+                raise WorkbenchError("DELETE_ACTIVE_TURN")
+            # Delete dependants before parents with FK validation still enabled.
+            for child_table in ("events", "messages", "turns", "conversation_owners"):
+                db.execute(
+                    f"DELETE FROM {child_table} WHERE conversation_id IN ({chats})", parameters
+                )
+            db.execute(f"DELETE FROM conversations WHERE {predicate}", parameters)
+            if not conversation:
+                db.execute("DELETE FROM projects WHERE id=?", parameters)
 
     def begin_turn(
         self,
@@ -320,6 +462,7 @@ class WorkbenchStore:
         knowledge_revisions: tuple[UUID, ...] = (),
         knowledge_mode: Literal["rag", "hybrid"] = "rag",
         knowledge_wiki_snapshot: tuple[WikiSnapshot, ...] = (),
+        frozen_evidence_bundle_ids: tuple[UUID, ...] = (),
     ) -> Turn:
         now = datetime.now(UTC)
         snapshot = (
@@ -336,6 +479,7 @@ class WorkbenchStore:
             knowledge_revisions=knowledge_revisions,
             knowledge_mode=knowledge_mode,
             knowledge_wiki_snapshot=knowledge_wiki_snapshot,
+            frozen_evidence_bundle_ids=frozen_evidence_bundle_ids,
             created_at=now,
             updated_at=now,
         )
@@ -362,7 +506,12 @@ class WorkbenchStore:
             ).encode("utf-8")
         ).hexdigest()
         with self._transaction() as db:
-            self._get(db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND")
+            chat = self._get(
+                db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND"
+            )
+            parent = self._get(db, "projects", chat.project_id, Project, "PROJECT_NOT_FOUND")
+            if chat.deleted or parent.deleted:
+                raise WorkbenchError("WORKBENCH_DELETED")
             duplicate = db.execute(
                 "SELECT record, request_hash FROM turns "
                 "WHERE conversation_id=? AND client_request_id=?",
@@ -372,6 +521,16 @@ class WorkbenchStore:
                 if duplicate["request_hash"] != fingerprint:
                     raise ValueError("REQUEST_ID_CONFLICT")
                 return Turn.model_validate_json(duplicate["record"])
+            turn = turn.model_copy(update={
+                "harness_version": "v2" if self.harness_v2 else "legacy",
+                "agent_instructions": chat.agent_instructions if self.harness_v2 else "",
+                "instructions_revision": chat.instructions_revision if self.harness_v2 else 0,
+            })
+            if db.execute(
+                "SELECT 1 FROM context_compaction_attempts WHERE conversation_id=? "
+                "AND status='RUNNING'", (_id(conversation_id),),
+            ).fetchone():
+                raise WorkbenchError("COMPACTION_BUSY")
             active = db.execute(
                 """SELECT 1 FROM turns WHERE conversation_id=?
                                    AND status IN ('QUEUED','RUNNING','WAITING_USER')""",
@@ -526,6 +685,94 @@ class WorkbenchStore:
             )
             return changed
 
+    def _persist_routing(
+        self, db: sqlite3.Connection, turn: Turn, routing: TurnRouting, *,
+        derived: UUID | None = None, notify: bool = True,
+    ) -> Turn:
+        changed = turn.model_copy(update={
+            "routing": routing, "updated_at": datetime.now(UTC),
+            "derived_method_evidence_id": derived or turn.derived_method_evidence_id,
+        })
+        db.execute(
+            "UPDATE turns SET record=? WHERE id=?", (changed.model_dump_json(), str(turn.id)),
+        )
+        if notify:
+            self._insert_event(db, turn.conversation_id, turn.id, "route.updated", {
+                "routing": routing.model_dump(mode="json"),
+            })
+        return changed
+
+    def claim_routing(self, turn_id: UUID, routing: TurnRouting) -> bool:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if turn.status != TurnStatus.RUNNING or turn.cancel_requested or turn.routing:
+                return False
+            self._persist_routing(db, turn, routing, notify=False)
+            return True
+
+    def attach_knowledge_ask(self, turn_id: UUID, ask_id: UUID) -> bool:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if turn.status != TurnStatus.RUNNING or turn.cancel_requested or turn.knowledge_ask_id:
+                return False
+            now = datetime.now(UTC)
+            updated = turn.model_copy(update={"knowledge_ask_id": ask_id, "updated_at": now})
+            db.execute(
+                "UPDATE turns SET record=? WHERE id=?", (updated.model_dump_json(), str(turn.id)),
+            )
+            self._insert_message(db, Message(
+                id=uuid4(), conversation_id=turn.conversation_id, turn_id=turn.id,
+                role="assistant", content="", knowledge_ask_id=ask_id,
+                created_at=now, updated_at=now,
+            ))
+            return True
+
+    def finish_routing(self, turn_id: UUID, routing: TurnRouting) -> Turn | None:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if (
+                turn.status != TurnStatus.RUNNING or turn.cancel_requested
+                or (turn.routing is not None and turn.routing.route is not None)
+            ):
+                return None
+            return self._persist_routing(db, turn, routing)
+
+    def update_workflow_routing(
+        self, turn_id: UUID, stage: Literal["pending_plan", "awaiting_approval", "blocked"],
+        *, ask_id: UUID | None = None, derived: UUID | None = None,
+    ) -> Turn | None:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
+            if (
+                turn.status != TurnStatus.RUNNING or turn.cancel_requested
+                or turn.routing is None or turn.routing.route != "rag_then_workflow"
+                or (ask_id is not None and turn.knowledge_ask_id != ask_id)
+                or (derived is not None and turn.derived_method_evidence_id not in (None, derived))
+            ):
+                return None
+            return self._persist_routing(
+                db, turn, turn.routing.model_copy(update={"workflow_status": stage}),
+                derived=derived,
+            )
+
+    @contextmanager
+    def workflow_publication(self, expected: Turn) -> Iterator[None]:
+        with self._transaction() as db:
+            turn = self._get(db, "turns", expected.id, Turn, "TURN_NOT_FOUND")
+            if (
+                turn.status != TurnStatus.RUNNING or turn.cancel_requested
+                or turn.knowledge_ask_id != expected.knowledge_ask_id
+                or turn.derived_method_evidence_id != expected.derived_method_evidence_id
+            ):
+                raise WorkbenchError("TURN_CANCELLED")
+            yield
+            if turn.routing is not None and turn.routing.route == "rag_then_workflow":
+                self._persist_routing(
+                    db, turn, turn.routing.model_copy(
+                        update={"workflow_status": "awaiting_approval"}
+                    ),
+                )
+
     def _change_turn(
         self, db: sqlite3.Connection, original: Turn, status: TurnStatus, **updates: object
     ) -> Turn:
@@ -535,8 +782,23 @@ class WorkbenchStore:
             raise WorkbenchError("INVALID_TURN_TRANSITION")
         data = original.model_dump()
         data.update(updates)
+        routing = original.routing
+        if routing is not None and status in (TurnStatus.CANCELLED, TurnStatus.FAILED):
+            if routing.route is None:
+                data["routing"] = routing.model_copy(update={
+                    "route": "not_dispatched", "source": "deterministic",
+                    "reason_code": updates.get("error_code") or "TURN_CANCELLED",
+                })
+            elif routing.workflow_status in ("pending_evidence", "pending_plan"):
+                data["routing"] = routing.model_copy(update={
+                    "workflow_status": "cancelled" if status == TurnStatus.CANCELLED else "blocked",
+                })
         data.update(status=status, updated_at=datetime.now(UTC))
         turn = Turn.model_validate(data)
+        if status in {TurnStatus.FAILED, TurnStatus.CANCELLED} and (
+            original.harness_version == "v2"
+        ):
+            self.harness._close_pending(db, original, cancelled=status == TurnStatus.CANCELLED)
         db.execute(
             "UPDATE turns SET status=?, record=? WHERE id=?",
             (status.value, turn.model_dump_json(), str(turn.id)),
@@ -556,6 +818,10 @@ class WorkbenchStore:
                 {"status": status.value, "error_code": turn.error_code},
             )
         return turn
+
+    def get_project(self, project_id: UUID | str) -> Project:
+        with self._lock:
+            return self._get(self._db, "projects", project_id, Project, "PROJECT_NOT_FOUND")
 
     def get_conversation(self, conversation_id: UUID | str) -> Conversation:
         with self._lock:
@@ -671,7 +937,20 @@ class WorkbenchStore:
             },
         )
 
+    @contextmanager
+    def defer_completion(self, turn_id: UUID) -> Iterator[dict[str, bool]]:
+        state = {"requested": False}
+        token = _completion.set((turn_id, state))
+        try:
+            yield state
+        finally:
+            _completion.reset(token)
+
     def complete_output(self, turn_id: UUID) -> Turn:
+        deferred = _completion.get()
+        if deferred is not None and deferred[0] == turn_id:
+            deferred[1]["requested"] = True
+            return self.get_turn(turn_id)
         with self._transaction() as db:
             turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
             if turn.status != TurnStatus.RUNNING:
@@ -711,9 +990,26 @@ class WorkbenchStore:
             ).fetchall()
             for row in rows:
                 turn = Turn.model_validate_json(row[0])
+                if turn.harness_version == "v2":
+                    from bioagent.workbench.harness.recovery import interrupt
+
+                    interrupt(self, db, turn)
+                    continue
                 self._change_turn(
                     db, turn, TurnStatus.FAILED, error_code="TURN_INTERRUPTED", pending_input=None
                 )
+            # Also reconcile old v2 records whose controlled callback completed
+            # the public turn before its tool observation was durable.
+            terminals = db.execute(
+                "SELECT record FROM turns WHERE status IN "
+                "('COMPLETED','FAILED','CANCELLED') "
+                "AND json_extract(record,'$.harness_version')='v2' "
+                "AND EXISTS (SELECT 1 FROM harness_steps s JOIN harness_calls c ON c.step_id=s.id "
+                "WHERE s.turn_id=turns.id AND c.observation IS NULL)"
+            ).fetchall()
+            for row in terminals:
+                turn = Turn.model_validate_json(row[0])
+                self.harness._close_pending(db, turn, cancelled=turn.status == TurnStatus.CANCELLED)
 
     def require_input(self, turn_id: UUID, question: str) -> Turn:
         with self._transaction() as db:
@@ -798,7 +1094,10 @@ class WorkbenchStore:
                 db, turn.conversation_id, turn.id, "input.required", pending.model_dump(mode="json")
             )
 
-    def accept_response(self, turn_id: UUID, request_id: UUID, revision: int, value: str) -> Turn:
+    def accept_response(
+        self, turn_id: UUID, request_id: UUID, revision: int, value: str,
+        *, dataset_ids: tuple[UUID, ...] = (),
+    ) -> Turn:
         with self._transaction() as db:
             turn = self._get(db, "turns", turn_id, Turn, "TURN_NOT_FOUND")
             pending = turn.pending_input
@@ -809,6 +1108,11 @@ class WorkbenchStore:
                 or pending.revision != revision
             ):
                 raise WorkbenchError("INPUT_RESPONSE_CONFLICT")
+            if turn.harness_version == "v2":
+                from bioagent.workbench.harness.recovery import check_continuation
+
+                # Serialize with GEO's background claim before consuming input.
+                check_continuation(self, turn.id)
             now = datetime.now(UTC)
             if not value.strip():
                 raise WorkbenchError("MESSAGE_REQUIRED")
@@ -820,6 +1124,7 @@ class WorkbenchStore:
                     turn_id=turn.id,
                     role="user",
                     content=value,
+                    dataset_ids=dataset_ids,
                     created_at=now,
                     updated_at=now,
                 ),
@@ -936,9 +1241,28 @@ class WorkbenchStore:
             )
         return event
 
+    def set_evidence_selection(
+        self, conversation_id: UUID, identities: tuple[UUID, ...]
+    ) -> Conversation:
+        with self._transaction() as db:
+            original = self._get(
+                db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND"
+            )
+            updated = Conversation.model_validate(
+                {**original.model_dump(), "selected_evidence_bundle_ids": identities}
+            )
+            db.execute(
+                "UPDATE conversations SET record=? WHERE id=?",
+                (updated.model_dump_json(), str(conversation_id)),
+            )
+            return updated
+
     def set_knowledge_selection(
-        self, conversation_id: UUID, base_ids: tuple[UUID, ...],
-        *, mode: Literal["rag", "hybrid"] | None = None,
+        self,
+        conversation_id: UUID,
+        base_ids: tuple[UUID, ...],
+        *,
+        mode: Literal["rag", "hybrid"] | None = None,
     ) -> Conversation:
         """Additive JSON evolution; records predating knowledge default to an empty selection."""
         with self._transaction() as db:
@@ -947,7 +1271,8 @@ class WorkbenchStore:
             )
             updated = Conversation.model_validate(
                 {
-                    **original.model_dump(), "selected_knowledge_base_ids": base_ids,
+                    **original.model_dump(),
+                    "selected_knowledge_base_ids": base_ids,
                     "knowledge_mode": mode if mode is not None else original.knowledge_mode,
                 }
             )
@@ -985,10 +1310,11 @@ class WorkbenchStore:
         cursor: str | None,
         scope_column: str | None = None,
         scope_id: UUID | str | None = None,
+        *, extra: str | None = None,
     ) -> Page[T]:
         _limit(limit)
         scope = f"{table}:{_id(scope_id) if scope_id is not None else ''}"
-        clauses = []
+        clauses = [extra] if extra else []
         params: list[object] = []
         if scope_column is not None and scope_id is not None:
             clauses.append(f"{scope_column}=?")
@@ -1042,6 +1368,20 @@ class WorkbenchStore:
                 "conversations", Conversation, limit, cursor, "project_id", project_id
             )
 
+    def context_messages(self, conversation_id: UUID | str) -> tuple[Message, ...]:
+        with self._lock:
+            self._get(
+                self._db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND"
+            )
+            rows = self._db.execute(
+                """SELECT record FROM messages WHERE conversation_id=?
+                   AND json_extract(record, '$.partial')=0 ORDER BY rowid LIMIT 1025""",
+                (_id(conversation_id),),
+            ).fetchall()
+        if len(rows) > 1024 or sum(len(row["record"].encode("utf-8")) for row in rows) > 2_097_152:
+            raise WorkbenchError("CONTEXT_HISTORY_TOO_LARGE")
+        return tuple(Message.model_validate_json(row["record"]) for row in rows)
+
     def list_messages(
         self,
         conversation_id: UUID | str,
@@ -1054,5 +1394,6 @@ class WorkbenchStore:
                 self._db, "conversations", conversation_id, Conversation, "CONVERSATION_NOT_FOUND"
             )
             return self._page(
-                "messages", Message, limit, cursor, "conversation_id", conversation_id
+                "messages", Message, limit, cursor, "conversation_id", conversation_id,
+                extra="COALESCE(json_extract(record, '$.context_only'), 0)=0",
             )
