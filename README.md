@@ -110,8 +110,8 @@ docker compose --profile rag up --build -d
 前置依赖：Git、[uv](https://docs.astral.sh/uv/)、Node.js 22.12+ 与 R 4.5.2（确保 `Rscript` 在 PATH 中）；详细安装排错见 [安装指南](docs/getting-started.md)：
 
 ```powershell
-git clone https://github.com/zzj1174949411/bio-agent-private.git
-Set-Location bio-agent-private
+git clone https://github.com/zzj1174949411/bio-agent.git
+Set-Location bio-agent
 uv python install 3.12
 uv sync --frozen
 npm --prefix frontend ci
