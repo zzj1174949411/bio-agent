@@ -1,6 +1,14 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-12-07
+**最后更新：** 2026-12-08
+
+## Task95 更新 GitHub 作品集 README、最新统一界面截图与全场景使用指南
+
+按 [Task95 计划](../superpowers/plans/2026-12-08-task95-github-showcase-readme.md) 完成单个编号任务，起点 `3110339`：
+
+1. **最新统一工作台高清截图（`docs/assets/`）**：基于 Task 93–94 最新构建页面采集并人工核验 4 张 1440×900 截图：`control-center-overview.png`（科研管理中台总览）、`aidd-audit-workbench.png`（LiveDesign 风格 AIDD 分子筛选与适用域审计台，含 ABL1 激酶 6 阶段漏斗与详情抽屉）、`agent-workbench.png`（Bio-Agent 研究工作台与 Law et al. 16/16 论文逐图复现）、`knowledge-hub.png`（私有文献知识库 RAG 门户），不含任何 API Key 或敏感路径。
+2. **GitHub 展示级 `README.md` 升级**：补充 4 图界面预览画廊、4 大核心场景分步使用方法（五类组学分析、AIDD Web/MCP/CLI 三入口、私有文献混合 RAG、四维 26/26 量化 Benchmark）、仓库目录结构，并完整保留所有证据边界声明。
+3. **验证记录**：先红（2 failed）后绿；`test_container_deployment_contract.py` **5 passed**；`ruff check tests/unit/test_container_deployment_contract.py` 通过。
 
 ## Task92–94 整体复盘
 

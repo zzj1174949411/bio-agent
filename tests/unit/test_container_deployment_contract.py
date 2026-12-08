@@ -81,5 +81,23 @@ def test_portfolio_readme_documents_verified_capabilities_and_evidence_boundary(
         "chemistry_backend",
         "docker compose",
         "证据边界",
+        "## 界面预览",
+        "## 使用方法",
+        "docs/aidd-audit-mcp.md",
+        "start-workbench.ps1",
     ):
         assert required in readme, f"README.md missing expected section/token: {required}"
+
+
+def test_readme_screenshots_exist_and_are_referenced() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    expected_assets = (
+        "docs/assets/control-center-overview.png",
+        "docs/assets/aidd-audit-workbench.png",
+        "docs/assets/agent-workbench.png",
+        "docs/assets/knowledge-hub.png",
+    )
+    for rel_path in expected_assets:
+        assert rel_path in readme, f"README.md missing screenshot reference: {rel_path}"
+        asset = ROOT / rel_path
+        assert asset.is_file() and asset.stat().st_size > 10_000, f"Invalid asset: {rel_path}"
