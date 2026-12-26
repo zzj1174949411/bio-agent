@@ -11,6 +11,10 @@ from uuid import uuid4
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
+from bioagent.tools.aidd_eval import (
+    audit_md_mmpbsa_demo,
+    run_aidd_split_eval_demo,
+)
 from bioagent.tools.aidd_qc import (
     DEMO_ABL1_CANDIDATES_CSV,
     DEMO_ABL1_TRAINING_CSV,
@@ -185,3 +189,15 @@ async def run_aidd_upload(
         encoding="utf-8",
     )
     return {**summary, "run_id": run_id, "label": clean_label}
+
+
+@router.post("/eval-demo")
+def run_aidd_eval_demo_route() -> dict[str, Any]:
+    """Return verified ABL1_OpenCADD Layer 1 split evaluation & Source-Split attribution."""
+    return run_aidd_split_eval_demo()
+
+
+@router.post("/md-demo")
+def run_aidd_md_demo_route() -> dict[str, Any]:
+    """Return verified ABL1_OpenCADD Layer 3 3.2 ns Amber 18 MD & MM-GBSA physical audit."""
+    return audit_md_mmpbsa_demo()

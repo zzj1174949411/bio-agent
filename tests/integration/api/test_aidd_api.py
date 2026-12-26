@@ -82,3 +82,18 @@ def test_aidd_demo_upload_history_and_artifact_download(tmp_path: Path) -> None:
         assert len(listed) == 2
         fetched = client.get(f"{root}/runs/{uploaded['run_id']}").json()
         assert fetched["run_id"] == uploaded["run_id"]
+
+        # Layer 1 split evaluation & Layer 3 MD/MM-GBSA physical audit demo routes
+        eval_res = client.post(f"{root}/eval-demo")
+        assert eval_res.status_code == 200, eval_res.text
+        eval_body = eval_res.json()
+        assert eval_body["architecture_inversion"]["detected"] is True
+        assert eval_body["architecture_inversion"]["source_shift_best_model"] == "Morgan3_RF"
+        assert len(eval_body["source_bias_attribution"]) >= 3
+
+        md_res = client.post(f"{root}/md-demo")
+        assert md_res.status_code == 200, md_res.text
+        md_body = md_res.json()
+        assert md_body["evidence_boundary"]["short_md_warning"] is True
+        assert md_body["evidence_boundary"]["net_charge_comparability_caution"] is True
+        assert len(md_body["complexes"]) == 3

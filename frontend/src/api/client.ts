@@ -45,6 +45,8 @@ export class ApiClient {
   aiddRuns(): Promise<{ items: import('./aidd').AiddRunSummary[] }> { return this.request('/control-center/aidd/runs'); }
   aiddRun(runId: string): Promise<import('./aidd').AiddAuditRun> { return this.request(`/control-center/aidd/runs/${encodeURIComponent(runId)}`); }
   runAiddDemo(): Promise<import('./aidd').AiddAuditRun> { return this.request('/control-center/aidd/demo', { method: 'POST', body: '{}' }); }
+  runAiddEvalDemo(): Promise<import('./aidd').AiddSplitEvalReport> { return this.request('/control-center/aidd/eval-demo', { method: 'POST', body: '{}' }); }
+  runAiddMdDemo(): Promise<import('./aidd').AiddMdAuditReport> { return this.request('/control-center/aidd/md-demo', { method: 'POST', body: '{}' }); }
   async runAiddUpload(form: FormData): Promise<import('./aidd').AiddAuditRun> {
     const response = await fetch(`${this.base}/control-center/aidd/audit`, {
       method: 'POST',

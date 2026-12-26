@@ -1,20 +1,9 @@
 .operations-wall {
-  --bg: #ffffff;
-  --side: #f8fafc;
-  --soft: #f0fdfa;
-  --text: #0f172a;
-  --muted: #475569;
-  --line: #dbe3ef;
-  --accent: #0f766e;
-  --accent-strong: #115e59;
-  --on-accent: #ffffff;
-  color-scheme: light;
   height: 100dvh;
   overflow: auto;
-  background: #f6f8fb;
+  background: var(--canvas);
   color: var(--text);
   padding: 16px clamp(16px, 3vw, 40px) 0;
-  font: 14px/1.55 Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif;
 }
 
 .operations-wall * {

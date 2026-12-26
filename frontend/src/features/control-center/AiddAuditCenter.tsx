@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { ApiClient } from '../../api/client';
-import type { AiddAuditRun, AiddDecision, AiddRow, AiddRunSummary } from '../../api/aidd';
+import type {
+  AiddAuditRun,
+  AiddDecision,
+  AiddMdAuditReport,
+  AiddRow,
+  AiddRunSummary,
+  AiddSplitEvalReport,
+} from '../../api/aidd';
 import './aidd-audit.css';
 
 type FilterBucket = 'ALL' | 'RECOMMEND' | 'REVIEW' | 'OOD' | 'PAINS' | 'LEAKAGE' | 'QC';
+type AiddLayerTab = 'triage' | 'splits' | 'md';
 
 const decisionLabels: Record<AiddDecision, string> = {
   RECOMMEND: '推荐进入对接/MD',
@@ -40,6 +48,41 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
   const [showUpload, setShowUpload] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [layerTab, setLayerTab] = useState<AiddLayerTab>('triage');
+  const [splitEval, setSplitEval] = useState<AiddSplitEvalReport | null>(null);
+  const [mdAudit, setMdAudit] = useState<AiddMdAuditReport | null>(null);
+
+  const loadSplitEval = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.bootstrap();
+      setSplitEval(await api.runAiddEvalDemo());
+    } catch (err) {
+      setError(err instanceof Error ? `模型划分评测加载失败：${err.message}` : '模型划分评测加载失败。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadMdAudit = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.bootstrap();
+      setMdAudit(await api.runAiddMdDemo());
+    } catch (err) {
+      setError(err instanceof Error ? `MD/MM-GBSA 审计加载失败：${err.message}` : 'MD/MM-GBSA 审计加载失败。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSelectLayer = (tab: AiddLayerTab) => {
+    setLayerTab(tab);
+    if (tab === 'splits' && !splitEval) void loadSplitEval();
+    if (tab === 'md' && !mdAudit) void loadMdAudit();
+  };
 
   const [label, setLabel] = useState('ABL1 候选库审计');
   const [inDomain, setInDomain] = useState('0.40');
@@ -274,13 +317,168 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
         </div>
       </header>
 
+      <div className="aidd-layer-tabs" role="tablist" aria-label="AIDD 3 层闭环切换">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={layerTab === 'triage'}
+          onClick={() => handleSelectLayer('triage')}
+        >
+          Layer 2 · 分子筛选与 ADMET 审计
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={layerTab === 'splits'}
+          onClick={() => handleSelectLayer('splits')}
+        >
+          Layer 1 · 模型划分与偏移归因
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={layerTab === 'md'}
+          onClick={() => handleSelectLayer('md')}
+        >
+          Layer 3 · MD 稳定性与 MM-GBSA 物理对比
+        </button>
+      </div>
+
       {error && (
         <p className="aidd-error" role="alert">
           {error}
         </p>
       )}
 
-      {showUpload && (
+      {layerTab === 'splits' && (
+        <section className="aidd-layer-panel" aria-label="Layer 1 模型划分与偏移归因">
+          {!splitEval ? (
+            <div className="aidd-empty">
+              <p>{busy ? '正在加载 ABL1 13 折划分基准…' : '点击加载已核实的 ABL1_OpenCADD 13 折划分基准与来源偏差归因。'}</p>
+              <button type="button" className="aidd-btn-primary" disabled={busy} onClick={() => void loadSplitEval()}>
+                加载 ABL1 划分评测
+              </button>
+            </div>
+          ) : (
+            <div className="aidd-eval-stack">
+              <div className={`aidd-callout ${splitEval.architecture_inversion.detected ? 'is-warn' : ''}`}>
+                <strong>{splitEval.architecture_inversion.detected ? '检测到分布偏移架构反转' : '未检测到架构反转'}</strong>
+                <p>{splitEval.architecture_inversion.summary}</p>
+                <small>{splitEval.evidence_boundary.note}</small>
+              </div>
+
+              <div className="aidd-eval-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>划分方式</th>
+                      <th>模型架构</th>
+                      <th>样本量</th>
+                      <th>OOF MAE</th>
+                      <th>OOF R²</th>
+                      <th>Spearman ρ</th>
+                      <th>Out-of-AD</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {splitEval.split_metrics.map((m) => (
+                      <tr key={`${m.split}-${m.model}`}>
+                        <td>{m.split}</td>
+                        <td className="aidd-mono">{m.model}</td>
+                        <td>{m.n}</td>
+                        <td className="aidd-mono">{fmtNum(m.mae, 3)}</td>
+                        <td className="aidd-mono">{fmtNum(m.r2, 3)}</td>
+                        <td className="aidd-mono">{fmtNum(m.spearman, 3)}</td>
+                        <td className="aidd-mono">
+                          {m.out_of_ad_rate == null ? '—' : `${(m.out_of_ad_rate * 100).toFixed(1)}%`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="aidd-eval-table-wrap">
+                <h3>高误差 Source 组偏差归因（|Bias|/MAE）</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Source Group</th>
+                      <th>样本量</th>
+                      <th>MAE</th>
+                      <th>Mean Bias</th>
+                      <th>Debiased MAE</th>
+                      <th>|Bias|/MAE</th>
+                      <th>主导误差模式</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {splitEval.source_bias_attribution.map((g) => (
+                      <tr key={`${g.source_group}-${g.model}`}>
+                        <td className="aidd-mono">{g.source_group}</td>
+                        <td>{g.n}</td>
+                        <td className="aidd-mono">{fmtNum(g.mae, 3)}</td>
+                        <td className="aidd-mono">{fmtNum(g.mean_bias, 3)}</td>
+                        <td className="aidd-mono">{fmtNum(g.debiased_mae, 3)}</td>
+                        <td className="aidd-mono">{(g.bias_to_mae_ratio * 100).toFixed(1)}%</td>
+                        <td><code>{g.dominant_error_mode}</code></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {layerTab === 'md' && (
+        <section className="aidd-layer-panel" aria-label="Layer 3 MD 稳定性与 MM-GBSA 物理对比">
+          {!mdAudit ? (
+            <div className="aidd-empty">
+              <p>{busy ? '正在加载 3.2 ns Amber 18 MD 审计…' : '点击加载已核实的 ABL1 3.2 ns 显式水 MD 与 MM-GBSA 物理审计。'}</p>
+              <button type="button" className="aidd-btn-primary" disabled={busy} onClick={() => void loadMdAudit()}>
+                加载 MD / MM-GBSA 物理审计
+              </button>
+            </div>
+          ) : (
+            <div className="aidd-eval-stack">
+              <div className="aidd-callout is-warn">
+                <strong>物理证据边界护栏</strong>
+                <p>{mdAudit.evidence_boundary.note}</p>
+              </div>
+              <div className="aidd-md-grid">
+                {mdAudit.complexes.map((c) => (
+                  <article key={c.complex_id} className={`aidd-md-card ${c.decision === 'PASS_STABLE' ? 'is-pass' : 'is-flag'}`}>
+                    <div className="aidd-md-card-head">
+                      <div>
+                        <strong>{c.complex_id}</strong>
+                        <small>{c.role} · 净电荷 {c.net_charge > 0 ? `+${c.net_charge}` : c.net_charge} · {c.simulation_ns} ns</small>
+                      </div>
+                      <span className="aidd-md-badge">{c.decision}</span>
+                    </div>
+                    <dl className="aidd-md-metrics">
+                      <div><dt>Ligand RMSD</dt><dd>{c.ligand_rmsd_last_half.toFixed(2)} Å</dd></div>
+                      <div><dt>持续氢键</dt><dd>{c.persistent_hbond_count} 个</dd></div>
+                      <div><dt>ΔVDW</dt><dd>{c.dvdw.toFixed(2)}</dd></div>
+                      <div><dt>Net Polar (ΔEEL+ΔEGB)</dt><dd>{c.net_polar_kcal > 0 ? `+${c.net_polar_kcal.toFixed(2)}` : c.net_polar_kcal.toFixed(2)}</dd></div>
+                      <div><dt>MM-GBSA ΔG_bind</dt><dd>{c.dg_bind.toFixed(2)} kcal/mol</dd></div>
+                      <div><dt>Vina 对接</dt><dd>{c.vina_score == null ? '—' : `${c.vina_score.toFixed(2)}`}</dd></div>
+                    </dl>
+                    <div className="aidd-md-flags">
+                      {c.audit_flags.map((flag) => (
+                        <span key={flag} className="aidd-md-flag">{flag}</span>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {layerTab === 'triage' && showUpload && (
         <form className="aidd-upload-card" onSubmit={(e) => void handleUpload(e)}>
           <label>
             批次名称
@@ -341,7 +539,7 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
         </form>
       )}
 
-      {!active ? (
+      {layerTab === 'triage' && (!active ? (
         <div className="aidd-empty-hero">
           <h3>尚未载入 AIDD 分子审计批次</h3>
           <p>
@@ -594,7 +792,7 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
             )}
           </div>
         </>
-      )}
+      ))}
     </section>
   );
 }

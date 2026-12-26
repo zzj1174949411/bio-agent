@@ -2,6 +2,27 @@
 
 **最后更新：** 2026-12-26
 
+## Task95–97 整体复盘
+
+按协作规则每完成 3 个编号任务（Task95、Task96、Task97）暂停并进行整体复盘：
+
+1. **已完成「AI 制药 / 生信 Agent 工程 + AIDD 算法评测」双线作品集闭环**：
+   - **Task95（`318f775`）**：交付 GitHub 展示级 `README.md`、4 张统一工作台高清截图与全场景使用指南。
+   - **Task96（`78f0668`）**：将 `ABL1_OpenCADD` 的 3 层正交验证方法论沉淀为确定性 Python 工具（`src/bioagent/tools/aidd_eval.py`、`aidd_qc.py` 跨架构分歧与 ADMET 门控）与 4 工具路径钉死本地 stdio MCP Server（`aidd_molecule_audit`、`aidd_audit_smiles`、`aidd_eval_splits`、`aidd_audit_md_mmpbsa`），全部受 `ToolPolicy.CONFIRM` 审批门控。
+   - **Task97（本轮提交）**：融合 Vecura、LiveDesign 与 Tamarind Bio 的成熟产品交互，彻底统一全站设计语言并完成样式瘦身；在 `/agent/` 落地干实验工具目录与 4 类一键科研模板（`DryLabHome.tsx`），并在 `#aidd` 打通 Layer 1（划分评测与架构反转/Source 偏移归因）和 Layer 3（MD 稳定性与 MM-GBSA 物理对比）可视化闭环。
+2. **质量门禁与证据边界**：
+   - 后端 AIDD 全套 4 套件 **13 passed in 21.38s**，Ruff 零告警；前端全量 Vitest **53 files / 194 passed**，`tsc --noEmit` 与 Vite 生产构建通过（`696ms`）。
+   - 证据边界保持清晰：Layer 1 示例锚定 `ABL1_OpenCADD` 1,666 分子 13 折已核实摘要，Layer 3 明确标出 `3.2 ns` 短时 MD 与省略 `-TΔS` 熵变及净电荷可比性边界；保留用户未提交文件（`renv/activate.R`、`screenshots/`、`docs/reviews/2026-11-28-technical-debt-assessment.md`）未触碰。
+
+## Task97 Vecura 风格统一科学工作台、干实验工具目录、3 层 AIDD 前端闭环与样式瘦身
+
+按 [Task97 计划](../superpowers/plans/2026-12-26-task97-vecura-unified-workbench-and-slimming.md) 完成单个编号任务，起点 `78f0668`：
+
+1. **全站设计令牌统一与样式瘦身（`styles.css`、`agent-shell.css`、`dashboard.css`、`portal.css`、`KnowledgePortal.tsx`）**：将 `:root` 统一为 Vecura 风格暖白画布（`#f7f7f4`）+ 科学青绿（`#0f766e`）令牌，由全部 3 个入口共享；清除 `agent-shell.css` 中遗留的旧版蓝色（`#325fbb`/`#2e5aab`/`#3d63a2`）冲突覆盖与重复定义，删除 `styles.css` 中 4 个无引用死类（`.nav-actions`、`.sidebar-library`、`.sidebar-management`、`.context-source`），并统一 `KnowledgePortal.tsx` 顶栏 4 项导航文案。
+2. **Vecura 风格干实验首页与工具目录（`frontend/src/features/home/DryLabHome.tsx`、`dry-lab-home.css`、`App.tsx`）**：在 `/agent/` 未选对话或点击顶栏「干实验目录」时呈现渐变科研 Hero、HITL/MCP/Skills 状态条、4 类彩色边框一键科研模板（文献检索 / 数据探索 / 干实验工具 / 端到端工作流）与按实体域筛选/搜索的 10 工具干实验目录（显式标注执行引擎与 I/O 契约，点击「填入对话」自动创建或切换对话并预填指令）。
+3. **3 层 AIDD 闭环前后端打通（`src/bioagent/api/aidd_routes.py`、`frontend/src/api/aidd.ts`、`client.ts`、`AiddAuditCenter.tsx`、`aidd-audit.css`）**：新增 `POST /api/v1/control-center/aidd/eval-demo` 与 `POST /api/v1/control-center/aidd/md-demo` 受保护路由；在 `#aidd` 新增 Layer 1（架构反转警示 + 13 折对照表 + Source 组 `|Bias|/MAE` 归因）与 Layer 3（Imatinib/Regorafenib/Cabozantinib 并排物理卡片 + 短时 MD/净电荷边界护栏）页签。
+4. **验证记录**：先红（后端 404、前端缺模块）后绿；后端 AIDD 4 套件 **13 passed in 21.38s**；Ruff 零告警；前端全量 Vitest **53 files / 194 passed**，`tsc --noEmit` 与 Vite 生产构建通过（`696ms`）。
+
 ## Task96 AIDD 模型划分评测、分布偏移归因与 3 层闭环 MCP 工具升级
 
 按 [Task96 计划](../superpowers/plans/2026-12-26-task96-aidd-eval-and-mcp-closed-loop.md) 完成单个编号任务，起点 `318f775`：
