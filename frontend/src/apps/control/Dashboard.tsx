@@ -198,6 +198,10 @@ export function Dashboard({ api: supplied }: { api?: ApiClient }) {
           ))}
         </nav>
         <div className="wall-live">
+          <nav className="wall-quick-nav" aria-label="跨应用切换">
+            <a href={appLinks.agent}>生信对话</a>
+            <a href={appLinks.knowledge}>知识库</a>
+          </nav>
           <span className={`live-dot${partial ? ' warning' : ''}`} />
           <span>{partial ? '部分待恢复' : tasks.busy || knowledge.busy ? '同步中' : '已连接'}</span>
           <button

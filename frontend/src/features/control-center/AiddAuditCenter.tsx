@@ -241,7 +241,7 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
 
   const handleRunMdUpload = async () => {
     if (!mdFile) {
-      setError('请先上传 MD/MM-GBSA 汇总 CSV，或点击「免费试用示例」。');
+      setError('请先上传 MD/MM-GBSA 汇总 CSV，或点击「免费试用（ABL1 3.2 ns Amber 18）」。');
       return;
     }
     setBusy(true);
@@ -375,6 +375,7 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
           exampleLabel="运行 ABL1 激酶示例审计"
           onRun={() => void handleRunTriage()}
           onReset={() => {
+            setError('');
             setInDomain('0.40');
             setBorderline('0.30');
             setMaxRmsd('2.0');
@@ -406,7 +407,7 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
               >
                 {runs.map((item) => (
                   <option key={item.run_id} value={item.run_id}>
-                    {item.label} ({item.counts.recommended}/{item.counts.input_molecules})
+                    {item.label} [{item.run_id.slice(0, 8)}] ({item.counts.recommended}/{item.counts.input_molecules})
                   </option>
                 ))}
               </select>
@@ -728,6 +729,7 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
           exampleLabel="免费试用（ABL1 13 折已核实摘要）"
           onRun={() => void handleRunSplitEvalUpload()}
           onReset={() => {
+            setError('');
             setOofFile(null);
             setAdThreshold('0.30');
             setMinGroupSize('10');
@@ -922,6 +924,7 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
           exampleLabel="免费试用（ABL1 3.2 ns Amber 18）"
           onRun={() => void handleRunMdUpload()}
           onReset={() => {
+            setError('');
             setMdFile(null);
             setMaxLigRmsd('2.0');
             setMinHbonds('2');
@@ -946,7 +949,7 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
           aboutContent={
             <>
               <p>
-                <strong>物理边界说明：</strong>单轨迹 <code>igb=2</code> MM-GBSA 省略显式构象熵（<code>-TΔS</code>），绝对值不可等同实验结合自由能；<code>&lt; 10 ns</code> 轨迹属于短时热弛豫与极性氢键留存检验，且带净电荷对照（如 Imatinib `+1`）须与中性候选分开比较。
+                <strong>物理边界说明：</strong>单轨迹 <code>igb=2</code> MM-GBSA 省略显式构象熵（<code>-TΔS</code>），绝对值不可等同实验结合自由能；<code>&lt; 10 ns</code> 轨迹属于短时热弛豫与极性氢键留存检验，且带净电荷对照（如 Imatinib <code>+1</code>）须与中性候选分开比较。
               </p>
               <p>
                 <strong>阈值性质：</strong>RMSD、持续氢键数与净极性惩罚阈值均为经验默认（heuristic defaults），用于辅助异常预警，不代表普适统计截断。
@@ -1045,14 +1048,14 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
                               <tr key={c.complex_id}>
                                 <td className="aidd-mono">{c.complex_id}</td>
                                 <td>{c.net_charge}</td>
-                                <td className="aidd-mono">{c.simulation_ns}</td>
-                                <td className="aidd-mono">{c.ligand_rmsd_last_half}</td>
+                                <td className="aidd-mono">{c.simulation_ns.toFixed(1)}</td>
+                                <td className="aidd-mono">{c.ligand_rmsd_last_half.toFixed(2)}</td>
                                 <td className="aidd-mono">{c.persistent_hbond_count}</td>
-                                <td className="aidd-mono">{c.dvdw}</td>
-                                <td className="aidd-mono">{c.deel}</td>
-                                <td className="aidd-mono">{c.degb}</td>
-                                <td className="aidd-mono">{c.net_polar_kcal}</td>
-                                <td className="aidd-mono">{c.dg_bind}</td>
+                                <td className="aidd-mono">{c.dvdw.toFixed(2)}</td>
+                                <td className="aidd-mono">{c.deel.toFixed(2)}</td>
+                                <td className="aidd-mono">{c.degb.toFixed(2)}</td>
+                                <td className="aidd-mono">{c.net_polar_kcal.toFixed(2)}</td>
+                                <td className="aidd-mono">{c.dg_bind.toFixed(2)}</td>
                               </tr>
                             ))}
                           </tbody>

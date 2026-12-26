@@ -120,6 +120,7 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
+  min-height: 54px;
 }
 
 .aidd-md-card-head strong {
@@ -741,15 +742,18 @@
   border-radius: 999px;
 }
 
-.aidd-ad-fill[data-tier="IN_DOMAIN"] {
+.aidd-ad-fill[data-tier="IN_DOMAIN"],
+.aidd-ad-fill.is-in {
   background: #0f766e;
 }
 
-.aidd-ad-fill[data-tier="BORDERLINE"] {
+.aidd-ad-fill[data-tier="BORDERLINE"],
+.aidd-ad-fill.is-border {
   background: #d97706;
 }
 
-.aidd-ad-fill[data-tier="OUT_OF_DOMAIN"] {
+.aidd-ad-fill[data-tier="OUT_OF_DOMAIN"],
+.aidd-ad-fill.is-out {
   background: #e11d48;
 }
 
@@ -779,6 +783,51 @@
   background: #fff1f2;
   color: #be123c;
   border: 1px solid #fecdd3;
+}
+
+.aidd-flag.is-clean {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.aidd-funnel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  gap: 10px;
+}
+
+.aidd-funnel-card {
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.aidd-funnel-card.is-final {
+  background: var(--soft);
+  border-color: #99f6e4;
+}
+
+.aidd-funnel-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.aidd-funnel-count {
+  font-size: 20px;
+  font-weight: 750;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.aidd-funnel-note {
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .aidd-inspector {

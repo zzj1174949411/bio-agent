@@ -158,3 +158,12 @@ def test_aidd_qc_flags_cross_architecture_disagreement_and_admet_risks(tmp_path:
     assert "ADMET_AMES_RISK" in row["audit_flags"]
     assert "ADMET_DILI_RISK" in row["audit_flags"]
     assert "ADMET_LOW_SOLUBILITY" in row["audit_flags"]
+
+    # OOD molecule without predicted_pic50 must still emit OUT_OF_DOMAIN flag (not CLEAN)
+    ood_no_score = audit_single_smiles(
+        "CCCCCCCCCCCC(=O)O",
+        molecule_id="OOD_ACID",
+        training_index=index,
+    )
+    assert ood_no_score["result"]["decision"] == "REJECT_OOD"
+    assert "OUT_OF_DOMAIN" in ood_no_score["result"]["audit_flags"]

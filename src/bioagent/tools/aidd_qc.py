@@ -866,8 +866,10 @@ def _audit_candidate_rows(
         high_pred = (pred_pic50 is not None and pred_pic50 >= 7.0) or (
             active_prob is not None and active_prob >= 0.8
         )
-        if ad_tier == "OUT_OF_DOMAIN" and high_pred:
-            base_record["audit_flags"].append("HIGH_SCORE_OUT_OF_DOMAIN_RISK")
+        if ad_tier == "OUT_OF_DOMAIN":
+            base_record["audit_flags"].append("OUT_OF_DOMAIN")
+            if high_pred:
+                base_record["audit_flags"].append("HIGH_SCORE_OUT_OF_DOMAIN_RISK")
         if redock_rmsd is not None and redock_rmsd > max_redock_rmsd:
             base_record["audit_flags"].append("REDOCK_RMSD_FAIL")
         if arch_disagreement is not None and arch_disagreement > max_arch_disagreement:

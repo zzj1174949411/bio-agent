@@ -2,6 +2,18 @@
 
 **最后更新：** 2026-12-26
 
+## Task99 实机 QA 发现的 P0/P1/P2/P3 全量 Bug 修复
+
+按 [Task99 计划](../superpowers/plans/2026-12-26-task99-qa-bugfixes.md) 完成单个编号任务，起点 `6640a54`：
+
+1. **修复 P0 双向联动 403 竞态（`frontend/src/App.tsx`）**：新增 `projectsLoaded` 门控并保证 `launchPrompt` 前先完成 `api.bootstrap()`（获取 CSRF）与已有项目加载，彻底解决点击「带着当前结果问智能体」跳至 `/agent/?handoff=1` 时提前 `POST /workbench/projects` 403 且丢失交接内容的问题；支持传入干净对话标题。
+2. **修复 P1 领域逻辑与导航/浮层缺陷**：
+   - `src/bioagent/tools/aidd_qc.py` + `aidd-audit.css`：域外分子（无论是否提供 `predicted_pic50`）一律写入 `OUT_OF_DOMAIN` 标记，不再误标 `CLEAN`；`.aidd-flag.is-clean` 改为明确绿色，补全 `.aidd-ad-fill.is-in/.is-border/.is-out` 色彩与 `.aidd-funnel` 卡片间距边框。
+   - `frontend/src/apps/control/Dashboard.tsx` + `dashboard.css`：在 `/control-center/` 顶栏补回常驻的「生信对话」与「知识库」跨应用导航。
+   - `frontend/src/styles.css`：修复窄屏侧边栏 `.sidebar-popover` 向左溢出视口裁切。
+3. **清理 P2/P3 体验细节（`AiddAuditCenter.tsx`、`DryLabHome.tsx`）**：修复 Layer 3 `关于` 抽屉字面反引号、统一 `Data` 数值表小数位与三联卡片头部对齐、历史下拉框附带 `run_id` 短码、`Reset` 清除错误条、修正 Layer 3 空 CSV 提示按钮文案、优化搜索框 placeholder 与模板启动标题。
+4. **验证记录**：先红（`OUT_OF_DOMAIN` 缺失）后绿；后端 AIDD 4 套件 **13 passed**，Ruff 零告警；前端全量 Vitest **54 files / 195 passed**，`tsc --noEmit` 与 Vite 构建通过（`148ms`）。
+
 ## Task98 通用左右分屏 ToolWorkbench 框架、AIDD 三工具真实上传/图表/产物与「带结果问智能体」双向联动
 
 按 [Task98 计划](../superpowers/plans/2026-12-26-task98-tool-workbench-and-aidd-handoff.md) 完成单个编号任务，起点 `6b741f9`：

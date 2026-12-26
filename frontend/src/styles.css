@@ -212,8 +212,9 @@ th,td { text-align: left; border: 1px solid var(--line); padding: 7px 9px; overf
 
 /* Task47.1: inline controlled panels keep project toggles reachable on narrow screens. */
 .sidebar-action { position: relative; flex-shrink: 0; }
-.sidebar-popover { position: absolute; right: 0; top: 100%; z-index: 10; width: min(220px, calc(100vw - 40px)); padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0002; overflow-wrap: anywhere; }
-.sidebar-scroll > .sidebar-action .sidebar-popover { left: 0; right: auto; }
+.sidebar-popover { position: absolute; left: 0; right: auto; top: 100%; z-index: 25; width: min(216px, calc(100vw - 24px)); padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0002; overflow-wrap: anywhere; }
+.nav-row > .sidebar-action .sidebar-popover, .sidebar-section-title > .sidebar-action .sidebar-popover { left: auto; right: 0; max-width: 210px; }
+@media (max-width: 1020px) { .sidebar-popover, .nav-row > .sidebar-action .sidebar-popover, .sidebar-section-title > .sidebar-action .sidebar-popover { position: fixed; left: 16px; right: auto; top: auto; max-width: min(240px, calc(100vw - 32px)); } }
 .sidebar-popover input { width: 100%; min-width: 0; }
 .sidebar-popover button { margin-top: 5px; }
 .sidebar-notice { padding: 8px 20px; margin: 0; }

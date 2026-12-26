@@ -498,3 +498,26 @@
     gap: 6px;
   }
 }
+
+.wall-quick-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  background: var(--side);
+  border: 1px solid var(--line);
+}
+
+.wall-quick-nav a {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 9px;
+  border-radius: 6px;
+}
+
+.wall-quick-nav a:hover {
+  background: var(--bg);
+  color: var(--accent);
+}

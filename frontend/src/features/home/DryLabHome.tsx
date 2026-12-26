@@ -172,7 +172,7 @@ export function DryLabHome({
 }: {
   mcpCount: number;
   skillCount: number;
-  onLaunchPrompt: (prompt: string) => void;
+  onLaunchPrompt: (prompt: string, title?: string) => void;
   onOpenSettings: () => void;
 }) {
   const [entity, setEntity] = useState<EntityFilter>('all');
@@ -225,7 +225,7 @@ export function DryLabHome({
                 key={tpl.id}
                 type="button"
                 className={`drylab-template-card tone-${tpl.tone}`}
-                onClick={() => onLaunchPrompt(tpl.prompt)}
+                onClick={() => onLaunchPrompt(tpl.prompt, tpl.title)}
               >
                 <div className="drylab-card-meta">
                   <span className="drylab-card-badge">{tpl.badge}</span>
@@ -247,7 +247,7 @@ export function DryLabHome({
             <input
               type="search"
               className="drylab-search"
-              placeholder="搜索干实验工具、算法或关键词（如 DESeq2、PAINS、MM-GBSA）…"
+              placeholder="搜索干实验工具（DESeq2 / PAINS / MM-GBSA）…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -280,7 +280,7 @@ export function DryLabHome({
                   <button
                     type="button"
                     className="drylab-btn-fill"
-                    onClick={() => onLaunchPrompt(tool.prompt)}
+                    onClick={() => onLaunchPrompt(tool.prompt, tool.name)}
                   >
                     填入对话
                   </button>
