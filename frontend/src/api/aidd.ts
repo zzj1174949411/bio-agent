@@ -103,6 +103,7 @@ export interface AiddSourceBiasRow {
 }
 
 export interface AiddSplitEvalReport {
+  run_id?: string;
   status: string;
   schema_version: string;
   generated_at: string;
@@ -141,6 +142,7 @@ export interface AiddMdComplexRow {
 }
 
 export interface AiddMdAuditReport {
+  run_id?: string;
   status: string;
   schema_version: string;
   generated_at: string;

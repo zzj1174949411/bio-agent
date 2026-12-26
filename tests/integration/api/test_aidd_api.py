@@ -87,13 +87,93 @@ def test_aidd_demo_upload_history_and_artifact_download(tmp_path: Path) -> None:
         eval_res = client.post(f"{root}/eval-demo")
         assert eval_res.status_code == 200, eval_res.text
         eval_body = eval_res.json()
+        assert eval_body["run_id"]
         assert eval_body["architecture_inversion"]["detected"] is True
         assert eval_body["architecture_inversion"]["source_shift_best_model"] == "Morgan3_RF"
         assert len(eval_body["source_bias_attribution"]) >= 3
+        assert (
+            client.get(
+                f"{root}/runs/{eval_body['run_id']}/artifacts/aidd_split_eval_report.md"
+            ).status_code
+            == 200
+        )
 
         md_res = client.post(f"{root}/md-demo")
         assert md_res.status_code == 200, md_res.text
         md_body = md_res.json()
+        assert md_body["run_id"]
         assert md_body["evidence_boundary"]["short_md_warning"] is True
         assert md_body["evidence_boundary"]["net_charge_comparability_caution"] is True
         assert len(md_body["complexes"]) == 3
+        assert (
+            client.get(
+                f"{root}/runs/{md_body['run_id']}/artifacts/aidd_md_audit_report.md"
+            ).status_code
+            == 200
+        )
+
+        # Inline multiline SMILES batch audit (no CSV packaging required)
+        smiles_res = client.post(
+            f"{root}/smiles",
+            json={
+                "smiles_text": f"MOL_A,{IMATINIB_ANALOG}\nMOL_OOD,{DISTANT}",
+                "use_demo_training": True,
+                "label": "Inline SMILES Check",
+            },
+        )
+        assert smiles_res.status_code == 201, smiles_res.text
+        smiles_body = smiles_res.json()
+        assert smiles_body["run_id"]
+        assert smiles_body["counts"]["input_molecules"] == 2
+        assert smiles_body["counts"]["recommended"] == 1
+        assert smiles_body["counts"]["ood_excluded"] == 1
+
+        # Custom OOF CSV upload for Layer 1 split evaluation
+        oof_csv = (
+            "split,model,molecule_id,source_group,y_true,y_pred,max_tanimoto\n"
+            "random,RF,M1,G1,8.0,7.5,0.85\n"
+            "random,RF,M2,G1,6.0,6.5,0.80\n"
+            "random,MLP,M1,G1,8.0,7.9,0.85\n"
+            "random,MLP,M2,G1,6.0,6.1,0.80\n"
+            "source,RF,M3,S1,5.0,6.5,0.22\n"
+            "source,RF,M4,S1,6.0,7.5,0.25\n"
+            "source,MLP,M3,S1,5.0,8.8,0.22\n"
+            "source,MLP,M4,S1,6.0,9.5,0.25\n"
+        )
+        oof_res = client.post(
+            f"{root}/eval-splits",
+            data={"ad_threshold": "0.30", "min_group_size": "2"},
+            files={"oof_predictions": ("oof.csv", oof_csv.encode("utf-8"), "text/csv")},
+        )
+        assert oof_res.status_code == 201, oof_res.text
+        oof_body = oof_res.json()
+        assert oof_body["run_id"]
+        assert oof_body["mode"] == "configured_oof_csv"
+        assert oof_body["architecture_inversion"]["detected"] is True
+        assert (
+            client.get(f"{root}/runs/{oof_body['run_id']}/artifacts/manifest.json").status_code
+            == 200
+        )
+
+        # Custom MD/MM-GBSA CSV upload for Layer 3 physical audit
+        md_csv = (
+            "complex_id,role,net_charge,simulation_ns,ligand_rmsd_last_half,"
+            "persistent_hbond_count,dvdw,deel,degb,desurf,dg_bind\n"
+            "CompA,candidate,0,5.0,1.2,3,-55.0,-30.0,40.0,-8.0,-53.0\n"
+            "CompB,candidate,0,5.0,2.6,0,-58.0,-5.0,32.0,-7.5,-38.5\n"
+        )
+        md_upload_res = client.post(
+            f"{root}/md-audit",
+            data={"max_ligand_rmsd": "2.0", "min_persistent_hbonds": "2"},
+            files={"md_summary": ("md.csv", md_csv.encode("utf-8"), "text/csv")},
+        )
+        assert md_upload_res.status_code == 201, md_upload_res.text
+        md_upload_body = md_upload_res.json()
+        assert md_upload_body["run_id"]
+        assert md_upload_body["mode"] == "configured_md_csv"
+        assert (
+            client.get(
+                f"{root}/runs/{md_upload_body['run_id']}/artifacts/manifest.json"
+            ).status_code
+            == 200
+        )

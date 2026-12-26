@@ -45,8 +45,43 @@ export class ApiClient {
   aiddRuns(): Promise<{ items: import('./aidd').AiddRunSummary[] }> { return this.request('/control-center/aidd/runs'); }
   aiddRun(runId: string): Promise<import('./aidd').AiddAuditRun> { return this.request(`/control-center/aidd/runs/${encodeURIComponent(runId)}`); }
   runAiddDemo(): Promise<import('./aidd').AiddAuditRun> { return this.request('/control-center/aidd/demo', { method: 'POST', body: '{}' }); }
+  runAiddInlineSmiles(payload: {
+    smiles_text: string;
+    use_demo_training?: boolean;
+    label?: string;
+    in_domain?: number;
+    borderline?: number;
+    max_redock_rmsd?: number;
+    max_arch_disagreement?: number;
+  }): Promise<import('./aidd').AiddAuditRun> {
+    return this.request('/control-center/aidd/smiles', { method: 'POST', body: JSON.stringify(payload) });
+  }
   runAiddEvalDemo(): Promise<import('./aidd').AiddSplitEvalReport> { return this.request('/control-center/aidd/eval-demo', { method: 'POST', body: '{}' }); }
+  async runAiddEvalUpload(form: FormData): Promise<import('./aidd').AiddSplitEvalReport> {
+    const response = await fetch(`${this.base}/control-center/aidd/eval-splits`, {
+      method: 'POST',
+      headers: this.csrf ? { 'X-CSRF-Token': this.csrf } : {},
+      body: form,
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as ErrorBody;
+      throw new ApiError(body.detail?.code ?? 'REQUEST_FAILED', response.status);
+    }
+    return (await response.json()) as import('./aidd').AiddSplitEvalReport;
+  }
   runAiddMdDemo(): Promise<import('./aidd').AiddMdAuditReport> { return this.request('/control-center/aidd/md-demo', { method: 'POST', body: '{}' }); }
+  async runAiddMdUpload(form: FormData): Promise<import('./aidd').AiddMdAuditReport> {
+    const response = await fetch(`${this.base}/control-center/aidd/md-audit`, {
+      method: 'POST',
+      headers: this.csrf ? { 'X-CSRF-Token': this.csrf } : {},
+      body: form,
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as ErrorBody;
+      throw new ApiError(body.detail?.code ?? 'REQUEST_FAILED', response.status);
+    }
+    return (await response.json()) as import('./aidd').AiddMdAuditReport;
+  }
   async runAiddUpload(form: FormData): Promise<import('./aidd').AiddAuditRun> {
     const response = await fetch(`${this.base}/control-center/aidd/audit`, {
       method: 'POST',

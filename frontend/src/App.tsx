@@ -13,6 +13,7 @@ import { SkillSettings, type SkillView } from "./features/extensions/SkillSettin
 import { McpSettings, type McpDraft } from "./features/extensions/McpSettings";
 
 import { appApiBase, appLinks } from "./apps/links";
+import { buildHandoffPrompt, consumeAgentHandoff } from "./apps/handoff";
 import { ChatWorkspace, emptyDraft, type ChatDraft } from "./features/chat/ChatWorkspace";
 import { DryLabHome } from "./features/home/DryLabHome";
 
@@ -122,6 +123,16 @@ export function App({ api: suppliedApi }: { api?: ApiClient }) {
   };
   const refreshExtensions = () => void (async () => { try { const [root, records, servers, directory] = await Promise.all([api.skillRoot(), api.skills(), api.mcpServers(), api.tools()]); const details = await Promise.all(records.items.map((record) => api.skill(record.id).catch(() => ({ record })))); setSkillRoot(root.root); setSkills(details.map((detail) => ({ ...detail.record, preview: "snapshot" in detail ? detail.snapshot?.content : undefined, references: "snapshot" in detail ? detail.snapshot?.references : undefined }))); setMcpServers(servers.items); setTools(directory.items); } catch { setError("无法读取扩展设置。"); } })();
   useEffect(() => { refreshExtensions(); }, [api]);
+  const handoffConsumed = useRef(false);
+  useEffect(() => {
+    if (handoffConsumed.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("handoff") !== "1") return;
+    const payload = consumeAgentHandoff();
+    if (!payload) return;
+    handoffConsumed.current = true;
+    void launchPrompt(buildHandoffPrompt(payload));
+  }, [activeProjectId]);
   const persistModel = async (payload: ModelPayload, id?: string, revision?: number) => {
     const configuration = { label: payload.label, provider: payload.provider, model: payload.model, base_url: payload.baseUrl, structured_method: "function_calling", thinking: payload.thinking ?? "default" };
     let createdId = id;

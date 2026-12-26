@@ -2,6 +2,21 @@
 
 **最后更新：** 2026-12-26
 
+## Task98 通用左右分屏 ToolWorkbench 框架、AIDD 三工具真实上传/图表/产物与「带结果问智能体」双向联动
+
+按 [Task98 计划](../superpowers/plans/2026-12-26-task98-tool-workbench-and-aidd-handoff.md) 完成单个编号任务，起点 `6b741f9`：
+
+1. **后端真实上传与持久化路由（`src/bioagent/api/aidd_routes.py`、`src/bioagent/tools/aidd_qc.py`）**：
+   - 新增 `POST /api/v1/control-center/aidd/smiles`（多行 SMILES 在线直跑，上限 1,000 行，自动落盘 SHA-256 `manifest.json`）、`POST /eval-splits`（上传自定义 OOF CSV 实时计算划分指标与来源归因）、`POST /md-audit`（上传自定义 MD/MM-GBSA CSV 实时物理审计），并让 `/eval-demo` 与 `/md-demo` 均持久化 `run_id` 与可下载产物（严格保留 `demo_abl1_opencadd` 已核实汇总边界，不伪装成原始 OOF 重算）。
+   - `run_aidd_audit` 补全 `max_arch_disagreement` 参数透传，产物下载白名单安全扩展至 split-eval 与 md-audit JSON/MD 文件。
+2. **通用可复用 `ToolWorkbench` 与 SVG 科学图表（`frontend/src/components/ToolWorkbench.tsx`、`tool-workbench.css`、`AiddCharts.tsx`）**：
+   - 抽象 Vecura 风格左右分屏干实验工作台壳层（左 `Input`/`Advanced` + `免费试用`/`Reset`/`运行`，右 `Analysis`/`Data`/`Report`/`Files` 多标签输出，顶栏 `关于与证据边界` 抽屉与 `带着当前结果问智能体` 按钮），可供后续 DESeq2/ORA/Seurat 等工具直接复用。
+   - 新增零依赖 SVG 科学图表：`SplitInversionChart`（划分 MAE 架构反转分组柱状图）、`SourceBiasBarChart`（Source 组 `|Bias|/MAE` 条形图）与 `MdEnergyChart`（MM-GBSA `ΔVDW`/`Net Polar`/`ΔG_bind` 能量拆解图），并修复窄屏下 MD 决策徽章溢出。
+3. **3 工具重构与 `/agent/` 双向联动（`AiddAuditCenter.tsx`、`frontend/src/apps/handoff.ts`、`App.tsx`）**：
+   - 3 个 AIDD 工具全部接入 `ToolWorkbench`（含多行 SMILES 实时计数、自定义 OOF/MD CSV 上传、完整 `Files` SHA-256 下载）。
+   - 点击「带着当前结果问智能体」通过 `sessionStorage` + `/agent/?handoff=1` 将真实 `run_id`、核心指标摘要、证据边界与 `manifest.json` 链接预填进 Agent 对话，打通「工具台计算 → 带结果问 Agent → 制定下一步计划」闭环。
+4. **验证记录**：先红（后端 `KeyError: 'run_id'`、前端缺模块）后绿；后端 AIDD 4 套件 **13 passed in 36.32s**，Ruff 与 mypy 零告警；前端全量 Vitest **54 files / 195 passed**（含新增 `ToolWorkbench.test.tsx`），`tsc --noEmit` 与 Vite 生产构建通过（`164ms`）。
+
 ## Task95–97 整体复盘
 
 按协作规则每完成 3 个编号任务（Task95、Task96、Task97）暂停并进行整体复盘：

@@ -1004,6 +1004,7 @@ def run_aidd_audit(
     min_heavy_atoms: int = 6,
     max_mw: float = 900.0,
     max_redock_rmsd: float = 2.0,
+    max_arch_disagreement: float = 0.40,
     training_index: TrainingReferenceIndex | None = None,
 ) -> dict[str, Any]:
     """Run deterministic molecular QC, deduplication, Tanimoto AD, PAINS, and docking audit."""
@@ -1021,6 +1022,7 @@ def run_aidd_audit(
         min_heavy_atoms=min_heavy_atoms,
         max_mw=max_mw,
         max_redock_rmsd=max_redock_rmsd,
+        max_arch_disagreement=max_arch_disagreement,
     )
 
 
