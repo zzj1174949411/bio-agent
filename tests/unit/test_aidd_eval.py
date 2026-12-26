@@ -1,4 +1,4 @@
-"""Unit tests for AIDD split evaluation, MD/MM-GBSA audit, and ADMET/disagreement guardrails."""
+﻿"""Unit tests for AIDD split evaluation, MD/MM-GBSA audit, and ADMET/disagreement guardrails."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def test_split_eval_computes_metrics_source_attribution_and_architecture_inversi
     top_group = bias_groups[0]
     assert top_group["source_group"] == "S_BIAS"
     assert top_group["bias_to_mae_ratio"] >= 0.95
-    assert top_group["dominant_error_mode"] == "systematic_assay_offset"
+    assert top_group["dominant_error_mode"] == "systematic_group_offset"
 
     manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["schema_version"] == "aidd-split-eval-manifest.v1"

@@ -1,4 +1,4 @@
-export type AiddDecision =
+﻿export type AiddDecision =
   | 'RECOMMEND'
   | 'REVIEW_BORDERLINE'
   | 'REJECT_OOD'
@@ -97,7 +97,7 @@ export interface AiddSourceBiasRow {
   n: number;
   mae: number;
   mean_bias: number;
-  debiased_mae: number;
+  debiased_mae: number | null;
   bias_to_mae_ratio: number;
   dominant_error_mode: string;
 }

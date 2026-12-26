@@ -1,4 +1,4 @@
-"""Deterministic AIDD split evaluation, shift attribution, and MD/MM-GBSA audit."""
+﻿"""Deterministic AIDD split evaluation, shift attribution, and MD/MM-GBSA audit."""
 
 from __future__ import annotations
 
@@ -191,9 +191,9 @@ _DEMO_ABL1_SOURCE_GROUPS: tuple[dict[str, Any], ...] = (
         "n": 10,
         "mae": 2.543,
         "mean_bias": 2.462,
-        "debiased_mae": 0.620,
+        "debiased_mae": None,
         "bias_to_mae_ratio": 0.968,
-        "dominant_error_mode": "systematic_assay_offset",
+        "dominant_error_mode": "systematic_group_offset",
     },
     {
         "source_group": "1116",
@@ -201,9 +201,9 @@ _DEMO_ABL1_SOURCE_GROUPS: tuple[dict[str, Any], ...] = (
         "n": 18,
         "mae": 2.398,
         "mean_bias": -2.398,
-        "debiased_mae": 0.410,
+        "debiased_mae": None,
         "bias_to_mae_ratio": 1.000,
-        "dominant_error_mode": "systematic_assay_offset",
+        "dominant_error_mode": "systematic_group_offset",
     },
     {
         "source_group": "551",
@@ -211,9 +211,9 @@ _DEMO_ABL1_SOURCE_GROUPS: tuple[dict[str, Any], ...] = (
         "n": 22,
         "mae": 1.816,
         "mean_bias": -1.816,
-        "debiased_mae": 0.390,
+        "debiased_mae": None,
         "bias_to_mae_ratio": 1.000,
-        "dominant_error_mode": "systematic_assay_offset",
+        "dominant_error_mode": "systematic_group_offset",
     },
     {
         "source_group": "550",
@@ -221,9 +221,9 @@ _DEMO_ABL1_SOURCE_GROUPS: tuple[dict[str, Any], ...] = (
         "n": 19,
         "mae": 1.396,
         "mean_bias": 1.396,
-        "debiased_mae": 0.310,
+        "debiased_mae": None,
         "bias_to_mae_ratio": 1.000,
-        "dominant_error_mode": "systematic_assay_offset",
+        "dominant_error_mode": "systematic_group_offset",
     },
     {
         "source_group": "1665",
@@ -231,9 +231,9 @@ _DEMO_ABL1_SOURCE_GROUPS: tuple[dict[str, Any], ...] = (
         "n": 49,
         "mae": 1.469,
         "mean_bias": -1.364,
-        "debiased_mae": 0.510,
+        "debiased_mae": None,
         "bias_to_mae_ratio": 0.929,
-        "dominant_error_mode": "systematic_assay_offset",
+        "dominant_error_mode": "systematic_group_offset",
     },
 )
 
@@ -452,9 +452,10 @@ def _render_split_eval_markdown(report: dict[str, Any]) -> str:
             "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
         ])
         for grp in report["source_bias_attribution"]:
+            debiased = grp["debiased_mae"] if grp["debiased_mae"] is not None else "—"
             lines.append(
                 f"| {grp['source_group']} | {grp['model']} | {grp['n']} | {grp['mae']} | "
-                f"{grp['mean_bias']} | {grp['debiased_mae']} | {grp['bias_to_mae_ratio']} | "
+                f"{grp['mean_bias']} | {debiased} | {grp['bias_to_mae_ratio']} | "
                 f"`{grp['dominant_error_mode']}` |"
             )
     lines.append("")
@@ -562,7 +563,7 @@ def run_aidd_split_eval(
             ad_threshold=ad_threshold,
         )
         dominant = (
-            "systematic_assay_offset"
+            "systematic_group_offset"
             if float(m["bias_to_mae_ratio"]) >= 0.80
             else "ranking_or_domain_collapse"
         )
@@ -629,7 +630,12 @@ def run_aidd_split_eval_demo(*, output_dir: Path | None = None) -> dict[str, Any
             "deterministic_computation": True,
             "note": (
                 "Verified summary metrics from ABL1_OpenCADD 13-fold benchmark "
-                "(1,666 ChEMBL1862 compounds: Random 5-fold, Scaffold 5-fold, Source 3-fold)."
+                "(1,666 ChEMBL1862 compounds: Random 5-fold, Scaffold 5-fold, Source 3-fold). "
+                "Top-5 source groups cover only 118 of 1,666 compounds and were selected by "
+                "high MAE (n>=10), so |Bias|/MAE there is selection-biased; aggregate Source-split "
+                "|Bias|/MAE is only 0.244 and out-of-AD is 26.5%, so group offsets do not by "
+                "themselves explain the overall degradation. Cause (assay offset vs unit error "
+                "vs series SAR) is a hypothesis until assay metadata is checked."
             ),
         },
     }
@@ -775,7 +781,9 @@ def _audit_md_rows(
                 "MM-GBSA single-trajectory enthalpy omits explicit conformational entropy (-TΔS). "
                 "Trajectories <10 ns represent short-MD thermal relaxation & polar-retention "
                 "checks, not full equilibrium free-energy sampling; compare neutral candidates "
-                "separately from net-charged controls."
+                "separately from net-charged controls. Decision thresholds (ligand RMSD, "
+                "H-bond count, net-polar cutoff) are heuristic defaults, not validated cutoffs; "
+                "single-trajectory MM-GBSA delta without replicates cannot establish significance."
             ),
         },
     }
