@@ -705,6 +705,7 @@ def _audit_candidate_rows(
     min_heavy_atoms: int = 6,
     max_mw: float = 900.0,
     max_redock_rmsd: float = 2.0,
+    max_arch_disagreement: float = 0.40,
 ) -> dict[str, Any]:
     _validate_thresholds(
         in_domain_threshold=in_domain_threshold,
@@ -713,6 +714,8 @@ def _audit_candidate_rows(
         max_mw=max_mw,
         max_redock_rmsd=max_redock_rmsd,
     )
+    if max_arch_disagreement <= 0:
+        raise AiddAuditError("AIDD_THRESHOLDS_INVALID")
     training_sha = training_index.training_sha256
     train_keys = training_index.canonical_keys
     train_fps = training_index.fingerprints
@@ -740,6 +743,12 @@ def _audit_candidate_rows(
         active_prob = _optional_float(row, "active_prob")
         vina_score = _optional_float(row, "vina_score")
         redock_rmsd = _optional_float(row, "redock_rmsd")
+        arch_disagreement = _optional_float(row, "arch_disagreement")
+        herg_prob = _optional_float(row, "herg_prob")
+        ames_prob = _optional_float(row, "ames_prob")
+        dili_prob = _optional_float(row, "dili_prob")
+        cyp_inhib_prob = _optional_float(row, "cyp_inhib_prob")
+        log_s = _optional_float(row, "log_s")
 
         base_record: dict[str, Any] = {
             "molecule_id": mid,
@@ -762,6 +771,14 @@ def _audit_candidate_rows(
             "active_prob": active_prob,
             "vina_score": vina_score,
             "redock_rmsd": redock_rmsd,
+            "arch_disagreement": arch_disagreement,
+            "admet": {
+                "herg_prob": herg_prob,
+                "ames_prob": ames_prob,
+                "dili_prob": dili_prob,
+                "cyp_inhib_prob": cyp_inhib_prob,
+                "log_s": log_s,
+            },
             "audit_flags": [],
             "decision": "REJECT_QC",
         }
@@ -853,9 +870,28 @@ def _audit_candidate_rows(
             base_record["audit_flags"].append("HIGH_SCORE_OUT_OF_DOMAIN_RISK")
         if redock_rmsd is not None and redock_rmsd > max_redock_rmsd:
             base_record["audit_flags"].append("REDOCK_RMSD_FAIL")
+        if arch_disagreement is not None and arch_disagreement > max_arch_disagreement:
+            base_record["audit_flags"].append("HIGH_ARCH_DISAGREEMENT")
+        if herg_prob is not None and herg_prob >= 0.50:
+            base_record["audit_flags"].append("ADMET_HERG_RISK")
+        if ames_prob is not None and ames_prob >= 0.50:
+            base_record["audit_flags"].append("ADMET_AMES_RISK")
+        if dili_prob is not None and dili_prob >= 0.50:
+            base_record["audit_flags"].append("ADMET_DILI_RISK")
+        if cyp_inhib_prob is not None and cyp_inhib_prob >= 0.70:
+            base_record["audit_flags"].append("ADMET_CYP_INHIBITION_RISK")
+        if log_s is not None and log_s <= -6.0:
+            base_record["audit_flags"].append("ADMET_LOW_SOLUBILITY")
         if mol.lipinski_violations > 1:
             base_record["audit_flags"].append("LIPINSKI_GT1_VIOLATION")
 
+        review_flags = {
+            "REDOCK_RMSD_FAIL",
+            "HIGH_ARCH_DISAGREEMENT",
+            "ADMET_HERG_RISK",
+            "ADMET_AMES_RISK",
+            "ADMET_DILI_RISK",
+        }
         if mol.pains_alerts:
             counts["pains_excluded"] += 1
             base_record["audit_flags"].append("PAINS_ALERT")
@@ -863,7 +899,9 @@ def _audit_candidate_rows(
         elif ad_tier == "OUT_OF_DOMAIN":
             counts["ood_excluded"] += 1
             base_record["decision"] = "REJECT_OOD"
-        elif "REDOCK_RMSD_FAIL" in base_record["audit_flags"] or ad_tier == "BORDERLINE":
+        elif ad_tier == "BORDERLINE" or any(
+            flag in review_flags for flag in base_record["audit_flags"]
+        ):
             base_record["decision"] = "REVIEW_BORDERLINE"
         else:
             counts["recommended"] += 1
@@ -881,6 +919,7 @@ def _audit_candidate_rows(
             "min_heavy_atoms": min_heavy_atoms,
             "max_mw": max_mw,
             "max_redock_rmsd": max_redock_rmsd,
+            "max_arch_disagreement": max_arch_disagreement,
         },
         "inputs": {
             "candidates_sha256": candidates_sha,
@@ -1031,6 +1070,8 @@ def audit_single_smiles(
     vina_score: float | None = None,
     redock_rmsd: float | None = None,
     max_redock_rmsd: float = 2.0,
+    arch_disagreement: float | None = None,
+    max_arch_disagreement: float = 0.40,
 ) -> dict[str, Any]:
     """Audit a single inline SMILES string deterministically in memory."""
     cleaned_smiles = smiles.strip()
@@ -1049,6 +1090,7 @@ def audit_single_smiles(
         "active_prob": "" if active_prob is None else str(active_prob),
         "vina_score": "" if vina_score is None else str(vina_score),
         "redock_rmsd": "" if redock_rmsd is None else str(redock_rmsd),
+        "arch_disagreement": "" if arch_disagreement is None else str(arch_disagreement),
     }
     summary = _audit_candidate_rows(
         [row],
@@ -1060,6 +1102,7 @@ def audit_single_smiles(
         min_heavy_atoms=min_heavy_atoms,
         max_mw=max_mw,
         max_redock_rmsd=max_redock_rmsd,
+        max_arch_disagreement=max_arch_disagreement,
     )
     return {
         "status": "completed",

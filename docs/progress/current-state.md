@@ -1,6 +1,17 @@
 # Bio-Agent 当前状态
 
-**最后更新：** 2026-12-08
+**最后更新：** 2026-12-26
+
+## Task96 AIDD 模型划分评测、分布偏移归因与 3 层闭环 MCP 工具升级
+
+按 [Task96 计划](../superpowers/plans/2026-12-26-task96-aidd-eval-and-mcp-closed-loop.md) 完成单个编号任务，起点 `318f775`：
+
+1. **确定性 AIDD 模型评测与物理审计引擎（`src/bioagent/tools/aidd_eval.py`、`scripts/run_aidd_eval.py`）**：
+   - `run_aidd_split_eval` / `run_aidd_split_eval_demo`：确定性计算 Random / Scaffold / Source OOF 预测的 MAE、RMSE、R²、Spearman ρ、Mean Bias、Debiased MAE、`|Bias|/MAE` 与 Out-of-AD 比例，自动检测分布偏移下的**架构反转**（如 Scaffold 最优 `Ens_RF_MLP_MPNN` vs Source 偏移最优 `Morgan3_RF`）并按 `source_group` 归因高误差来源（`systematic_assay_offset` vs `ranking_or_domain_collapse`），写出 JSON / Markdown / SHA-256 `manifest.json`。
+   - `audit_md_mmpbsa` / `audit_md_mmpbsa_demo`：确定性审计 MD 配体构象漂移（`LIGAND_POSE_DRIFT`）、持续氢键留存（`LOW_HBOND_RETENTION`）、MM-GBSA 极性去溶剂化代价（`HIGH_POLAR_DESOLVATION_PENALTY`）、混合电荷可比性警示（`NET_CHARGE_COMPARABILITY_CAUTION`）及短时 MD 边界（`SHORT_MD_BOUNDARY`，`< 10 ns` 明确声明不夸大、且注明省略 `-TΔS` 熵变）；内置示例严格锚定 `ABL1_OpenCADD` 已核实 3.2 ns Amber 18 数据。
+2. **分子级跨架构分歧与 ADMET 风险门控（`src/bioagent/tools/aidd_qc.py`）**：向后兼容支持 `arch_disagreement`、`herg_prob`、`ames_prob`、`dili_prob`、`cyp_inhib_prob`、`log_s` 可选列与 `max_arch_disagreement`（默认 `0.40`），自动触发 `HIGH_ARCH_DISAGREEMENT` 与 `ADMET_*` 标记并路由至 `REVIEW_BORDERLINE`。
+3. **4 工具 3 层闭环本地 stdio MCP Server（`examples/mcp/aidd_audit_server.py`、`skills/aidd-molecule-audit/SKILL.md`、`docs/aidd-audit-mcp.md`）**：在既有 `aidd_molecule_audit`、`aidd_audit_smiles` 基础上新增路径钉死（`--oof-predictions`、`--md-summary`）的 `aidd_eval_splits` 与 `aidd_audit_md_mmpbsa`，全部受 `/agent/` `ToolPolicy.CONFIRM` 人工审批门控且无本机路径泄露。
+4. **验证记录**：先红（`ModuleNotFoundError`）后绿；联合套件（`test_aidd_eval.py`、`test_aidd_qc.py`、`test_aidd_api.py`、`test_aidd_mcp_workflow.py`）**13 passed in 23.37s**；Ruff 零告警；`mypy --no-incremental` 4 个目标文件零错误；`scripts/run_aidd_eval.py --demo` 实跑输出完整 JSON 与 SHA-256 manifest（`data/aidd_eval/task96-demo`，不提交）。
 
 ## Task95 更新 GitHub 作品集 README、最新统一界面截图与全场景使用指南
 
