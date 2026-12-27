@@ -114,7 +114,7 @@ function RichArtifactPreview({
   if (item.preview_kind === 'aidd_molecules_2d') {
     const rows = parseCsvObjects(text);
     const active = rows[activeMolIdx] ?? rows[0];
-    const smiles = active?.canonical_smiles || active?.smiles || '';
+    const smiles = active?.canonical_smiles || active?.smiles || active?.input_smiles || '';
     const molId = active?.molecule_id || 'MOLECULE';
     return (
       <div className="sad-mol-preview">

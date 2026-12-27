@@ -373,7 +373,11 @@ export class ApiClient {
   run(runId: string): Promise<Record<string, unknown>> { return this.request(`/runs/${runId}`); }
   artifacts(runId: string): Promise<{ run_id: string; artifacts: Array<{ artifact_id: string; sha256: string; name?: string; media_type?: string }> }> { return this.request(`/runs/${runId}/artifacts`); }
   async readArtifact(url: string, signal: AbortSignal): Promise<{ blob: Blob; type: string }> {
-    if (!/^\/api\/v1\/runs\/[\w-]+\/artifacts\/[^/?#]+$/.test(url)) throw new Error("非受控文件地址");
+    const allowedArtifactUrl =
+      /^\/api\/v1\/runs\/[\w-]+\/artifacts\/[^/?#]+$/.test(url) ||
+      /^\/api\/v1\/control-center\/aidd\/runs\/[\w-]+\/artifacts\/[^/?#]+$/.test(url) ||
+      /^\/api\/v1\/workbench\/conversations\/[\w-]+\/research\/[\w-]+\/artifacts\/[^/?#]+$/.test(url);
+    if (!allowedArtifactUrl) throw new Error("非受控文件地址");
     const response = await fetch(url, { signal });
     if (!response.ok || !response.body) throw new Error("文件不可用或完整性核验失败");
     const limit = 8 * 1024 * 1024;

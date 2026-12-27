@@ -1008,8 +1008,11 @@ def _audit_candidate_rows(
         csv_path = out / "aidd_audit_results.csv"
         fieldnames = [
             "molecule_id",
+            "smiles",
             "decision",
             "molecular_weight",
+            "logp",
+            "tpsa",
             "heavy_atoms",
             "hbd",
             "hba",
