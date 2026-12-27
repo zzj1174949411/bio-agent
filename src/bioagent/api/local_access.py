@@ -117,6 +117,8 @@ class LocalAccessMiddleware:
                 )
             elif path == "/api/v1/geo" or path.startswith("/api/v1/geo/"):
                 body_limit = 2 * 1024 * 1024
+            elif path.startswith("/api/v1/control-center/aidd/"):
+                body_limit = 64 * 1024 * 1024 + 256 * 1024
             else:
                 body_limit = 32 * 1024
             while True:

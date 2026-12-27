@@ -12,6 +12,8 @@ __pycache__/
 *.py[cod]
 runs/
 data/
+!src/bioagent/tools/data/
+!src/bioagent/tools/data/*.pdb
 checkpoints.sqlite*
 workbench.sqlite*
 *.sqlite

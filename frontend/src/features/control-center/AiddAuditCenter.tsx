@@ -4,6 +4,7 @@ import type {
   AiddAuditRun,
   AiddDecision,
   AiddMdAuditReport,
+  AiddPocket3D,
   AiddRow,
   AiddRunSummary,
   AiddSplitEvalReport,
@@ -11,6 +12,7 @@ import type {
 import { handoffResultToAgent } from '../../apps/handoff';
 import { ToolWorkbench } from '../../components/ToolWorkbench';
 import { MdEnergyChart, SourceBiasBarChart, SplitInversionChart } from './AiddCharts';
+import { PocketViewer3D } from './PocketViewer3D';
 import './aidd-audit.css';
 
 type FilterBucket = 'ALL' | 'RECOMMEND' | 'REVIEW' | 'OOD' | 'PAINS' | 'LEAKAGE' | 'QC';
@@ -75,8 +77,9 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
   const [adThreshold, setAdThreshold] = useState('0.30');
   const [minGroupSize, setMinGroupSize] = useState('10');
 
-  // Layer 3: MD/MM-GBSA state
+  // Layer 3: MD/MM-GBSA & 3D Pocket state
   const [mdAudit, setMdAudit] = useState<AiddMdAuditReport | null>(null);
+  const [pocket3d, setPocket3d] = useState<AiddPocket3D | null>(null);
   const [mdFile, setMdFile] = useState<File | null>(null);
   const [maxLigRmsd, setMaxLigRmsd] = useState('2.0');
   const [minHbonds, setMinHbonds] = useState('2');
@@ -261,11 +264,37 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
     }
   };
 
+  const loadPocketDemo = async () => {
+    if (typeof api.aiddPocketDemo !== 'function') return;
+    try {
+      setPocket3d(await api.aiddPocketDemo());
+    } catch {
+      // Keep MD audit usable even if pocket demo is mocked out in isolated tests.
+    }
+  };
+
+  const handleUploadPocketPdb = async (file: File) => {
+    if (typeof api.aiddPocketUpload !== 'function') return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.bootstrap();
+      setPocket3d(await api.aiddPocketUpload(file));
+    } catch (err) {
+      setError(err instanceof Error ? `PDB 三维口袋解析失败：${err.message}` : 'PDB 三维口袋解析失败。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSelectLayer = (tab: AiddLayerTab) => {
     setLayerTab(tab);
     setError('');
     if (tab === 'splits' && !splitEval) void loadSplitEvalDemo();
-    if (tab === 'md' && !mdAudit) void loadMdAuditDemo();
+    if (tab === 'md') {
+      if (!mdAudit) void loadMdAuditDemo();
+      if (!pocket3d) void loadPocketDemo();
+    }
   };
 
   const smilesLineCount = useMemo(
@@ -641,17 +670,28 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
                                   {decisionLabels[selectedRow.decision]}
                                 </span>
                               </div>
+                              {selectedRow.canonical_key && typeof api.aiddDepictUrl === 'function' && (
+                                <div className="aidd-2d-card">
+                                  <img
+                                    src={api.aiddDepictUrl(selectedRow.smiles)}
+                                    alt={`${selectedRow.molecule_id} 2D 化学结构`}
+                                    loading="lazy"
+                                  />
+                                </div>
+                              )}
                               <div className="aidd-inspector-block">
                                 <label>输入 SMILES</label>
                                 <code className="aidd-smiles-box">{selectedRow.smiles}</code>
                               </div>
                               <dl className="aidd-kv-grid">
                                 <div><dt>分子量 (MW)</dt><dd>{fmtNum(selectedRow.molecular_weight, 1)}</dd></div>
+                                <div><dt>LogP / TPSA</dt><dd>{fmtNum(selectedRow.logp, 2)} / {fmtNum(selectedRow.tpsa, 1)}</dd></div>
                                 <div><dt>重原子 / 环数</dt><dd>{selectedRow.heavy_atoms ?? '—'} / {selectedRow.ring_count ?? '—'}</dd></div>
                                 <div><dt>最近邻 Tanimoto</dt><dd>{fmtNum(selectedRow.max_tanimoto, 3)}</dd></div>
                                 <div><dt>跨架构分歧</dt><dd>{fmtNum(selectedRow.arch_disagreement, 3)}</dd></div>
                                 <div><dt>预测 pIC50</dt><dd>{fmtNum(selectedRow.predicted_pic50, 2)}</dd></div>
                                 <div><dt>Vina / RMSD</dt><dd>{fmtNum(selectedRow.vina_score, 1)} / {fmtNum(selectedRow.redock_rmsd, 2)} Å</dd></div>
+                                <div><dt>Lipinski 违例</dt><dd>{selectedRow.lipinski_violations ?? '—'}</dd></div>
                               </dl>
                               {selectedRow.audit_flags.length > 0 && (
                                 <div className="aidd-inspector-block">
@@ -1021,6 +1061,18 @@ export function AiddAuditCenter({ api }: { api: ApiClient }) {
                           ))}
                         </div>
                       </div>
+                    ),
+                  },
+                  {
+                    id: 'pocket3d',
+                    label: '3D 口袋结构 (1IEP)',
+                    content: (
+                      <PocketViewer3D
+                        pocket={pocket3d}
+                        busy={busy}
+                        onUploadPdb={(file) => void handleUploadPocketPdb(file)}
+                        onResetDemo={() => void loadPocketDemo()}
+                      />
                     ),
                   },
                   {

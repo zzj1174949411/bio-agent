@@ -177,3 +177,31 @@ def test_aidd_demo_upload_history_and_artifact_download(tmp_path: Path) -> None:
             ).status_code
             == 200
         )
+
+        # 2D molecule SVG depiction endpoint
+        svg_res = client.get(f"{root}/depict", params={"smiles": IMATINIB})
+        assert svg_res.status_code == 200
+        assert "image/svg+xml" in svg_res.headers["content-type"]
+        assert "<svg" in svg_res.text
+        assert client.get(f"{root}/depict", params={"smiles": "C1CC"}).status_code == 422
+
+        # 3D crystal pocket demo & custom PDB upload
+        pocket_res = client.get(f"{root}/pocket-demo")
+        assert pocket_res.status_code == 200
+        pocket_body = pocket_res.json()
+        assert pocket_body["pdb_id"] == "1IEP"
+        assert pocket_body["summary"]["ligand_atoms"] == 37
+
+        # Large (> 64 KB) CSV upload must not be blocked by LocalAccessMiddleware's 32 KB default
+        big_rows = ["molecule_id,smiles,predicted_pic50"] + [
+            f"BIG_{idx},{IMATINIB_ANALOG},7.50" for idx in range(950)
+        ]
+        big_csv = ("\n".join(big_rows) + "\n").encode("utf-8")
+        assert len(big_csv) > 64 * 1024
+        big_res = client.post(
+            f"{root}/audit",
+            data={"label": "Large >64KB Batch"},
+            files={"candidates": ("big.csv", big_csv, "text/csv")},
+        )
+        assert big_res.status_code == 201, big_res.text
+        assert big_res.json()["counts"]["input_molecules"] == 950

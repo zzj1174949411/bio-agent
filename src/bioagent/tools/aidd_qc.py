@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import importlib
 import io
 import json
 import math
@@ -463,39 +464,82 @@ def _parse_with_builtin(smiles: str) -> ParsedMolecule:
     )
 
 
-def _try_parse_with_rdkit(smiles: str) -> ParsedMolecule | None:
-    try:
-        from rdkit import Chem  # type: ignore[import-not-found]
-        from rdkit.Chem import (  # type: ignore[import-not-found]
-            AllChem,
-            Crippen,
-            Descriptors,
-            FilterCatalog,
-            Lipinski,
-            rdMolDescriptors,
-        )
-    except ImportError:
+def _normalize_pains_label(raw_desc: str) -> tuple[str, ...]:
+    lowered = raw_desc.lower()
+    extras: list[str] = [raw_desc]
+    for canonical in ("quinone", "catechol", "rhodanine", "azo", "imine"):
+        if lowered.startswith(canonical):
+            extras.append(canonical)
+    return tuple(extras)
+
+
+_RDKIT_CACHE: dict[str, Any] | None = None
+_RDKIT_UNAVAILABLE = False
+
+
+def _load_rdkit_bundle() -> dict[str, Any] | None:
+    global _RDKIT_CACHE, _RDKIT_UNAVAILABLE
+    if _RDKIT_UNAVAILABLE:
         return None
-    mol = Chem.MolFromSmiles(smiles)
+    if _RDKIT_CACHE is not None:
+        return _RDKIT_CACHE
+    try:
+        chem: Any = importlib.import_module("rdkit.Chem")
+        crippen: Any = importlib.import_module("rdkit.Chem.Crippen")
+        descriptors: Any = importlib.import_module("rdkit.Chem.Descriptors")
+        filter_catalog_mod: Any = importlib.import_module("rdkit.Chem.FilterCatalog")
+        lipinski: Any = importlib.import_module("rdkit.Chem.Lipinski")
+        fp_gen_mod: Any = importlib.import_module("rdkit.Chem.rdFingerprintGenerator")
+        mol_desc_mod: Any = importlib.import_module("rdkit.Chem.rdMolDescriptors")
+        depictor_mod: Any = importlib.import_module("rdkit.Chem.rdDepictor")
+        draw2d_mod: Any = importlib.import_module("rdkit.Chem.Draw.rdMolDraw2D")
+    except ImportError:
+        _RDKIT_UNAVAILABLE = True
+        return None
+    params = filter_catalog_mod.FilterCatalogParams()
+    params.AddCatalog(filter_catalog_mod.FilterCatalogParams.FilterCatalogs.PAINS)
+    _RDKIT_CACHE = {
+        "Chem": chem,
+        "Crippen": crippen,
+        "Descriptors": descriptors,
+        "Lipinski": lipinski,
+        "rdMolDescriptors": mol_desc_mod,
+        "rdDepictor": depictor_mod,
+        "rdMolDraw2D": draw2d_mod,
+        "pains_catalog": filter_catalog_mod.FilterCatalog(params),
+        "morgan_gen": fp_gen_mod.GetMorganGenerator(radius=2, fpSize=FP_NBITS),
+    }
+    return _RDKIT_CACHE
+
+
+def _try_parse_with_rdkit(smiles: str) -> ParsedMolecule | None:
+    bundle = _load_rdkit_bundle()
+    if bundle is None:
+        return None
+    chem = bundle["Chem"]
+    mol = chem.MolFromSmiles(smiles)
     if mol is None:
         raise ValueError("RDKit failed to parse SMILES")
-    canonical = Chem.MolToSmiles(mol, canonical=True)
-    mw = float(Descriptors.MolWt(mol))
-    logp = float(Crippen.MolLogP(mol))
-    hbd = int(Lipinski.NumHDonors(mol))
-    hba = int(Lipinski.NumHAcceptors(mol))
-    tpsa = float(rdMolDescriptors.CalcTPSA(mol))
+    canonical = str(chem.MolToSmiles(mol, canonical=True))
+    mw = float(bundle["Descriptors"].MolWt(mol))
+    logp = float(bundle["Crippen"].MolLogP(mol))
+    hbd = int(bundle["Lipinski"].NumHDonors(mol))
+    hba = int(bundle["Lipinski"].NumHAcceptors(mol))
+    tpsa = float(bundle["rdMolDescriptors"].CalcTPSA(mol))
     heavy = int(mol.GetNumHeavyAtoms())
-    rings = int(rdMolDescriptors.CalcNumRings(mol))
-    has_carbon = any(atom.GetAtomicNum() == 6 for atom in mol.GetAtoms())
+    rings = int(bundle["rdMolDescriptors"].CalcNumRings(mol))
+    has_carbon = any(int(atom.GetAtomicNum()) == 6 for atom in mol.GetAtoms())
     violations = int(mw > 500.0) + int(logp > 5.0) + int(hbd > 5) + int(hba > 10)
-    params = FilterCatalog.FilterCatalogParams()
-    params.AddCatalog(FilterCatalog.FilterCatalogParams.FilterCatalogs.PAINS)
-    catalog = FilterCatalog.FilterCatalog(params)
-    alerts = tuple(
-        sorted({str(match.GetDescription()) for match in catalog.GetMatches(mol)})
-    )
-    bitvect = AllChem.GetMorganFingerprintAsBitVect(mol, 2, nBits=FP_NBITS)
+    alert_set: set[str] = set()
+    for match in bundle["pains_catalog"].GetMatches(mol):
+        alert_set.update(_normalize_pains_label(str(match.GetDescription())))
+    try:
+        builtin_mol = _parse_with_builtin(canonical)
+        alert_set.update(builtin_mol.pains_alerts)
+    except ValueError:
+        pass
+    alerts = tuple(sorted(alert_set))
+    bitvect = bundle["morgan_gen"].GetFingerprint(mol)
     fp = frozenset(int(idx) for idx in bitvect.GetOnBits())
     return ParsedMolecule(
         backend="rdkit",
@@ -520,6 +564,29 @@ def parse_molecule(smiles: str) -> ParsedMolecule:
     if rdkit_mol is not None:
         return rdkit_mol
     return _parse_with_builtin(smiles)
+
+
+def render_molecule_svg(smiles: str, *, width: int = 320, height: int = 220) -> str:
+    """Deterministically render a 2D chemical structure SVG using RDKit."""
+    cleaned = smiles.strip()
+    if not cleaned or len(cleaned) > MAX_INLINE_SMILES_CHARS or "." in cleaned:
+        raise AiddAuditError("AIDD_INVALID_SMILES")
+    if not (120 <= width <= 1200 and 100 <= height <= 1000):
+        raise AiddAuditError("AIDD_SVG_DIMENSIONS_INVALID")
+    bundle = _load_rdkit_bundle()
+    if bundle is None:
+        raise AiddAuditError("AIDD_RDKIT_UNAVAILABLE")
+    mol = bundle["Chem"].MolFromSmiles(cleaned)
+    if mol is None:
+        raise AiddAuditError("AIDD_INVALID_SMILES")
+    bundle["rdDepictor"].Compute2DCoords(mol)
+    drawer = bundle["rdMolDraw2D"].MolDraw2DSVG(width, height)
+    opts = drawer.drawOptions()
+    opts.clearBackground = False
+    opts.padding = 0.08
+    drawer.DrawMolecule(mol)
+    drawer.FinishDrawing()
+    return str(drawer.GetDrawingText())
 
 
 def tanimoto_similarity(fp_a: frozenset[int], fp_b: frozenset[int]) -> float:
@@ -759,6 +826,8 @@ def _audit_candidate_rows(
             "hbd": None,
             "hba": None,
             "ring_count": None,
+            "logp": None,
+            "tpsa": None,
             "lipinski_violations": None,
             "pains_clean": None,
             "pains_alerts": [],
@@ -809,6 +878,8 @@ def _audit_candidate_rows(
             "hbd": mol.hbd,
             "hba": mol.hba,
             "ring_count": mol.ring_count,
+            "logp": mol.logp,
+            "tpsa": mol.tpsa,
             "lipinski_violations": mol.lipinski_violations,
             "pains_clean": len(mol.pains_alerts) == 0,
             "pains_alerts": list(mol.pains_alerts),

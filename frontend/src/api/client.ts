@@ -95,6 +95,25 @@ export class ApiClient {
     return (await response.json()) as import('./aidd').AiddAuditRun;
   }
   aiddArtifactUrl(runId: string, name: string): string { return `${this.base}/control-center/aidd/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(name)}`; }
+  aiddDepictUrl(smiles: string, width = 300, height = 190): string {
+    const q = new URLSearchParams({ smiles, width: String(width), height: String(height) });
+    return `${this.base}/control-center/aidd/depict?${q}`;
+  }
+  aiddPocketDemo(): Promise<import('./aidd').AiddPocket3D> { return this.request('/control-center/aidd/pocket-demo'); }
+  async aiddPocketUpload(pdbFile: File): Promise<import('./aidd').AiddPocket3D> {
+    const form = new FormData();
+    form.append('pdb_file', pdbFile);
+    const response = await fetch(`${this.base}/control-center/aidd/pocket-parse`, {
+      method: 'POST',
+      headers: this.csrf ? { 'X-CSRF-Token': this.csrf } : {},
+      body: form,
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as ErrorBody;
+      throw new ApiError(body.detail?.code ?? 'REQUEST_FAILED', response.status);
+    }
+    return (await response.json()) as import('./aidd').AiddPocket3D;
+  }
   evidenceSelection(chat:string):Promise<Conversation> {return this.request(`/workbench/conversations/${chat}/evidence-selection`);}
   evidenceBundle(chat:string,id:string):Promise<import('./evidence').EvidenceBundle> {return this.request(`/workbench/conversations/${chat}/evidence-bundles/${id}`);}
   createEvidenceBundle(chat:string,turn:string,ask:string,ids:string[]):Promise<import('./evidence').EvidenceBundle> {return this.request(`/workbench/conversations/${chat}/evidence-bundles`,{method:'POST',body:JSON.stringify({turn_id:turn,ask_id:ask,chunk_ids:ids})});}

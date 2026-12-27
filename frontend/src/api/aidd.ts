@@ -29,6 +29,8 @@ export interface AiddRow {
   hbd: number | null;
   hba: number | null;
   ring_count: number | null;
+  logp?: number | null;
+  tpsa?: number | null;
   lipinski_violations: number | null;
   pains_clean: boolean | null;
   pains_alerts: string[];
@@ -154,4 +156,43 @@ export interface AiddMdAuditReport {
     net_charge_comparability_caution: boolean;
     note: string;
   };
+}
+
+export interface AiddPocketAtom {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  element: string;
+  name: string;
+  resname: string;
+  residue: string;
+  role: 'ligand' | 'protein';
+  hallmark?: boolean;
+}
+
+export interface AiddPolarContact {
+  protein_atom: number;
+  ligand_atom: number;
+  protein_residue: string;
+  protein_atom_name: string;
+  ligand_atom_name: string;
+  distance: number;
+}
+
+export interface AiddPocket3D {
+  pdb_id: string;
+  title: string;
+  ligand_resname: string;
+  provenance: string;
+  summary: {
+    protein_atoms: number;
+    ligand_atoms: number;
+    pocket_residues: number;
+    polar_contacts: number;
+  };
+  hallmark_residues: string[];
+  atoms: AiddPocketAtom[];
+  bonds: Array<[number, number]>;
+  polar_contacts: AiddPolarContact[];
 }

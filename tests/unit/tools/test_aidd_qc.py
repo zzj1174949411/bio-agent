@@ -80,7 +80,14 @@ def test_aidd_audit_detects_training_overlap_ad_pains_and_docking_risks(tmp_path
             ["CAND_OOD_TRAP", DISTANT_DRUG, 8.4, 0.91, -6.2, 0.90],
             ["CAND_QUINONE", PAINS_QUINONE, 7.5, 0.85, -8.5, 0.70],
             ["CAND_CATECHOL", PAINS_CATECHOL, 7.2, 0.80, -8.1, 0.80],
-            ["CAND_BAD_RMSD", IMATINIB_ANALOG + "C", 7.4, 0.88, -10.5, 3.40],
+            [
+                "CAND_BAD_RMSD",
+                "Cc1ccc(NC(=O)c2ccc(CN3CCN(CCC)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1",
+                7.4,
+                0.88,
+                -10.5,
+                3.40,
+            ],
         ],
     )
 

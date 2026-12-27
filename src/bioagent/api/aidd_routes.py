@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from bioagent.tools.aidd_eval import (
@@ -28,7 +28,14 @@ from bioagent.tools.aidd_qc import (
     MAX_FILE_BYTES,
     AiddAuditError,
     load_training_index_from_csv_text,
+    render_molecule_svg,
     run_aidd_audit,
+)
+from bioagent.tools.structure_3d import (
+    MAX_PDB_BYTES,
+    Structure3DError,
+    load_demo_1iep_pocket,
+    parse_pdb_pocket,
 )
 
 router = APIRouter(prefix="/api/v1/control-center/aidd", tags=["aidd"])
@@ -358,3 +365,55 @@ async def run_aidd_md_upload_route(
     except AiddEvalError as exc:
         raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
     return {**report, "run_id": run_id}
+
+
+@router.get("/depict")
+def depict_smiles_svg(
+    smiles: Annotated[str, Query(min_length=1, max_length=1024)],
+    width: Annotated[int, Query(ge=120, le=1200)] = 320,
+    height: Annotated[int, Query(ge=100, le=1000)] = 210,
+) -> Response:
+    try:
+        svg = render_molecule_svg(smiles, width=width, height=height)
+    except AiddAuditError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+    return Response(
+        content=svg,
+        media_type="image/svg+xml; charset=utf-8",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.get("/pocket-demo")
+def get_demo_1iep_pocket() -> dict[str, Any]:
+    try:
+        return load_demo_1iep_pocket()
+    except Structure3DError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+
+
+@router.post("/pocket-parse")
+async def parse_uploaded_pdb_pocket(
+    pdb_file: Annotated[UploadFile, File()],
+    cutoff_angstrom: Annotated[float, Form()] = 5.0,
+    hbond_cutoff: Annotated[float, Form()] = 3.5,
+) -> dict[str, Any]:
+    raw = await pdb_file.read(MAX_PDB_BYTES + 1)
+    if not raw or len(raw) > MAX_PDB_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "AIDD_PDB_TOO_LARGE"})
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=422, detail={"code": "AIDD_PDB_DECODE_ERROR"}) from exc
+    name = (pdb_file.filename or "CUSTOM.pdb").rsplit(".", 1)[0][:32]
+    try:
+        return parse_pdb_pocket(
+            text,
+            pdb_id=name.upper(),
+            title=f"Uploaded Complex · {name}",
+            provenance="User-uploaded PDB coordinates parsed deterministically",
+            cutoff_angstrom=cutoff_angstrom,
+            hbond_cutoff=hbond_cutoff,
+        )
+    except Structure3DError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc

@@ -1,6 +1,31 @@
 ﻿# Bio-Agent 当前状态
 
-**最后更新：** 2026-12-26
+**最后更新：** 2026-12-27
+
+## Task98–100 整体复盘
+
+按协作规则每完成 3 个编号任务（Task98、Task99、Task100）暂停并进行整体复盘：
+
+1. **产品化交互、实机 QA 修复与工业级化学/3D 结构可视化闭环**：
+   - **Task98（`6640a54`）**：抽象通用 Vecura 风格左右分屏干实验工作台 `ToolWorkbench` 与零依赖 SVG 科学图表，打通 AIDD 3 工具自定义数据上传、持久化 `run_id` / SHA-256 `manifest.json` 产物下载，以及「带着当前结果问智能体」跨模块双向联动。
+   - **Task99（`fac4f89`）**：基于真实浏览器全流程 QA（覆盖多组学对话与 AIDD 工作台）一次性修复 P0 交接 403 竞态、P1 域外 `OUT_OF_DOMAIN` 漏标与导航/侧边栏裁切，以及 P2/P3 体验细节；并用 *Cell* 2020 `GSE147507` 真实人类表达矩阵跑通端到端 DESeq2 + 内置 ORA + PCA 验证。
+   - **Task100（本轮提交）**：安装并激活 `rdkit==2026.9.3` 工业化学后端（懒加载缓存 PAINS `FilterCatalog` 与无弃用警告的 `rdFingerprintGenerator`），新增 RDKit 2D 分子结构 SVG 与 `LogP`/`TPSA` 透出；内置 RCSB PDB 官方 `1IEP`（ABL1 DFG-out + Imatinib `STI`）Chain A 4.5 Å 真实晶体口袋坐标与确定性氢键/极性接触解析器，在前端交付零外网依赖 Canvas 3D 结合口袋交互视图（支持拖拽旋转、缩放、关键残基/氢键虚线距离开关与自定义 `.pdb` 上传）；同时修复 `LocalAccessMiddleware` 对 `/api/v1/control-center/aidd/` 的 `32 KB` 请求体拦截隐患（放宽至 64 MB 级，经 950 行大 CSV 实测通过）。
+2. **质量门禁与证据边界**：
+   - 后端 6 套件（`test_structure_3d.py`、`test_aidd_eval.py`、`test_aidd_qc.py`、`test_aidd_api.py`、`test_aidd_mcp_workflow.py`、`test_container_deployment_contract.py`）**21 passed in 40.38s**；Ruff 零告警；`mypy --no-incremental` 4 个目标文件零错误。
+   - 前端全量 Vitest **55 files / 196 passed**（含新增 `PocketViewer3D.test.tsx`），`tsc --noEmit` 与 Vite 生产构建通过（`149ms`）。
+   - 证据边界清晰：RDKit 后端已实测激活（`chemistry_backend == "rdkit"`），`1IEP` 晶体坐标源自 RCSB PDB 官方结构（5 条真实极性接触 `2.67–3.00 Å`）；Layer 1 汇总指标与 Layer 3 `3.2 ns` 短时 MD 边界声明维持不变；保留用户未提交文件（`renv/activate.R`、`screenshots/`、`docs/reviews/2026-11-28-technical-debt-assessment.md`）未触碰。
+3. **下一步路线建议（暂停等待用户确认）**：
+   - **非服务器方向（Task 101）**：接入 PyTorch `ModelRegistry` 标准化算法插件契约与实时 `pIC50 + 适用域` 推理工作台（可直接加载本地/HPC 导出的真实模型权重或确定性基准模型，不捏造权重）。
+   - **服务器方向（待用户准备好 Linux 服务器后）**：Docker Compose 实机部署验收、用户鉴权与 RBAC、独立异步任务队列（Redis/Worker）与对象存储路径规范。
+
+## Task100 RDKit 工业化学后端激活、2D 分子结构 SVG、3D 蛋白-配体结合口袋交互视图与大文件上传网关修复
+
+按 [Task100 计划](../superpowers/plans/2026-12-26-task100-rdkit-2d-and-3d-pocket-viewer.md) 完成单个编号任务，起点 `fac4f89`：
+
+1. **RDKit 工业后端与 2D 分子结构渲染（`pyproject.toml`、`uv.lock`、`src/bioagent/tools/aidd_qc.py`）**：安装 `rdkit>=2026.9.3`，通过动态加载与懒加载缓存规避上游 `rdkit-stubs` 语法缺陷并提升批量审计性能；切换至无弃用警告的 `rdFingerprintGenerator.GetMorganGenerator`，规范化 PAINS 标签，新增 `render_molecule_svg`，结果行透出 `logp` 与 `tpsa`。
+2. **3D 蛋白-配体结合口袋解析与大文件网关修复（`src/bioagent/tools/structure_3d.py`、`src/bioagent/tools/data/1iep_pocket_chainA.pdb`、`src/bioagent/api/local_access.py`、`src/bioagent/api/aidd_routes.py`）**：内置 RCSB `1IEP` Chain A 4.5 Å 晶体口袋坐标，确定性计算共价键与 `<= 3.5 Å` 极性氢键接触（`ILE360` `2.67 Å`、`THR315` `2.88 Å`、`MET318` `2.90 Å`、`ASP381` `2.90 Å`、`GLU286` `3.00 Å`）；新增 `GET /depict`、`GET /pocket-demo`、`POST /pocket-parse`；在 `LocalAccessMiddleware` 将 `/api/v1/control-center/aidd/` 请求体上限放宽至 64 MB 级。
+3. **前端 2D 结构预览与 3D 口袋交互视图（`PocketViewer3D.tsx`、`AiddAuditCenter.tsx`、`aidd-audit.css`、`api/aidd.ts`、`api/client.ts`）**：Layer 2 分子详情抽屉实时展示 RDKit 2D 分子结构 SVG 与 `LogP`/`TPSA`；Layer 3 新增 `3D 口袋结构` 页签，零外网依赖 Canvas 支持鼠标拖拽旋转、滚轮缩放、残基/氢键虚线距离开关与自定义 `.pdb` 上传。
+4. **验证记录**：先红后绿；后端 6 套件 **21 passed in 40.38s**（含 `> 64 KB` 950 行 CSV 上传与容器契约测试）；Ruff 与 `mypy --no-incremental` 零错误；前端全量 Vitest **55 files / 196 passed**，`tsc --noEmit` 与 Vite 构建通过（`149ms`）。
 
 ## Task99 实机 QA 发现的 P0/P1/P2/P3 全量 Bug 修复
 

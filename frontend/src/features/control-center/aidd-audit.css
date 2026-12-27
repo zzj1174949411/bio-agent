@@ -905,3 +905,175 @@
   color: #9f1239;
   font-size: 0.86rem;
 }
+
+.aidd-2d-card {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px;
+  min-height: 170px;
+}
+
+.aidd-2d-card img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.aidd-pocket-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.aidd-pocket-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--side);
+}
+
+.aidd-pocket-toolbar strong {
+  display: block;
+  font-size: 13.5px;
+}
+
+.aidd-pocket-toolbar small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.aidd-pocket-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.aidd-pocket-controls button {
+  font-size: 12px;
+  padding: 5px 10px;
+}
+
+.aidd-pocket-toggle {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 5px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.aidd-pocket-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 0.95fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.aidd-pocket-canvas-wrap {
+  background: #0b131c;
+  border: 1px solid #1e293b;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.aidd-pocket-canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  cursor: grab;
+}
+
+.aidd-pocket-canvas:active {
+  cursor: grabbing;
+}
+
+.aidd-pocket-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #111c28;
+  color: #cbd5e1;
+  font-size: 11.5px;
+}
+
+.aidd-pocket-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.aidd-pocket-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.aidd-pocket-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aidd-pocket-box {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aidd-pocket-box h4 {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.aidd-contact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 205px;
+  overflow-y: auto;
+}
+
+.aidd-contact-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--side);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.aidd-contact-list li:hover {
+  background: var(--soft);
+}
+
+.aidd-contact-list code {
+  font-weight: 700;
+  color: var(--accent-strong);
+}
+
+@media (max-width: 960px) {
+  .aidd-pocket-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
