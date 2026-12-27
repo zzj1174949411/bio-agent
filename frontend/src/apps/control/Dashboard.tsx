@@ -2,15 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiClient } from '../../api/client';
 import { agentConversationHref, sourceNames, taskStage, type TaskStatus } from '../../api/controlCenter';
 import { AiddAuditCenter } from '../../features/control-center/AiddAuditCenter';
+import { ComputeJobsCenter } from '../../features/control-center/ComputeJobsCenter';
 import { TaskMonitor } from '../../features/control-center/ControlCenter';
 import { EvaluationCenter } from '../../features/control-center/EvaluationCenter';
 import { KnowledgeOperations } from '../../features/control-center/KnowledgeOperations';
 import { ModelCenter } from '../../features/control-center/ModelCenter';
 import { UsageCenter } from '../../features/control-center/UsageCenter';
+import { ServerAuthGate, type ServerAuthContext } from '../../components/ServerAuthGate';
 import { appApiBase, appLinks } from '../links';
 import './dashboard.css';
 
-type ConsoleTab = 'overview' | 'aidd' | 'knowledge' | 'resources' | 'evaluations';
+type ConsoleTab = 'overview' | 'aidd' | 'compute' | 'knowledge' | 'resources' | 'evaluations';
 type ResourceSubTab = 'models' | 'usage';
 
 const statusNames: Record<TaskStatus, string> = {
@@ -102,6 +104,7 @@ function Mark({ kind }: { kind: 'agent' | 'knowledge' | 'control' | 'aidd' }) {
 function initialViewFromHash(): { tab: ConsoleTab; resource: ResourceSubTab } {
   const hash = window.location.hash;
   if (hash === '#aidd') return { tab: 'aidd', resource: 'models' };
+  if (hash === '#compute') return { tab: 'compute', resource: 'models' };
   if (hash === '#knowledge') return { tab: 'knowledge', resource: 'models' };
   if (hash === '#models') return { tab: 'resources', resource: 'models' };
   if (hash === '#usage') return { tab: 'resources', resource: 'usage' };
@@ -111,6 +114,14 @@ function initialViewFromHash(): { tab: ConsoleTab; resource: ResourceSubTab } {
 
 export function Dashboard({ api: supplied }: { api?: ApiClient }) {
   const api = useMemo(() => supplied ?? new ApiClient(appApiBase), [supplied]);
+  return (
+    <ServerAuthGate api={api}>
+      {(auth) => <DashboardShell api={api} auth={auth} />}
+    </ServerAuthGate>
+  );
+}
+
+function DashboardShell({ api, auth }: { api: ApiClient; auth: ServerAuthContext }) {
   const taskLoader = useMemo(() => () => api.controlSnapshot(), [api]);
   const knowledgeLoader = useMemo(
     () => (signal: AbortSignal) => api.controlKnowledge(new URLSearchParams({ limit: '5' }), signal),
@@ -154,11 +165,13 @@ export function Dashboard({ api: supplied }: { api?: ApiClient }) {
     const hash =
       next === 'aidd'
         ? '#aidd'
-        : next === 'resources'
-          ? `#${resourceTab}`
-          : next === 'evaluations'
-            ? '#evaluations'
-            : '';
+        : next === 'compute'
+          ? '#compute'
+          : next === 'resources'
+            ? `#${resourceTab}`
+            : next === 'evaluations'
+              ? '#evaluations'
+              : '';
     window.history.replaceState(
       null,
       '',
@@ -182,6 +195,7 @@ export function Dashboard({ api: supplied }: { api?: ApiClient }) {
             [
               ['overview', '总览与任务'],
               ['aidd', 'AIDD 分子审计'],
+              ['compute', '异步计算队列'],
               ['knowledge', '知识运营'],
               ['resources', '模型与用量'],
               ['evaluations', '评测中心'],
@@ -198,6 +212,24 @@ export function Dashboard({ api: supplied }: { api?: ApiClient }) {
           ))}
         </nav>
         <div className="wall-live">
+          <nav className="wall-quick-nav" aria-label="跨应用切换">
+            <a href={appLinks.agent}>生信对话</a>
+            <a href={appLinks.knowledge}>知识库</a>
+          </nav>
+          {auth.deployMode === 'server' && auth.user ? (
+            <>
+              <span className="auth-user-pill">
+                {auth.user.username} · {auth.user.role.toUpperCase()}
+              </span>
+              <button
+                type="button"
+                className="auth-logout-btn"
+                onClick={() => void auth.logout()}
+              >
+                退出登录
+              </button>
+            </>
+          ) : null}
           <span className={`live-dot${partial ? ' warning' : ''}`} />
           <span>{partial ? '部分待恢复' : tasks.busy || knowledge.busy ? '同步中' : '已连接'}</span>
           <button
@@ -361,6 +393,8 @@ export function Dashboard({ api: supplied }: { api?: ApiClient }) {
         <section className="wall-detail-view">
           {view === 'aidd' ? (
             <AiddAuditCenter api={api} />
+          ) : view === 'compute' ? (
+            <ComputeJobsCenter api={api} deployMode={auth.deployMode} currentUser={auth.user} />
           ) : view === 'knowledge' ? (
             <KnowledgeOperations api={api} />
           ) : view === 'evaluations' ? (

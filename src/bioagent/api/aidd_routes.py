@@ -2,32 +2,66 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
 
+from bioagent.tools.aidd_eval import (
+    MAX_EVAL_FILE_BYTES,
+    AiddEvalError,
+    audit_md_mmpbsa,
+    audit_md_mmpbsa_demo,
+    run_aidd_split_eval,
+    run_aidd_split_eval_demo,
+)
 from bioagent.tools.aidd_qc import (
     DEMO_ABL1_CANDIDATES_CSV,
     DEMO_ABL1_TRAINING_CSV,
     MAX_FILE_BYTES,
     AiddAuditError,
+    load_training_index_from_csv_text,
+    render_molecule_svg,
     run_aidd_audit,
+)
+from bioagent.tools.structure_3d import (
+    MAX_PDB_BYTES,
+    Structure3DError,
+    load_demo_1iep_pocket,
+    parse_pdb_pocket,
 )
 
 router = APIRouter(prefix="/api/v1/control-center/aidd", tags=["aidd"])
 
 _RUN_ID_RE = re.compile(r"^[0-9a-f-]{8,64}$")
+_MAX_INLINE_SMILES_LINES = 1000
 _ALLOWED_ARTIFACTS = frozenset({
     "aidd_audit_results.csv",
     "aidd_audit_summary.json",
     "aidd_audit_report.md",
+    "aidd_split_eval_summary.json",
+    "aidd_split_eval_report.md",
+    "aidd_md_audit_summary.json",
+    "aidd_md_audit_report.md",
     "manifest.json",
 })
+
+
+class InlineSmilesRequest(BaseModel):
+    smiles_text: str = Field(..., min_length=1, max_length=250_000)
+    use_demo_training: bool = True
+    label: str = "在线 SMILES 审计"
+    in_domain: float = 0.40
+    borderline: float = 0.30
+    max_redock_rmsd: float = 2.0
+    max_arch_disagreement: float = 0.40
 
 
 def _aidd_root(request: Request) -> Path:
@@ -185,3 +219,201 @@ async def run_aidd_upload(
         encoding="utf-8",
     )
     return {**summary, "run_id": run_id, "label": clean_label}
+
+
+@router.post("/smiles", status_code=201)
+def run_aidd_inline_smiles(
+    request: Request,
+    payload: InlineSmilesRequest,
+) -> dict[str, Any]:
+    if (
+        not (0.0 < payload.borderline <= payload.in_domain <= 1.0)
+        or payload.max_redock_rmsd <= 0
+        or payload.max_arch_disagreement <= 0
+    ):
+        raise HTTPException(status_code=422, detail={"code": "AIDD_THRESHOLDS_INVALID"})
+
+    raw_lines = [line.strip() for line in payload.smiles_text.splitlines() if line.strip()]
+    if not raw_lines or len(raw_lines) > _MAX_INLINE_SMILES_LINES:
+        raise HTTPException(status_code=422, detail={"code": "AIDD_SMILES_BATCH_INVALID"})
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["molecule_id", "smiles"])
+    for idx, line in enumerate(raw_lines, start=1):
+        if "," in line:
+            parts = [p.strip() for p in line.split(",", 1)]
+            if (
+                idx == 1
+                and parts[0].lower() in {"molecule_id", "id"}
+                and parts[1].lower() == "smiles"
+            ):
+                continue
+            mid, smi = (parts[0] or f"MOL_{idx}"), parts[1]
+        elif "\t" in line:
+            parts = [p.strip() for p in line.split("\t", 1)]
+            mid, smi = (parts[0] or f"MOL_{idx}"), parts[1]
+        else:
+            mid, smi = f"MOL_{idx}", line
+        writer.writerow([mid, smi])
+
+    root = _aidd_root(request)
+    run_id = str(uuid4())
+    directory = root / run_id
+    inputs_dir = directory / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+    cand_path = inputs_dir / "candidates.csv"
+    cand_path.write_text(buf.getvalue(), encoding="utf-8")
+
+    training_index = (
+        load_training_index_from_csv_text(DEMO_ABL1_TRAINING_CSV)
+        if payload.use_demo_training
+        else None
+    )
+    try:
+        summary = run_aidd_audit(
+            cand_path,
+            training_index=training_index,
+            output_dir=directory,
+            in_domain_threshold=payload.in_domain,
+            borderline_threshold=payload.borderline,
+            max_redock_rmsd=payload.max_redock_rmsd,
+            max_arch_disagreement=payload.max_arch_disagreement,
+        )
+    except AiddAuditError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+
+    clean_label = (payload.label.strip() or "在线 SMILES 审计")[:120]
+    (directory / "run_meta.json").write_text(
+        json.dumps({"run_id": run_id, "label": clean_label}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return {**summary, "run_id": run_id, "label": clean_label}
+
+
+@router.post("/eval-demo")
+def run_aidd_eval_demo_route(request: Request) -> dict[str, Any]:
+    """Return verified ABL1_OpenCADD Layer 1 split evaluation & persist SHA-256 artifacts."""
+    run_id = str(uuid4())
+    directory = _aidd_root(request) / run_id
+    report = run_aidd_split_eval_demo(output_dir=directory)
+    return {**report, "run_id": run_id}
+
+
+@router.post("/eval-splits", status_code=201)
+async def run_aidd_eval_upload_route(
+    request: Request,
+    oof_predictions: Annotated[UploadFile, File()],
+    ad_threshold: Annotated[float, Form()] = 0.30,
+    min_group_size: Annotated[int, Form()] = 10,
+) -> dict[str, Any]:
+    raw = await oof_predictions.read(MAX_EVAL_FILE_BYTES + 1)
+    if not raw or len(raw) > MAX_EVAL_FILE_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "AIDD_EVAL_FILE_TOO_LARGE"})
+    run_id = str(uuid4())
+    directory = _aidd_root(request) / run_id
+    inputs_dir = directory / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+    oof_path = inputs_dir / "oof_predictions.csv"
+    oof_path.write_bytes(raw)
+    try:
+        report = run_aidd_split_eval(
+            oof_path,
+            output_dir=directory,
+            ad_threshold=ad_threshold,
+            min_group_size=min_group_size,
+        )
+    except AiddEvalError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+    return {**report, "run_id": run_id}
+
+
+@router.post("/md-demo")
+def run_aidd_md_demo_route(request: Request) -> dict[str, Any]:
+    """Return verified ABL1_OpenCADD Layer 3 3.2 ns MD audit & persist SHA-256 artifacts."""
+    run_id = str(uuid4())
+    directory = _aidd_root(request) / run_id
+    report = audit_md_mmpbsa_demo(output_dir=directory)
+    return {**report, "run_id": run_id}
+
+
+@router.post("/md-audit", status_code=201)
+async def run_aidd_md_upload_route(
+    request: Request,
+    md_summary: Annotated[UploadFile, File()],
+    max_ligand_rmsd: Annotated[float, Form()] = 2.0,
+    min_persistent_hbonds: Annotated[int, Form()] = 2,
+    max_net_polar_kcal: Annotated[float, Form()] = 18.0,
+) -> dict[str, Any]:
+    raw = await md_summary.read(MAX_EVAL_FILE_BYTES + 1)
+    if not raw or len(raw) > MAX_EVAL_FILE_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "AIDD_EVAL_FILE_TOO_LARGE"})
+    run_id = str(uuid4())
+    directory = _aidd_root(request) / run_id
+    inputs_dir = directory / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+    md_path = inputs_dir / "md_summary.csv"
+    md_path.write_bytes(raw)
+    try:
+        report = audit_md_mmpbsa(
+            md_path,
+            output_dir=directory,
+            max_ligand_rmsd=max_ligand_rmsd,
+            min_persistent_hbonds=min_persistent_hbonds,
+            max_net_polar_kcal=max_net_polar_kcal,
+        )
+    except AiddEvalError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+    return {**report, "run_id": run_id}
+
+
+@router.get("/depict")
+def depict_smiles_svg(
+    smiles: Annotated[str, Query(min_length=1, max_length=1024)],
+    width: Annotated[int, Query(ge=120, le=1200)] = 320,
+    height: Annotated[int, Query(ge=100, le=1000)] = 210,
+) -> Response:
+    try:
+        svg = render_molecule_svg(smiles, width=width, height=height)
+    except AiddAuditError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+    return Response(
+        content=svg,
+        media_type="image/svg+xml; charset=utf-8",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.get("/pocket-demo")
+def get_demo_1iep_pocket() -> dict[str, Any]:
+    try:
+        return load_demo_1iep_pocket()
+    except Structure3DError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+
+
+@router.post("/pocket-parse")
+async def parse_uploaded_pdb_pocket(
+    pdb_file: Annotated[UploadFile, File()],
+    cutoff_angstrom: Annotated[float, Form()] = 5.0,
+    hbond_cutoff: Annotated[float, Form()] = 3.5,
+) -> dict[str, Any]:
+    raw = await pdb_file.read(MAX_PDB_BYTES + 1)
+    if not raw or len(raw) > MAX_PDB_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "AIDD_PDB_TOO_LARGE"})
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=422, detail={"code": "AIDD_PDB_DECODE_ERROR"}) from exc
+    name = (pdb_file.filename or "CUSTOM.pdb").rsplit(".", 1)[0][:32]
+    try:
+        return parse_pdb_pocket(
+            text,
+            pdb_id=name.upper(),
+            title=f"Uploaded Complex · {name}",
+            provenance="User-uploaded PDB coordinates parsed deterministically",
+            cutoff_angstrom=cutoff_angstrom,
+            hbond_cutoff=hbond_cutoff,
+        )
+    except Structure3DError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc

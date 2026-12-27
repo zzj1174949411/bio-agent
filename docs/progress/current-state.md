@@ -1,6 +1,127 @@
-# Bio-Agent 当前状态
+﻿# Bio-Agent 当前状态
 
-**最后更新：** 2026-12-08
+**最后更新：** 2026-12-27
+
+## Task101–103 整体复盘
+
+按协作规则每完成 3 个编号任务（Task101、Task102、Task103）暂停并进行整体复盘：
+
+1. **完成从「本地科研工具」到「云端多用户异步计算平台」的生产级跃迁**：
+   - **Task101（`d8b04c8`）**：落地服务器模式配置、SQLite WAL + `scrypt` 密码哈希 + HttpOnly 会话 + `admin`/`researcher`/`viewer` RBAC 与跨用户隔离/操作审计、Fail-Fast Redis 队列（不可用直接 `503 REDIS_UNAVAILABLE`，严禁静默降级）、独立单并发 `bioagent.compute.worker` 进程及 2C8G 生产编排 `docker-compose.server.yml`。
+   - **Task102（`f426ddd`）**：补齐前端服务器模式登录门控（`ServerAuthGate.tsx`）、全站工作台/中台 RBAC 强制保护，以及管理中台「异步计算队列」控制台（`#compute`，支持任务提交、3 秒自动轮询 `worker_id`、取消、`viewer` 分享、SHA-256 产物下载与管理员用户/审计运维）；已在 Ubuntu 22.04 2C8G 阿里云 ECS 完成三容器（`api` + `worker` + 仅内网 `redis`）实机部署、SSH 隧道安全访问与登录门控实测。
+   - **Task103（本轮提交）**：将 Task 96–102 的全部实证成果（三层正交 AIDD、RDKit 2D 结构 SVG、`1IEP` 3D 口袋交互、4 工具路径钉死 MCP、生产服务器模式 RBAC + Redis + 独立 Worker 与 2C8G 实机验证边界）同步更新至 GitHub `README.md`。
+2. **质量门禁与证据边界**：
+   - 容器与 README 契约测试、RBAC/异步计算集成测试、前后端全量 Vitest（57 files / 200 passed）与静态检查全部通过；Git 仓库历史与文档均不含任何真实公网 IP、密钥或 `.env.server`；保留用户未提交文件未触碰。
+
+## Task103 更新 GitHub 展示 README（同步 Task 96–102 三层 AIDD 与生产服务器模式成果）
+
+1. 更新 `README.md` 架构 Mermaid 图、核心能力矩阵（三层正交 AIDD + RDKit 2D SVG + 真实 `1IEP` 3D 口袋 + 生产服务器模式 RBAC/Redis/独立 Worker）、Docker 双模式快速开始以及更新后的证据边界与安全说明。
+2. 验收：`test_container_deployment_contract.py` 全绿，推送至 `origin/agent/bio-agent-mvp`。
+
+## Task102 服务器模式前端登录门控、全站工作台 RBAC 保护与异步计算队列控制台
+
+按 [Task102 计划](../superpowers/plans/2026-12-27-task102-server-auth-gate-and-compute-ui.md) 完成单个编号任务，起点 `d8b04c8`：
+
+1. **后端全站服务器模式门控（`src/bioagent/api/auth_routes.py`、`src/bioagent/api/local_access.py`）**：新增公开 `GET /api/v1/auth/status` 供前端自动识别 `local`/`server` 模式与当前登录会话；在 `LocalAccessMiddleware` 中，当 `deploy_mode == "server"` 且访问 `/api/v1/workbench/*`、`/api/v1/control-center/*` 等受保护接口时，强制校验 `bioagent_session` Cookie（未登录 `401`）、会话级 `X-CSRF-Token` 与 `viewer` 只读拦截（写操作 `403`）；`local` 模式保持 100% 原样兼容。
+2. **前端登录门控与会话 CSRF 锁定（`ServerAuthGate.tsx`、`frontend/src/main.tsx`、`frontend/src/api/client.ts`）**：统一暖白+青绿登录卡片包裹 `/agent/` 与 `/control-center/`，本地模式零侵入直通，服务器模式未登录时自动拦截并支持角色徽章与「退出登录」；`ApiClient.setCsrfToken` 锁定会话 CSRF，避免 `bootstrap()` 覆盖。
+3. **异步计算任务队列控制台（`ComputeJobsCenter.tsx`、`Dashboard.tsx`、`frontend/src/api/auth.ts`、`compute.ts`）**：在 `/control-center/#compute` 新增「异步计算队列」中心，支持选择 4 类确定性工具提交至 Redis 队列、3 秒自动轮询展示 `QUEUED/RUNNING/COMPLETED` 与独立 `worker_id`、取消任务、授权 `viewer` 只读分享、下载带 `X-BioAgent-SHA256` 校验头的产物，以及管理员专属的用户创建、僵死任务恢复与安全审计日志面板。
+4. **验证记录**：先红（`404 == 200`）后绿；后端 4 套件 **12 passed in 27.46s**，Ruff 与 `mypy --no-incremental` 零错误；前端全量 Vitest **57 files / 200 passed**（含新增 `ServerAuthGate.test.tsx`、`ComputeJobsCenter.test.tsx`），`tsc --noEmit` 与 Vite 构建通过（`694ms`）。
+
+## Task101 生产部署升级（服务器模式、RBAC 与数据隔离、Fail-Fast Redis 队列与独立 Worker 进程）
+
+按 [Task101 计划](../superpowers/plans/2026-12-27-task101-server-mode-rbac-redis-worker.md) 完成独立的生产部署升级任务（起点 `72e7f43`，本地模式 100% 向后兼容）：
+
+1. **服务器模式与访问边界（`src/bioagent/config.py`、`src/bioagent/api/local_access.py`）**：新增 `BIOAGENT_DEPLOY_MODE`（`local`/`server`）、`BIOAGENT_ALLOWED_HOSTS`、`BIOAGENT_REDIS_URL`、`BIOAGENT_WORKER_CONCURRENCY`（默认 `1`，适配 2C8G）、`BIOAGENT_COOKIE_SECURE`、`BIOAGENT_TRUST_PROXY_HEADERS` 与初始化管理员环境变量；保持 `local` 模式原样不变。
+2. **完整认证、RBAC、数据隔离与操作审计（`src/bioagent/auth/store.py`、`src/bioagent/api/auth_routes.py`）**：实现 SQLite WAL 持久化 `users` / `sessions` / `audit_events`、标准库 `scrypt` 随机盐密码哈希、HttpOnly 会话与会话级 CSRF 校验、`admin`/`researcher`/`viewer` 三角色权限门控与用户管理/审计日志接口。
+3. **Fail-Fast Redis 队列、持久化任务存储与独立 Worker（`src/bioagent/compute/`、`src/bioagent/api/compute_routes.py`）**：
+   - 服务器模式下提交任务强校验 Redis 连通性，不可用直接返回 `503 REDIS_UNAVAILABLE`，严禁静默降级至 SQLite 或进程内执行；任务元数据与状态持久化在 `compute_jobs.sqlite`。
+   - 新增独立进程入口 `python -m bioagent.compute.worker`，支持 `aidd_molecule_audit`、`aidd_split_eval`、`aidd_md_audit`、`aidd_pocket_parse` 确定性执行与 SHA-256 `manifest.json` 写出；API 支持提交（文件暂存 + 入队）、状态查询、取消、跨用户隔离、`viewer` 显式授权共享、管理员僵死任务恢复及带 `X-BioAgent-SHA256` 校验头的产物下载。
+4. **2C8G 生产 Docker Compose 与部署手册（`docker-compose.server.yml`、`.env.server.example`、`docs/server-deployment.md`）**：拆分 `api`（仅绑 `127.0.0.1:8000`，2 GB 限制）、`worker`（独立单并发，3 GB 限制）与 `redis`（仅 Docker 内网，不映射宿主机端口），不含重型 PyTorch 依赖与任何真实 IP/密钥。
+5. **验证记录**：先红（`ModuleNotFoundError`）后绿；6 套件（`test_auth_rbac.py`、`test_server_compute_pipeline.py`、`test_container_deployment_contract.py`、`test_structure_3d.py`、`test_aidd_qc.py`、`test_aidd_api.py`）**18 passed in 22.52s**；Ruff 零告警；`mypy --no-incremental` **12 源文件零错误**。下一步待用户在阿里云 ECS 确认操作系统镜像（如 Ubuntu 22.04 / Alibaba Cloud Linux 3）后执行 Task 102 实机部署与公网验收。
+
+## Task98–100 整体复盘
+
+按协作规则每完成 3 个编号任务（Task98、Task99、Task100）暂停并进行整体复盘：
+
+1. **产品化交互、实机 QA 修复与工业级化学/3D 结构可视化闭环**：
+   - **Task98（`6640a54`）**：抽象通用 Vecura 风格左右分屏干实验工作台 `ToolWorkbench` 与零依赖 SVG 科学图表，打通 AIDD 3 工具自定义数据上传、持久化 `run_id` / SHA-256 `manifest.json` 产物下载，以及「带着当前结果问智能体」跨模块双向联动。
+   - **Task99（`fac4f89`）**：基于真实浏览器全流程 QA（覆盖多组学对话与 AIDD 工作台）一次性修复 P0 交接 403 竞态、P1 域外 `OUT_OF_DOMAIN` 漏标与导航/侧边栏裁切，以及 P2/P3 体验细节；并用 *Cell* 2020 `GSE147507` 真实人类表达矩阵跑通端到端 DESeq2 + 内置 ORA + PCA 验证。
+   - **Task100（本轮提交）**：安装并激活 `rdkit==2026.9.3` 工业化学后端（懒加载缓存 PAINS `FilterCatalog` 与无弃用警告的 `rdFingerprintGenerator`），新增 RDKit 2D 分子结构 SVG 与 `LogP`/`TPSA` 透出；内置 RCSB PDB 官方 `1IEP`（ABL1 DFG-out + Imatinib `STI`）Chain A 4.5 Å 真实晶体口袋坐标与确定性氢键/极性接触解析器，在前端交付零外网依赖 Canvas 3D 结合口袋交互视图（支持拖拽旋转、缩放、关键残基/氢键虚线距离开关与自定义 `.pdb` 上传）；同时修复 `LocalAccessMiddleware` 对 `/api/v1/control-center/aidd/` 的 `32 KB` 请求体拦截隐患（放宽至 64 MB 级，经 950 行大 CSV 实测通过）。
+2. **质量门禁与证据边界**：
+   - 后端 6 套件（`test_structure_3d.py`、`test_aidd_eval.py`、`test_aidd_qc.py`、`test_aidd_api.py`、`test_aidd_mcp_workflow.py`、`test_container_deployment_contract.py`）**21 passed in 40.38s**；Ruff 零告警；`mypy --no-incremental` 4 个目标文件零错误。
+   - 前端全量 Vitest **55 files / 196 passed**（含新增 `PocketViewer3D.test.tsx`），`tsc --noEmit` 与 Vite 生产构建通过（`149ms`）。
+   - 证据边界清晰：RDKit 后端已实测激活（`chemistry_backend == "rdkit"`），`1IEP` 晶体坐标源自 RCSB PDB 官方结构（5 条真实极性接触 `2.67–3.00 Å`）；Layer 1 汇总指标与 Layer 3 `3.2 ns` 短时 MD 边界声明维持不变；保留用户未提交文件（`renv/activate.R`、`screenshots/`、`docs/reviews/2026-11-28-technical-debt-assessment.md`）未触碰。
+3. **下一步路线建议（暂停等待用户确认）**：
+   - **非服务器方向（Task 101）**：接入 PyTorch `ModelRegistry` 标准化算法插件契约与实时 `pIC50 + 适用域` 推理工作台（可直接加载本地/HPC 导出的真实模型权重或确定性基准模型，不捏造权重）。
+   - **服务器方向（待用户准备好 Linux 服务器后）**：Docker Compose 实机部署验收、用户鉴权与 RBAC、独立异步任务队列（Redis/Worker）与对象存储路径规范。
+
+## Task100 RDKit 工业化学后端激活、2D 分子结构 SVG、3D 蛋白-配体结合口袋交互视图与大文件上传网关修复
+
+按 [Task100 计划](../superpowers/plans/2026-12-26-task100-rdkit-2d-and-3d-pocket-viewer.md) 完成单个编号任务，起点 `fac4f89`：
+
+1. **RDKit 工业后端与 2D 分子结构渲染（`pyproject.toml`、`uv.lock`、`src/bioagent/tools/aidd_qc.py`）**：安装 `rdkit>=2026.9.3`，通过动态加载与懒加载缓存规避上游 `rdkit-stubs` 语法缺陷并提升批量审计性能；切换至无弃用警告的 `rdFingerprintGenerator.GetMorganGenerator`，规范化 PAINS 标签，新增 `render_molecule_svg`，结果行透出 `logp` 与 `tpsa`。
+2. **3D 蛋白-配体结合口袋解析与大文件网关修复（`src/bioagent/tools/structure_3d.py`、`src/bioagent/tools/data/1iep_pocket_chainA.pdb`、`src/bioagent/api/local_access.py`、`src/bioagent/api/aidd_routes.py`）**：内置 RCSB `1IEP` Chain A 4.5 Å 晶体口袋坐标，确定性计算共价键与 `<= 3.5 Å` 极性氢键接触（`ILE360` `2.67 Å`、`THR315` `2.88 Å`、`MET318` `2.90 Å`、`ASP381` `2.90 Å`、`GLU286` `3.00 Å`）；新增 `GET /depict`、`GET /pocket-demo`、`POST /pocket-parse`；在 `LocalAccessMiddleware` 将 `/api/v1/control-center/aidd/` 请求体上限放宽至 64 MB 级。
+3. **前端 2D 结构预览与 3D 口袋交互视图（`PocketViewer3D.tsx`、`AiddAuditCenter.tsx`、`aidd-audit.css`、`api/aidd.ts`、`api/client.ts`）**：Layer 2 分子详情抽屉实时展示 RDKit 2D 分子结构 SVG 与 `LogP`/`TPSA`；Layer 3 新增 `3D 口袋结构` 页签，零外网依赖 Canvas 支持鼠标拖拽旋转、滚轮缩放、残基/氢键虚线距离开关与自定义 `.pdb` 上传。
+4. **验证记录**：先红后绿；后端 6 套件 **21 passed in 40.38s**（含 `> 64 KB` 950 行 CSV 上传与容器契约测试）；Ruff 与 `mypy --no-incremental` 零错误；前端全量 Vitest **55 files / 196 passed**，`tsc --noEmit` 与 Vite 构建通过（`149ms`）。
+
+## Task99 实机 QA 发现的 P0/P1/P2/P3 全量 Bug 修复
+
+按 [Task99 计划](../superpowers/plans/2026-12-26-task99-qa-bugfixes.md) 完成单个编号任务，起点 `6640a54`：
+
+1. **修复 P0 双向联动 403 竞态（`frontend/src/App.tsx`）**：新增 `projectsLoaded` 门控并保证 `launchPrompt` 前先完成 `api.bootstrap()`（获取 CSRF）与已有项目加载，彻底解决点击「带着当前结果问智能体」跳至 `/agent/?handoff=1` 时提前 `POST /workbench/projects` 403 且丢失交接内容的问题；支持传入干净对话标题。
+2. **修复 P1 领域逻辑与导航/浮层缺陷**：
+   - `src/bioagent/tools/aidd_qc.py` + `aidd-audit.css`：域外分子（无论是否提供 `predicted_pic50`）一律写入 `OUT_OF_DOMAIN` 标记，不再误标 `CLEAN`；`.aidd-flag.is-clean` 改为明确绿色，补全 `.aidd-ad-fill.is-in/.is-border/.is-out` 色彩与 `.aidd-funnel` 卡片间距边框。
+   - `frontend/src/apps/control/Dashboard.tsx` + `dashboard.css`：在 `/control-center/` 顶栏补回常驻的「生信对话」与「知识库」跨应用导航。
+   - `frontend/src/styles.css`：修复窄屏侧边栏 `.sidebar-popover` 向左溢出视口裁切。
+3. **清理 P2/P3 体验细节（`AiddAuditCenter.tsx`、`DryLabHome.tsx`）**：修复 Layer 3 `关于` 抽屉字面反引号、统一 `Data` 数值表小数位与三联卡片头部对齐、历史下拉框附带 `run_id` 短码、`Reset` 清除错误条、修正 Layer 3 空 CSV 提示按钮文案、优化搜索框 placeholder 与模板启动标题。
+4. **验证记录**：先红（`OUT_OF_DOMAIN` 缺失）后绿；后端 AIDD 4 套件 **13 passed**，Ruff 零告警；前端全量 Vitest **54 files / 195 passed**，`tsc --noEmit` 与 Vite 构建通过（`148ms`）。
+
+## Task98 通用左右分屏 ToolWorkbench 框架、AIDD 三工具真实上传/图表/产物与「带结果问智能体」双向联动
+
+按 [Task98 计划](../superpowers/plans/2026-12-26-task98-tool-workbench-and-aidd-handoff.md) 完成单个编号任务，起点 `6b741f9`：
+
+1. **后端真实上传与持久化路由（`src/bioagent/api/aidd_routes.py`、`src/bioagent/tools/aidd_qc.py`）**：
+   - 新增 `POST /api/v1/control-center/aidd/smiles`（多行 SMILES 在线直跑，上限 1,000 行，自动落盘 SHA-256 `manifest.json`）、`POST /eval-splits`（上传自定义 OOF CSV 实时计算划分指标与来源归因）、`POST /md-audit`（上传自定义 MD/MM-GBSA CSV 实时物理审计），并让 `/eval-demo` 与 `/md-demo` 均持久化 `run_id` 与可下载产物（严格保留 `demo_abl1_opencadd` 已核实汇总边界，不伪装成原始 OOF 重算）。
+   - `run_aidd_audit` 补全 `max_arch_disagreement` 参数透传，产物下载白名单安全扩展至 split-eval 与 md-audit JSON/MD 文件。
+2. **通用可复用 `ToolWorkbench` 与 SVG 科学图表（`frontend/src/components/ToolWorkbench.tsx`、`tool-workbench.css`、`AiddCharts.tsx`）**：
+   - 抽象 Vecura 风格左右分屏干实验工作台壳层（左 `Input`/`Advanced` + `免费试用`/`Reset`/`运行`，右 `Analysis`/`Data`/`Report`/`Files` 多标签输出，顶栏 `关于与证据边界` 抽屉与 `带着当前结果问智能体` 按钮），可供后续 DESeq2/ORA/Seurat 等工具直接复用。
+   - 新增零依赖 SVG 科学图表：`SplitInversionChart`（划分 MAE 架构反转分组柱状图）、`SourceBiasBarChart`（Source 组 `|Bias|/MAE` 条形图）与 `MdEnergyChart`（MM-GBSA `ΔVDW`/`Net Polar`/`ΔG_bind` 能量拆解图），并修复窄屏下 MD 决策徽章溢出。
+3. **3 工具重构与 `/agent/` 双向联动（`AiddAuditCenter.tsx`、`frontend/src/apps/handoff.ts`、`App.tsx`）**：
+   - 3 个 AIDD 工具全部接入 `ToolWorkbench`（含多行 SMILES 实时计数、自定义 OOF/MD CSV 上传、完整 `Files` SHA-256 下载）。
+   - 点击「带着当前结果问智能体」通过 `sessionStorage` + `/agent/?handoff=1` 将真实 `run_id`、核心指标摘要、证据边界与 `manifest.json` 链接预填进 Agent 对话，打通「工具台计算 → 带结果问 Agent → 制定下一步计划」闭环。
+4. **验证记录**：先红（后端 `KeyError: 'run_id'`、前端缺模块）后绿；后端 AIDD 4 套件 **13 passed in 36.32s**，Ruff 与 mypy 零告警；前端全量 Vitest **54 files / 195 passed**（含新增 `ToolWorkbench.test.tsx`），`tsc --noEmit` 与 Vite 生产构建通过（`164ms`）。
+
+## Task95–97 整体复盘
+
+按协作规则每完成 3 个编号任务（Task95、Task96、Task97）暂停并进行整体复盘：
+
+1. **已完成「AI 制药 / 生信 Agent 工程 + AIDD 算法评测」双线作品集闭环**：
+   - **Task95（`318f775`）**：交付 GitHub 展示级 `README.md`、4 张统一工作台高清截图与全场景使用指南。
+   - **Task96（`78f0668`）**：将 `ABL1_OpenCADD` 的 3 层正交验证方法论沉淀为确定性 Python 工具（`src/bioagent/tools/aidd_eval.py`、`aidd_qc.py` 跨架构分歧与 ADMET 门控）与 4 工具路径钉死本地 stdio MCP Server（`aidd_molecule_audit`、`aidd_audit_smiles`、`aidd_eval_splits`、`aidd_audit_md_mmpbsa`），全部受 `ToolPolicy.CONFIRM` 审批门控。
+   - **Task97（本轮提交）**：融合 Vecura、LiveDesign 与 Tamarind Bio 的成熟产品交互，彻底统一全站设计语言并完成样式瘦身；在 `/agent/` 落地干实验工具目录与 4 类一键科研模板（`DryLabHome.tsx`），并在 `#aidd` 打通 Layer 1（划分评测与架构反转/Source 偏移归因）和 Layer 3（MD 稳定性与 MM-GBSA 物理对比）可视化闭环。
+2. **质量门禁与证据边界**：
+   - 后端 AIDD 全套 4 套件 **13 passed in 21.38s**，Ruff 零告警；前端全量 Vitest **53 files / 194 passed**，`tsc --noEmit` 与 Vite 生产构建通过（`696ms`）。
+   - 证据边界保持清晰：Layer 1 示例锚定 `ABL1_OpenCADD` 1,666 分子 13 折已核实摘要，Layer 3 明确标出 `3.2 ns` 短时 MD 与省略 `-TΔS` 熵变及净电荷可比性边界；保留用户未提交文件（`renv/activate.R`、`screenshots/`、`docs/reviews/2026-11-28-technical-debt-assessment.md`）未触碰。
+
+## Task97 Vecura 风格统一科学工作台、干实验工具目录、3 层 AIDD 前端闭环与样式瘦身
+
+按 [Task97 计划](../superpowers/plans/2026-12-26-task97-vecura-unified-workbench-and-slimming.md) 完成单个编号任务，起点 `78f0668`：
+
+1. **全站设计令牌统一与样式瘦身（`styles.css`、`agent-shell.css`、`dashboard.css`、`portal.css`、`KnowledgePortal.tsx`）**：将 `:root` 统一为 Vecura 风格暖白画布（`#f7f7f4`）+ 科学青绿（`#0f766e`）令牌，由全部 3 个入口共享；清除 `agent-shell.css` 中遗留的旧版蓝色（`#325fbb`/`#2e5aab`/`#3d63a2`）冲突覆盖与重复定义，删除 `styles.css` 中 4 个无引用死类（`.nav-actions`、`.sidebar-library`、`.sidebar-management`、`.context-source`），并统一 `KnowledgePortal.tsx` 顶栏 4 项导航文案。
+2. **Vecura 风格干实验首页与工具目录（`frontend/src/features/home/DryLabHome.tsx`、`dry-lab-home.css`、`App.tsx`）**：在 `/agent/` 未选对话或点击顶栏「干实验目录」时呈现渐变科研 Hero、HITL/MCP/Skills 状态条、4 类彩色边框一键科研模板（文献检索 / 数据探索 / 干实验工具 / 端到端工作流）与按实体域筛选/搜索的 10 工具干实验目录（显式标注执行引擎与 I/O 契约，点击「填入对话」自动创建或切换对话并预填指令）。
+3. **3 层 AIDD 闭环前后端打通（`src/bioagent/api/aidd_routes.py`、`frontend/src/api/aidd.ts`、`client.ts`、`AiddAuditCenter.tsx`、`aidd-audit.css`）**：新增 `POST /api/v1/control-center/aidd/eval-demo` 与 `POST /api/v1/control-center/aidd/md-demo` 受保护路由；在 `#aidd` 新增 Layer 1（架构反转警示 + 13 折对照表 + Source 组 `|Bias|/MAE` 归因）与 Layer 3（Imatinib/Regorafenib/Cabozantinib 并排物理卡片 + 短时 MD/净电荷边界护栏）页签。
+4. **验证记录**：先红（后端 404、前端缺模块）后绿；后端 AIDD 4 套件 **13 passed in 21.38s**；Ruff 零告警；前端全量 Vitest **53 files / 194 passed**，`tsc --noEmit` 与 Vite 生产构建通过（`696ms`）。
+
+## Task96 AIDD 模型划分评测、分布偏移归因与 3 层闭环 MCP 工具升级
+
+按 [Task96 计划](../superpowers/plans/2026-12-26-task96-aidd-eval-and-mcp-closed-loop.md) 完成单个编号任务，起点 `318f775`：
+
+1. **确定性 AIDD 模型评测与物理审计引擎（`src/bioagent/tools/aidd_eval.py`、`scripts/run_aidd_eval.py`）**：
+   - `run_aidd_split_eval` / `run_aidd_split_eval_demo`：确定性计算 Random / Scaffold / Source OOF 预测的 MAE、RMSE、R²、Spearman ρ、Mean Bias、Debiased MAE、`|Bias|/MAE` 与 Out-of-AD 比例，自动检测分布偏移下的**架构反转**（如 Scaffold 最优 `Ens_RF_MLP_MPNN` vs Source 偏移最优 `Morgan3_RF`）并按 `source_group` 归因高误差来源（`systematic_group_offset` vs `ranking_or_domain_collapse`），写出 JSON / Markdown / SHA-256 `manifest.json`。
+   - `audit_md_mmpbsa` / `audit_md_mmpbsa_demo`：确定性审计 MD 配体构象漂移（`LIGAND_POSE_DRIFT`）、持续氢键留存（`LOW_HBOND_RETENTION`）、MM-GBSA 极性去溶剂化代价（`HIGH_POLAR_DESOLVATION_PENALTY`）、混合电荷可比性警示（`NET_CHARGE_COMPARABILITY_CAUTION`）及短时 MD 边界（`SHORT_MD_BOUNDARY`，`< 10 ns` 明确声明不夸大、且注明省略 `-TΔS` 熵变）；内置示例严格锚定 `ABL1_OpenCADD` 已核实 3.2 ns Amber 18 数据。
+2. **分子级跨架构分歧与 ADMET 风险门控（`src/bioagent/tools/aidd_qc.py`）**：向后兼容支持 `arch_disagreement`、`herg_prob`、`ames_prob`、`dili_prob`、`cyp_inhib_prob`、`log_s` 可选列与 `max_arch_disagreement`（默认 `0.40`），自动触发 `HIGH_ARCH_DISAGREEMENT` 与 `ADMET_*` 标记并路由至 `REVIEW_BORDERLINE`。
+3. **4 工具 3 层闭环本地 stdio MCP Server（`examples/mcp/aidd_audit_server.py`、`skills/aidd-molecule-audit/SKILL.md`、`docs/aidd-audit-mcp.md`）**：在既有 `aidd_molecule_audit`、`aidd_audit_smiles` 基础上新增路径钉死（`--oof-predictions`、`--md-summary`）的 `aidd_eval_splits` 与 `aidd_audit_md_mmpbsa`，全部受 `/agent/` `ToolPolicy.CONFIRM` 人工审批门控且无本机路径泄露。
+4. **验证记录**：先红（`ModuleNotFoundError`）后绿；联合套件（`test_aidd_eval.py`、`test_aidd_qc.py`、`test_aidd_api.py`、`test_aidd_mcp_workflow.py`）**13 passed in 23.37s**；Ruff 零告警；`mypy --no-incremental` 4 个目标文件零错误；`scripts/run_aidd_eval.py --demo` 实跑输出完整 JSON 与 SHA-256 manifest（`data/aidd_eval/task96-demo`，不提交）。
 
 ## Task95 更新 GitHub 作品集 README、最新统一界面截图与全场景使用指南
 

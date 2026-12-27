@@ -18,6 +18,14 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from bioagent.artifacts.manager import ArtifactManager
 from bioagent.artifacts.manifest import RunManifest
+from bioagent.auth.store import AuthStore
+from bioagent.compute.queue import (
+    ComputeQueueBackend,
+    ComputeQueueError,
+    InProcessComputeQueue,
+    RedisComputeQueue,
+)
+from bioagent.compute.store import ComputeStore
 from bioagent.config import Settings
 from bioagent.control_center.evaluations import EvaluationStore
 from bioagent.control_center.live_evaluations import LiveEvaluationService
@@ -161,6 +169,9 @@ class DependencyContainer:
     evaluations: EvaluationStore
     live_evaluations: LiveEvaluationService
     knowledge_assessment: KnowledgeAssessment
+    auth_store: AuthStore
+    compute_store: ComputeStore
+    compute_queue: ComputeQueueBackend
     analysis_service: AnalysisService = field(init=False)
     workflows: WorkflowService = field(init=False)
     research: ResearchService = field(init=False)
@@ -505,6 +516,12 @@ def build_dependencies(
         knowledge_assessment=KnowledgeAssessment(
             answer_service, model_profiles, model_adapter, usage
         ),
+        auth_store=_build_auth_store(settings, supplied),
+        compute_store=ComputeStore(
+            settings.data_dir / "compute_jobs.sqlite",
+            settings.runs_dir / "compute",
+        ),
+        compute_queue=_build_compute_queue(settings, supplied),
     )
     analysis_service = AnalysisService(container)
     container.analysis_service = analysis_service
@@ -558,6 +575,46 @@ def build_dependencies(
     container.retrieval_engine.start()
     container.knowledge_service.start()
     return container
+
+
+def _build_auth_store(
+    settings: Settings, supplied: Mapping[str, object]
+) -> AuthStore:
+    override = supplied.get("auth_store")
+    if isinstance(override, AuthStore):
+        return override
+    store = AuthStore(settings.data_dir / "auth.sqlite")
+    pw = (
+        settings.bootstrap_admin_password.get_secret_value()
+        if settings.bootstrap_admin_password is not None
+        else None
+    )
+    store.ensure_bootstrap_admin(settings.bootstrap_admin_username, pw)
+    return store
+
+
+class _UnavailableComputeQueue(ComputeQueueBackend):
+    def ping(self) -> None:
+        raise ComputeQueueError("REDIS_UNAVAILABLE")
+
+    def enqueue(self, job_id: str) -> None:
+        raise ComputeQueueError("REDIS_UNAVAILABLE")
+
+    def dequeue(self, timeout_seconds: float = 1.0) -> str | None:
+        raise ComputeQueueError("REDIS_UNAVAILABLE")
+
+
+def _build_compute_queue(
+    settings: Settings, supplied: Mapping[str, object]
+) -> ComputeQueueBackend:
+    override = supplied.get("compute_queue")
+    if isinstance(override, ComputeQueueBackend):
+        return override
+    if settings.deploy_mode == "server":
+        if not settings.redis_url:
+            return _UnavailableComputeQueue()
+        return RedisComputeQueue(settings.redis_url)
+    return InProcessComputeQueue()
 
 
 def _positive_int(value: object, label: str) -> int:

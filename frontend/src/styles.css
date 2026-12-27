@@ -1,4 +1,21 @@
-:root { color-scheme: light dark; --bg: light-dark(#fff,#1c1e1d); --side: light-dark(#f5f6f4,#242725); --soft: light-dark(#eef0ed,#303531); --text: light-dark(#282e29,#e6e9e5); --muted: light-dark(#687268,#afb8af); --line: light-dark(#e1e6df,#3c443e); --accent: light-dark(#386748,#a0c9a9); --on-accent: light-dark(#fff,#193522); font: 14px/1.6 Inter,"Segoe UI","Microsoft YaHei",sans-serif; color: var(--text); background: var(--bg); }
+/* Unified Vecura-inspired Warm Ivory + Scientific Teal design system shared across all Bio-Agent modules. */
+:root {
+  color-scheme: light;
+  --canvas: #f7f7f4;
+  --bg: #ffffff;
+  --side: #f3f5f4;
+  --soft: #ecf7f5;
+  --text: #111827;
+  --muted: #52606d;
+  --line: #e2e8e6;
+  --accent: #0f766e;
+  --accent-strong: #115e59;
+  --accent-soft: #ccfbf1;
+  --on-accent: #ffffff;
+  font: 14px/1.55 Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  background: var(--canvas);
+}
 * { box-sizing: border-box; }
 body { margin: 0; overflow: hidden; }
 button,input,select,textarea { font: inherit; color: inherit; }
@@ -30,10 +47,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .nav-item[aria-current=page] { background: var(--soft); font-weight: 600; }
 .project-title { font-size: .88rem; }
 .project-chats { padding-left: 13px; }
-.nav-actions { flex-shrink: 0; max-width: 80%; }
-.nav-actions[open] { position: absolute; right: 0; top: 0; z-index: 5; width: 190px; padding: 6px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 4px 16px #0002; border-radius: 8px; }
-.nav-actions input { width: 100%; }
-.nav-actions summary { text-align: right; }
 .sidebar-footer { flex-shrink: 0; display: grid; gap: 5px; border-top: 1px solid var(--line); padding: 12px 4px 0; }
 .sidebar-footer button { text-align: left; background: transparent; border: 0; }
 .sidebar-footer>a { text-align:left; padding:7px 10px; color:inherit; text-decoration:none; border-radius:7px; }
@@ -199,13 +212,11 @@ th,td { text-align: left; border: 1px solid var(--line); padding: 7px 9px; overf
 
 /* Task47.1: inline controlled panels keep project toggles reachable on narrow screens. */
 .sidebar-action { position: relative; flex-shrink: 0; }
-.sidebar-popover { position: absolute; right: 0; top: 100%; z-index: 10; width: min(220px, calc(100vw - 40px)); padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0002; overflow-wrap: anywhere; }
-.sidebar-scroll > .sidebar-action .sidebar-popover { left: 0; right: auto; }
+.sidebar-popover { position: absolute; left: 0; right: auto; top: 100%; z-index: 25; width: min(216px, calc(100vw - 24px)); padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0002; overflow-wrap: anywhere; }
+.nav-row > .sidebar-action .sidebar-popover, .sidebar-section-title > .sidebar-action .sidebar-popover { left: auto; right: 0; max-width: 210px; }
+@media (max-width: 1020px) { .sidebar-popover, .nav-row > .sidebar-action .sidebar-popover, .sidebar-section-title > .sidebar-action .sidebar-popover { position: fixed; left: 16px; right: auto; top: auto; max-width: min(240px, calc(100vw - 32px)); } }
 .sidebar-popover input { width: 100%; min-width: 0; }
 .sidebar-popover button { margin-top: 5px; }
-.sidebar-library { padding: 8px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
-.sidebar-library span { display: block; }
-.sidebar-management { display: flex; gap: 8px; margin: 18px 0 8px; }
 .sidebar-notice { padding: 8px 20px; margin: 0; }
 
 .context-meter { position: relative; flex: 0 0 auto; color: var(--accent, #4969b2); }
@@ -221,6 +232,5 @@ th,td { text-align: left; border: 1px solid var(--line); padding: 7px 9px; overf
 .context-details header { display: flex; justify-content: space-between; align-items: center; }
 .context-details dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
 .context-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.context-source { display: contents; }
 .context-details p { margin: 10px 0; line-height: 1.55; }
 @media(max-width:599px) { .context-details { position: fixed; left: 24px; right: 24px; bottom: 145px; width: auto; } }

@@ -8,6 +8,13 @@ from typing import Any
 
 from mcp.server import MCPServer
 
+from bioagent.tools.aidd_eval import (
+    AiddEvalError,
+    audit_md_mmpbsa,
+    audit_md_mmpbsa_demo,
+    run_aidd_split_eval,
+    run_aidd_split_eval_demo,
+)
 from bioagent.tools.aidd_qc import (
     DEMO_ABL1_TRAINING_CSV,
     AiddAuditError,
@@ -102,11 +109,33 @@ def main() -> None:
         default=None,
         help="Optional pinned directory where CSV/JSON/MD/manifest artifacts are written.",
     )
+    parser.add_argument(
+        "--oof-predictions",
+        type=Path,
+        default=None,
+        help=(
+            "Optional pinned OOF predictions CSV for aidd_eval_splits "
+            "(omit to use the verified ABL1_OpenCADD 13-fold benchmark summary)."
+        ),
+    )
+    parser.add_argument(
+        "--md-summary",
+        type=Path,
+        default=None,
+        help=(
+            "Optional pinned MD/MM-GBSA summary CSV for aidd_audit_md_mmpbsa "
+            "(omit to audit the verified ABL1_OpenCADD 3.2 ns Amber 18 summary)."
+        ),
+    )
     args = parser.parse_args()
 
     candidates_path = args.candidates.resolve(strict=True) if args.candidates is not None else None
     training_path = args.training.resolve(strict=True) if args.training is not None else None
     output_dir = args.output_dir.resolve() if args.output_dir is not None else None
+    oof_path = (
+        args.oof_predictions.resolve(strict=True) if args.oof_predictions is not None else None
+    )
+    md_path = args.md_summary.resolve(strict=True) if args.md_summary is not None else None
 
     mode = "configured_files" if candidates_path is not None else "demo_abl1_cohort"
     if training_path is not None:
@@ -193,6 +222,65 @@ def main() -> None:
         except AiddAuditError as error:
             return {"status": "failed", "error_code": str(error)}
         return {**payload, "mode": mode}
+
+    @server.tool(
+        name="aidd_eval_splits",
+        description=(
+            "Deterministically evaluate Random/Scaffold/Source OOF model predictions, detect "
+            "architecture inversion under distribution shift, and attribute high-error source "
+            "groups (systematic assay offset vs ranking collapse)."
+        ),
+        structured_output=True,
+    )
+    def eval_splits(
+        ad_threshold: float = 0.30,
+        min_group_size: int = 10,
+    ) -> dict[str, object]:
+        try:
+            if oof_path is not None:
+                return run_aidd_split_eval(
+                    oof_path,
+                    output_dir=output_dir / "split_eval" if output_dir is not None else None,
+                    ad_threshold=ad_threshold,
+                    min_group_size=min_group_size,
+                )
+            return run_aidd_split_eval_demo(
+                output_dir=output_dir / "split_eval" if output_dir is not None else None,
+            )
+        except AiddEvalError as error:
+            return {"status": "failed", "error_code": str(error)}
+
+    @server.tool(
+        name="aidd_audit_md_mmpbsa",
+        description=(
+            "Deterministically audit MD pose stability (ligand RMSD drift, persistent H-bonds) "
+            "and MM-GBSA energy decomposition (vdW vs polar desolvation penalty, net-charge "
+            "comparability, and explicit short-MD duration evidence boundaries)."
+        ),
+        structured_output=True,
+    )
+    def audit_md(
+        max_ligand_rmsd: float = 2.0,
+        min_persistent_hbonds: int = 2,
+        max_net_polar_kcal: float = 18.0,
+    ) -> dict[str, object]:
+        try:
+            if md_path is not None:
+                return audit_md_mmpbsa(
+                    md_path,
+                    output_dir=output_dir / "md_audit" if output_dir is not None else None,
+                    max_ligand_rmsd=max_ligand_rmsd,
+                    min_persistent_hbonds=min_persistent_hbonds,
+                    max_net_polar_kcal=max_net_polar_kcal,
+                )
+            return audit_md_mmpbsa_demo(
+                output_dir=output_dir / "md_audit" if output_dir is not None else None,
+                max_ligand_rmsd=max_ligand_rmsd,
+                min_persistent_hbonds=min_persistent_hbonds,
+                max_net_polar_kcal=max_net_polar_kcal,
+            )
+        except AiddEvalError as error:
+            return {"status": "failed", "error_code": str(error)}
 
     server.run("stdio")
 

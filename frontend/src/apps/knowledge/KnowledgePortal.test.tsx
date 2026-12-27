@@ -8,8 +8,8 @@ test('knowledge has its own page and return links without project initialization
   const empty = vi.fn().mockResolvedValue({items: []});
   render(<KnowledgePortal api={{bootstrap,projects, knowledgeBases: empty, assessmentModels: empty,
     assessmentDatasets: empty, assessments: empty, assessmentExampleUrl: () => '/template'} as unknown as ApiClient}/>);
-  expect((await screen.findByRole('link',{name:'返回管理中台'})).getAttribute('href')).toBe('/control-center/');
-  expect(screen.getByRole('link',{name:'进入 Agent'}).getAttribute('href')).toBe('/agent/');
+  expect((await screen.findByRole('link',{name:'管理中台'})).getAttribute('href')).toBe('/control-center/');
+  expect(screen.getByRole('link',{name:'生信对话'}).getAttribute('href')).toBe('/agent/');
   expect(await screen.findByRole('button',{name:'管理知识库'})).toBeTruthy();
   expect(projects).not.toHaveBeenCalled();
 });

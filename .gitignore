@@ -3,6 +3,7 @@ BIO_AGENT_ARCHITECTURE_MEMORY.md
 .bioagent/skills/
 .env*
 !.env.example
+!.env.server.example
 .venv/
 __pycache__/
 .pytest_cache/
@@ -12,6 +13,8 @@ __pycache__/
 *.py[cod]
 runs/
 data/
+!src/bioagent/tools/data/
+!src/bioagent/tools/data/*.pdb
 checkpoints.sqlite*
 workbench.sqlite*
 *.sqlite

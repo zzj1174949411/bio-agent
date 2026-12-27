@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -101,3 +102,38 @@ def test_readme_screenshots_exist_and_are_referenced() -> None:
         assert rel_path in readme, f"README.md missing screenshot reference: {rel_path}"
         asset = ROOT / rel_path
         assert asset.is_file() and asset.stat().st_size > 10_000, f"Invalid asset: {rel_path}"
+
+
+def test_server_docker_compose_splits_api_worker_and_internal_redis() -> None:
+    compose_file = ROOT / "docker-compose.server.yml"
+    assert compose_file.is_file(), "docker-compose.server.yml is missing"
+    raw = compose_file.read_text(encoding="utf-8")
+    parsed = yaml.safe_load(raw)
+
+    assert isinstance(parsed, dict)
+    services = parsed["services"]
+    assert {"api", "worker", "redis"} <= set(services.keys())
+
+    # Redis must remain strictly on internal network (never published to host ports)
+    assert "ports" not in services["redis"]
+
+    # API binds loopback only (for SSH tunnel or local Nginx/Caddy reverse proxy)
+    assert services["api"]["ports"] == ["127.0.0.1:8000:8000"]
+    assert services["api"]["environment"]["BIOAGENT_DEPLOY_MODE"] == "server"
+    assert "redis://redis:6379" in str(services["api"]["environment"]["BIOAGENT_REDIS_URL"])
+
+    # Separate single-concurrency worker process
+    worker_cmd = services["worker"]["command"]
+    assert "bioagent.compute.worker" in " ".join(worker_cmd)
+    assert str(services["worker"]["environment"]["BIOAGENT_WORKER_CONCURRENCY"]) == "1"
+    assert "ports" not in services["worker"]
+
+    # No hardcoded secrets or non-loopback public IPv4 addresses
+    assert "sk-" not in raw
+    ipv4_hits = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", raw)
+    assert all(ip == "127.0.0.1" for ip in ipv4_hits), f"Unexpected IPv4 in compose: {ipv4_hits}"
+
+    env_example = ROOT / ".env.server.example"
+    assert env_example.is_file(), ".env.server.example is missing"
+    deploy_doc = ROOT / "docs" / "server-deployment.md"
+    assert deploy_doc.is_file(), "docs/server-deployment.md is missing"

@@ -1,11 +1,13 @@
 """Local browser request boundary, including credential request redaction."""
 
+from http.cookies import SimpleCookie
 from secrets import compare_digest
 from urllib.parse import urlsplit
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from bioagent.auth.store import UserRole
 from bioagent.knowledge.limits import MAX_REQUEST_BYTES
 from bioagent.services.research import UPLOAD_BYTES
 
@@ -35,12 +37,16 @@ class LocalAccessMiddleware:
         dev_origin: str | None,
         csrf_token: str,
         matrix_request_bytes: int = 10 * 1024 * 1024 + 64 * 1024,
+        deploy_mode: str = "local",
+        trust_proxy_headers: bool = False,
     ) -> None:
         self._app = app
         self._hosts = allowed_hosts
         self._dev_origin = dev_origin
         self._csrf = csrf_token
         self._matrix_request_bytes = matrix_request_bytes
+        self._deploy_mode = deploy_mode
+        self._trust_proxy_headers = trust_proxy_headers
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -81,19 +87,56 @@ class LocalAccessMiddleware:
             await reject("LOCAL_HOST_REJECTED")
             return
         origin = one(b"origin")
-        same_origin = f"{scope.get('scheme', 'http')}://{host}"
+        forwarded_proto = one(b"x-forwarded-proto").split(",", 1)[0].strip().lower()
+        effective_scheme = (
+            forwarded_proto
+            if self._trust_proxy_headers and forwarded_proto in {"http", "https"}
+            else str(scope.get("scheme", "http"))
+        )
+        same_origin = f"{effective_scheme}://{host}"
         if b"origin" in headers and (not origin or origin not in {same_origin, self._dev_origin}):
             await reject("LOCAL_ORIGIN_REJECTED")
             return
-        if not is_workbench_path(scope.get("path", "")):
+        path_str = str(scope.get("path", ""))
+        if path_str.startswith(("/api/v1/auth/", "/api/v1/compute/")):
+            # Auth and Compute routes enforce per-session HttpOnly cookies, RBAC, and session CSRF.
+            await self._app(scope, receive, send)
+            return
+        if not is_workbench_path(path_str):
             await self._app(scope, receive, send)
             return
         if one(b"sec-fetch-site") == "cross-site":
             await reject("LOCAL_ORIGIN_REJECTED")
             return
+        expected_csrf = self._csrf
+        if self._deploy_mode == "server":
+            cookie_header = one(b"cookie")
+            jar: SimpleCookie = SimpleCookie()
+            if cookie_header:
+                jar.load(cookie_header)
+            morsel = jar.get("bioagent_session")
+            session_id = morsel.value if morsel is not None else None
+            app_obj = scope.get("app")
+            deps = getattr(getattr(app_obj, "state", None), "dependencies", None)
+            session = (
+                deps.auth_store.resolve_session(session_id)
+                if deps is not None and hasattr(deps, "auth_store")
+                else None
+            )
+            if session is None:
+                await reject("AUTH_REQUIRED", 401)
+                return
+            if (
+                scope.get("method") not in {"GET", "HEAD", "OPTIONS"}
+                and session.user.role is UserRole.VIEWER
+            ):
+                await reject("FORBIDDEN", 403)
+                return
+            expected_csrf = session.csrf_token
+
         if scope.get("method") not in {"GET", "HEAD", "OPTIONS"}:
             token = one(b"x-csrf-token")
-            if not compare_digest(token.encode(), self._csrf.encode()):
+            if not compare_digest(token.encode(), expected_csrf.encode()):
                 await reject("CSRF_TOKEN_REQUIRED")
                 return
             # Bound the actual body, including chunked requests. Never log it.
@@ -117,6 +160,8 @@ class LocalAccessMiddleware:
                 )
             elif path == "/api/v1/geo" or path.startswith("/api/v1/geo/"):
                 body_limit = 2 * 1024 * 1024
+            elif path.startswith("/api/v1/control-center/aidd/"):
+                body_limit = 64 * 1024 * 1024 + 256 * 1024
             else:
                 body_limit = 32 * 1024
             while True:

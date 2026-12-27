@@ -139,9 +139,16 @@ def test_configured_aidd_mcp_server_requires_approval_and_hides_local_paths(
             gateway = ToolGateway(store, adapter, workbench)
             descriptors = await gateway.refresh_server_tools(server)
             by_name = {d.tool_name: d for d in descriptors}
-            assert set(by_name) == {"aidd_molecule_audit", "aidd_audit_smiles"}
+            assert set(by_name) == {
+                "aidd_molecule_audit",
+                "aidd_audit_smiles",
+                "aidd_eval_splits",
+                "aidd_audit_md_mmpbsa",
+            }
             assert by_name["aidd_molecule_audit"].policy is ToolPolicy.CONFIRM
             assert by_name["aidd_audit_smiles"].policy is ToolPolicy.CONFIRM
+            assert by_name["aidd_eval_splits"].policy is ToolPolicy.CONFIRM
+            assert by_name["aidd_audit_md_mmpbsa"].policy is ToolPolicy.CONFIRM
 
             profile = ModelProfile(
                 id=uuid4(),
@@ -231,6 +238,8 @@ def test_configured_aidd_mcp_server_requires_approval_and_hides_local_paths(
                 assert set(schema["parameters"]["properties"]["tool_name"]["enum"]) == {
                     "aidd_molecule_audit",
                     "aidd_audit_smiles",
+                    "aidd_eval_splits",
+                    "aidd_audit_md_mmpbsa",
                 }
 
                 pending = waiting.pending_input
@@ -314,5 +323,23 @@ def test_demo_mode_aidd_mcp_server_works_without_file_args() -> None:
             assert inline_payload["mode"] == "demo_abl1_cohort"
             assert inline_payload["result"]["decision"] == "REJECT_OOD"
             assert "HIGH_SCORE_OUT_OF_DOMAIN_RISK" in inline_payload["result"]["audit_flags"]
+
+            # Layer 1: Split evaluation & Source-Split attribution demo
+            eval_result = await adapter.call_tool(str(server.id), "aidd_eval_splits", {})
+            assert eval_result.is_error is False
+            eval_payload = eval_result.structured_content
+            assert isinstance(eval_payload, dict)
+            assert eval_payload["status"] == "completed"
+            assert eval_payload["architecture_inversion"]["detected"] is True
+            assert eval_payload["architecture_inversion"]["source_shift_best_model"] == "Morgan3_RF"
+
+            # Layer 3: MD stability & MM-GBSA physical audit demo
+            md_result = await adapter.call_tool(str(server.id), "aidd_audit_md_mmpbsa", {})
+            assert md_result.is_error is False
+            md_payload = md_result.structured_content
+            assert isinstance(md_payload, dict)
+            assert md_payload["status"] == "completed"
+            assert md_payload["evidence_boundary"]["short_md_warning"] is True
+            assert md_payload["evidence_boundary"]["net_charge_comparability_caution"] is True
 
     asyncio.run(exercise())
