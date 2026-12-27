@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { appLinks } from '../../apps/links';
 import './dry-lab-home.css';
 
@@ -165,18 +165,24 @@ const ENTITY_PILLS: Array<{ id: EntityFilter; label: string }> = [
 ];
 
 export function DryLabHome({
+  domainMode = 'all',
   mcpCount,
   skillCount,
   onLaunchPrompt,
   onOpenSettings,
 }: {
+  domainMode?: 'all' | 'omics' | 'aidd';
   mcpCount: number;
   skillCount: number;
   onLaunchPrompt: (prompt: string, title?: string) => void;
   onOpenSettings: () => void;
 }) {
-  const [entity, setEntity] = useState<EntityFilter>('all');
+  const [entity, setEntity] = useState<EntityFilter>(domainMode === 'omics' ? 'omics' : domainMode === 'aidd' ? 'aidd' : 'all');
   const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    setEntity(domainMode === 'omics' ? 'omics' : domainMode === 'aidd' ? 'aidd' : 'all');
+  }, [domainMode]);
 
   const filteredTools = useMemo(() => {
     const q = query.trim().toLowerCase();

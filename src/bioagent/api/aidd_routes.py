@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -50,6 +52,7 @@ _ALLOWED_ARTIFACTS = frozenset({
     "aidd_split_eval_report.md",
     "aidd_md_audit_summary.json",
     "aidd_md_audit_report.md",
+    "pocket_3d.json",
     "manifest.json",
 })
 
@@ -62,6 +65,39 @@ class InlineSmilesRequest(BaseModel):
     borderline: float = 0.30
     max_redock_rmsd: float = 2.0
     max_arch_disagreement: float = 0.40
+    conversation_id: str | None = None
+
+
+def _clean_conversation_id(raw: str | None) -> str | None:
+    if not raw or not raw.strip():
+        return None
+    try:
+        return str(UUID(raw.strip()))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "INVALID_CONVERSATION_ID"}) from exc
+
+
+def _write_run_meta(
+    directory: Path,
+    *,
+    run_id: str,
+    label: str,
+    kind: str,
+    conversation_id: str | None = None,
+) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    meta: dict[str, Any] = {
+        "run_id": run_id,
+        "label": label,
+        "kind": kind,
+        "created_at": datetime.now(UTC).isoformat(),
+    }
+    if conversation_id:
+        meta["conversation_id"] = conversation_id
+    (directory / "run_meta.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
 
 def _aidd_root(request: Request) -> Path:
@@ -141,7 +177,11 @@ def download_aidd_artifact(request: Request, run_id: str, name: str) -> FileResp
 
 
 @router.post("/demo", status_code=201)
-def run_aidd_demo(request: Request) -> dict[str, Any]:
+def run_aidd_demo(
+    request: Request,
+    conversation_id: Annotated[str | None, Query()] = None,
+) -> dict[str, Any]:
+    clean_chat = _clean_conversation_id(conversation_id)
     root = _aidd_root(request)
     run_id = str(uuid4())
     directory = root / run_id
@@ -158,9 +198,12 @@ def run_aidd_demo(request: Request) -> dict[str, Any]:
         output_dir=directory,
     )
     label = "ABL1 激酶候选库示例审计（10 分子含泄漏/域外/PAINS 陷阱）"
-    (directory / "run_meta.json").write_text(
-        json.dumps({"run_id": run_id, "label": label}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
+    _write_run_meta(
+        directory,
+        run_id=run_id,
+        label=label,
+        kind="aidd_molecule_audit",
+        conversation_id=clean_chat,
     )
     return {**summary, "run_id": run_id, "label": label}
 
@@ -174,7 +217,9 @@ async def run_aidd_upload(
     in_domain: Annotated[float, Form()] = 0.40,
     borderline: Annotated[float, Form()] = 0.30,
     max_redock_rmsd: Annotated[float, Form()] = 2.0,
+    conversation_id: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
+    clean_chat = _clean_conversation_id(conversation_id)
     if not (0.0 < borderline <= in_domain <= 1.0) or max_redock_rmsd <= 0:
         raise HTTPException(status_code=422, detail={"code": "AIDD_THRESHOLDS_INVALID"})
     cand_bytes = await candidates.read(MAX_FILE_BYTES + 1)
@@ -214,9 +259,12 @@ async def run_aidd_upload(
         raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
 
     clean_label = (label.strip() or "自定义分子库审计")[:120]
-    (directory / "run_meta.json").write_text(
-        json.dumps({"run_id": run_id, "label": clean_label}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
+    _write_run_meta(
+        directory,
+        run_id=run_id,
+        label=clean_label,
+        kind="aidd_molecule_audit",
+        conversation_id=clean_chat,
     )
     return {**summary, "run_id": run_id, "label": clean_label}
 
@@ -284,19 +332,33 @@ def run_aidd_inline_smiles(
         raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
 
     clean_label = (payload.label.strip() or "在线 SMILES 审计")[:120]
-    (directory / "run_meta.json").write_text(
-        json.dumps({"run_id": run_id, "label": clean_label}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
+    _write_run_meta(
+        directory,
+        run_id=run_id,
+        label=clean_label,
+        kind="aidd_molecule_audit",
+        conversation_id=_clean_conversation_id(payload.conversation_id),
     )
     return {**summary, "run_id": run_id, "label": clean_label}
 
 
 @router.post("/eval-demo")
-def run_aidd_eval_demo_route(request: Request) -> dict[str, Any]:
+def run_aidd_eval_demo_route(
+    request: Request,
+    conversation_id: Annotated[str | None, Query()] = None,
+) -> dict[str, Any]:
     """Return verified ABL1_OpenCADD Layer 1 split evaluation & persist SHA-256 artifacts."""
+    clean_chat = _clean_conversation_id(conversation_id)
     run_id = str(uuid4())
     directory = _aidd_root(request) / run_id
     report = run_aidd_split_eval_demo(output_dir=directory)
+    _write_run_meta(
+        directory,
+        run_id=run_id,
+        label="ABL1 模型划分评测与架构反转归因（示例）",
+        kind="aidd_split_eval",
+        conversation_id=clean_chat,
+    )
     return {**report, "run_id": run_id}
 
 
@@ -306,7 +368,9 @@ async def run_aidd_eval_upload_route(
     oof_predictions: Annotated[UploadFile, File()],
     ad_threshold: Annotated[float, Form()] = 0.30,
     min_group_size: Annotated[int, Form()] = 10,
+    conversation_id: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
+    clean_chat = _clean_conversation_id(conversation_id)
     raw = await oof_predictions.read(MAX_EVAL_FILE_BYTES + 1)
     if not raw or len(raw) > MAX_EVAL_FILE_BYTES:
         raise HTTPException(status_code=413, detail={"code": "AIDD_EVAL_FILE_TOO_LARGE"})
@@ -325,15 +389,33 @@ async def run_aidd_eval_upload_route(
         )
     except AiddEvalError as exc:
         raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+    _write_run_meta(
+        directory,
+        run_id=run_id,
+        label="自定义 OOF 模型划分与偏移归因",
+        kind="aidd_split_eval",
+        conversation_id=clean_chat,
+    )
     return {**report, "run_id": run_id}
 
 
 @router.post("/md-demo")
-def run_aidd_md_demo_route(request: Request) -> dict[str, Any]:
+def run_aidd_md_demo_route(
+    request: Request,
+    conversation_id: Annotated[str | None, Query()] = None,
+) -> dict[str, Any]:
     """Return verified ABL1_OpenCADD Layer 3 3.2 ns MD audit & persist SHA-256 artifacts."""
+    clean_chat = _clean_conversation_id(conversation_id)
     run_id = str(uuid4())
     directory = _aidd_root(request) / run_id
     report = audit_md_mmpbsa_demo(output_dir=directory)
+    _write_run_meta(
+        directory,
+        run_id=run_id,
+        label="ABL1 3.2 ns MD 稳定性与 MM-GBSA 物理审计（示例）",
+        kind="aidd_md_audit",
+        conversation_id=clean_chat,
+    )
     return {**report, "run_id": run_id}
 
 
@@ -344,7 +426,9 @@ async def run_aidd_md_upload_route(
     max_ligand_rmsd: Annotated[float, Form()] = 2.0,
     min_persistent_hbonds: Annotated[int, Form()] = 2,
     max_net_polar_kcal: Annotated[float, Form()] = 18.0,
+    conversation_id: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
+    clean_chat = _clean_conversation_id(conversation_id)
     raw = await md_summary.read(MAX_EVAL_FILE_BYTES + 1)
     if not raw or len(raw) > MAX_EVAL_FILE_BYTES:
         raise HTTPException(status_code=413, detail={"code": "AIDD_EVAL_FILE_TOO_LARGE"})
@@ -364,7 +448,77 @@ async def run_aidd_md_upload_route(
         )
     except AiddEvalError as exc:
         raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+    _write_run_meta(
+        directory,
+        run_id=run_id,
+        label="自定义 MD / MM-GBSA 物理审计",
+        kind="aidd_md_audit",
+        conversation_id=clean_chat,
+    )
     return {**report, "run_id": run_id}
+
+
+@router.post("/pocket-run", status_code=201)
+async def run_aidd_pocket_persisted(
+    request: Request,
+    conversation_id: Annotated[str | None, Query()] = None,
+    pdb_file: Annotated[UploadFile | None, File()] = None,
+    cutoff_angstrom: Annotated[float, Form()] = 5.0,
+    hbond_cutoff: Annotated[float, Form()] = 3.5,
+) -> dict[str, Any]:
+    """Persist a deterministic 3D binding pocket analysis (1IEP demo or uploaded PDB)."""
+    clean_chat = _clean_conversation_id(conversation_id)
+    if pdb_file is not None:
+        raw = await pdb_file.read(MAX_PDB_BYTES + 1)
+        if not raw or len(raw) > MAX_PDB_BYTES:
+            raise HTTPException(status_code=413, detail={"code": "AIDD_PDB_TOO_LARGE"})
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=422, detail={"code": "AIDD_PDB_DECODE_ERROR"}) from exc
+        name = (pdb_file.filename or "CUSTOM.pdb").rsplit(".", 1)[0][:32]
+        try:
+            pocket = parse_pdb_pocket(
+                text,
+                pdb_id=name.upper(),
+                title=f"Uploaded Complex · {name}",
+                provenance="User-uploaded PDB coordinates parsed deterministically",
+                cutoff_angstrom=cutoff_angstrom,
+                hbond_cutoff=hbond_cutoff,
+            )
+        except Structure3DError as exc:
+            raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+        label = f"3D 蛋白-配体结合口袋解析 ({name.upper()})"
+    else:
+        try:
+            pocket = load_demo_1iep_pocket()
+        except Structure3DError as exc:
+            raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+        label = "1IEP (ABL1 + Imatinib) 3D 结合口袋与氢键解析"
+
+    run_id = str(uuid4())
+    directory = _aidd_root(request) / run_id
+    directory.mkdir(parents=True, exist_ok=True)
+    pocket_bytes = json.dumps(pocket, ensure_ascii=False, indent=2).encode("utf-8")
+    (directory / "pocket_3d.json").write_bytes(pocket_bytes)
+    pocket_sha = hashlib.sha256(pocket_bytes).hexdigest()
+    manifest = {
+        "run_id": run_id,
+        "kind": "aidd_pocket_parse",
+        "artifacts": {"pocket_3d.json": pocket_sha},
+    }
+    (directory / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    _write_run_meta(
+        directory,
+        run_id=run_id,
+        label=label,
+        kind="aidd_pocket_parse",
+        conversation_id=clean_chat,
+    )
+    return {**pocket, "run_id": run_id, "label": label}
 
 
 @router.get("/depict")

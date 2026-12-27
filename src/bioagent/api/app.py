@@ -32,6 +32,7 @@ from bioagent.api.matrix_routes import router as matrix_router
 from bioagent.api.model_routes import router as model_router
 from bioagent.api.research_routes import router as research_router
 from bioagent.api.routes import router
+from bioagent.api.step_artifact_routes import router as step_artifact_router
 from bioagent.api.wiki_routes import router as wiki_router
 from bioagent.api.workbench_evidence_routes import router as evidence_router
 from bioagent.api.workbench_routes import router as workbench_router
@@ -457,6 +458,7 @@ def create_app(
     app.include_router(workbench_router)
     app.include_router(workflow_router)
     app.include_router(research_router)
+    app.include_router(step_artifact_router)
     app.include_router(matrix_router)
     app.include_router(matrix_router)
     app.include_router(geo_router)

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiClient } from '../../api/client';
 import { agentConversationHref, sourceNames, taskStage, type TaskStatus } from '../../api/controlCenter';
-import { AiddAuditCenter } from '../../features/control-center/AiddAuditCenter';
 import { ComputeJobsCenter } from '../../features/control-center/ComputeJobsCenter';
 import { TaskMonitor } from '../../features/control-center/ControlCenter';
 import { EvaluationCenter } from '../../features/control-center/EvaluationCenter';
@@ -12,7 +11,7 @@ import { ServerAuthGate, type ServerAuthContext } from '../../components/ServerA
 import { appApiBase, appLinks } from '../links';
 import './dashboard.css';
 
-type ConsoleTab = 'overview' | 'aidd' | 'compute' | 'knowledge' | 'resources' | 'evaluations';
+type ConsoleTab = 'overview' | 'compute' | 'knowledge' | 'resources' | 'evaluations';
 type ResourceSubTab = 'models' | 'usage';
 
 const statusNames: Record<TaskStatus, string> = {
@@ -103,7 +102,6 @@ function Mark({ kind }: { kind: 'agent' | 'knowledge' | 'control' | 'aidd' }) {
 
 function initialViewFromHash(): { tab: ConsoleTab; resource: ResourceSubTab } {
   const hash = window.location.hash;
-  if (hash === '#aidd') return { tab: 'aidd', resource: 'models' };
   if (hash === '#compute') return { tab: 'compute', resource: 'models' };
   if (hash === '#knowledge') return { tab: 'knowledge', resource: 'models' };
   if (hash === '#models') return { tab: 'resources', resource: 'models' };
@@ -114,6 +112,11 @@ function initialViewFromHash(): { tab: ConsoleTab; resource: ResourceSubTab } {
 
 export function Dashboard({ api: supplied }: { api?: ApiClient }) {
   const api = useMemo(() => supplied ?? new ApiClient(appApiBase), [supplied]);
+  useEffect(() => {
+    if (window.location.hash === '#aidd') {
+      window.location.replace(`${appLinks.agent}?domain=aidd`);
+    }
+  }, []);
   return (
     <ServerAuthGate api={api}>
       {(auth) => <DashboardShell api={api} auth={auth} />}
@@ -163,15 +166,13 @@ function DashboardShell({ api, auth }: { api: ApiClient; auth: ServerAuthContext
   const switchTab = (next: ConsoleTab) => {
     setView(next);
     const hash =
-      next === 'aidd'
-        ? '#aidd'
-        : next === 'compute'
-          ? '#compute'
-          : next === 'resources'
-            ? `#${resourceTab}`
-            : next === 'evaluations'
-              ? '#evaluations'
-              : '';
+      next === 'compute'
+        ? '#compute'
+        : next === 'resources'
+          ? `#${resourceTab}`
+          : next === 'evaluations'
+            ? '#evaluations'
+            : '';
     window.history.replaceState(
       null,
       '',
@@ -194,7 +195,6 @@ function DashboardShell({ api, auth }: { api: ApiClient; auth: ServerAuthContext
           {(
             [
               ['overview', '总览与任务'],
-              ['aidd', 'AIDD 分子审计'],
               ['compute', '异步计算队列'],
               ['knowledge', '知识运营'],
               ['resources', '模型与用量'],
@@ -213,7 +213,7 @@ function DashboardShell({ api, auth }: { api: ApiClient; auth: ServerAuthContext
         </nav>
         <div className="wall-live">
           <nav className="wall-quick-nav" aria-label="跨应用切换">
-            <a href={appLinks.agent}>生信对话</a>
+            <a href={appLinks.agent}>科研对话</a>
             <a href={appLinks.knowledge}>知识库</a>
           </nav>
           {auth.deployMode === 'server' && auth.user ? (
@@ -269,20 +269,19 @@ function DashboardShell({ api, auth }: { api: ApiClient; auth: ServerAuthContext
               </div>
               <span className="portal-action">进入 →</span>
             </a>
-            <button
-              type="button"
+            <a
               className="wall-portal aidd-portal"
-              onClick={() => switchTab('aidd')}
+              href={`${appLinks.agent}?domain=aidd`}
             >
               <div className="portal-icon">
                 <Mark kind="aidd" />
               </div>
               <div>
-                <h2>AIDD 分子审计台</h2>
-                <p>SMILES 清洗、Tanimoto 适用域与 PAINS 过滤</p>
+                <h2>AIDD 药物发现模式</h2>
+                <p>在统一科研工作台中运行分子筛选、3D 口袋与 Agent 审计</p>
               </div>
-              <span className="portal-action">打开 →</span>
-            </button>
+              <span className="portal-action">进入 →</span>
+            </a>
             <a href={appLinks.knowledge} className="wall-portal knowledge-portal" aria-label="进入知识库">
               <div className="portal-icon">
                 <Mark kind="knowledge" />
@@ -391,9 +390,7 @@ function DashboardShell({ api, auth }: { api: ApiClient; auth: ServerAuthContext
         </div>
       ) : (
         <section className="wall-detail-view">
-          {view === 'aidd' ? (
-            <AiddAuditCenter api={api} />
-          ) : view === 'compute' ? (
+          {view === 'compute' ? (
             <ComputeJobsCenter api={api} deployMode={auth.deployMode} currentUser={auth.user} />
           ) : view === 'knowledge' ? (
             <KnowledgeOperations api={api} />
