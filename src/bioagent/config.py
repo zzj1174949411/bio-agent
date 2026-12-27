@@ -27,9 +27,39 @@ class Settings(BaseSettings):
     knowledge_parse_timeout_seconds: float = Field(default=600, gt=0, allow_inf_nan=False)
     knowledge_memory_bytes: int = Field(default=4 * 1024**3, gt=0)
     skill_root: Path = Path(".bioagent/skills")
+    deploy_mode: Literal["local", "server"] = "local"
     local_allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost", "::1")
+    allowed_hosts: tuple[str, ...] = ()
     local_dev_origin: str | None = None
+    redis_url: str | None = None
+    worker_concurrency: int = Field(default=1, ge=1, le=4)
+    session_ttl_seconds: int = Field(default=8 * 3600, gt=0)
+    cookie_secure: bool = False
+    trust_proxy_headers: bool = False
+    bootstrap_admin_username: str | None = None
+    bootstrap_admin_password: SecretStr | None = None
     rscript: str = "Rscript"
+
+    @field_validator("allowed_hosts", mode="before")
+    @classmethod
+    def parse_allowed_hosts(cls, value: object) -> tuple[str, ...]:
+        if value is None or value == "":
+            return ()
+        if isinstance(value, str):
+            return tuple(part.strip() for part in value.split(",") if part.strip())
+        if isinstance(value, (list, tuple)):
+            return tuple(str(part).strip() for part in value if str(part).strip())
+        raise ValueError("allowed_hosts must be a comma-separated string or sequence of hostnames")
+
+    @property
+    def effective_allowed_hosts(self) -> tuple[str, ...]:
+        if self.deploy_mode == "server":
+            merged: list[str] = list(self.local_allowed_hosts)
+            for host in self.allowed_hosts:
+                if host not in merged:
+                    merged.append(host)
+            return tuple(merged)
+        return self.local_allowed_hosts
 
     # GEO resource limits are server policy, never values supplied by a model or URL.
     geo_max_file_bytes: int = 100 * 1024 * 1024

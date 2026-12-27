@@ -2,6 +2,18 @@
 
 **最后更新：** 2026-12-27
 
+## Task101 生产部署升级（服务器模式、RBAC 与数据隔离、Fail-Fast Redis 队列与独立 Worker 进程）
+
+按 [Task101 计划](../superpowers/plans/2026-12-27-task101-server-mode-rbac-redis-worker.md) 完成独立的生产部署升级任务（起点 `72e7f43`，本地模式 100% 向后兼容）：
+
+1. **服务器模式与访问边界（`src/bioagent/config.py`、`src/bioagent/api/local_access.py`）**：新增 `BIOAGENT_DEPLOY_MODE`（`local`/`server`）、`BIOAGENT_ALLOWED_HOSTS`、`BIOAGENT_REDIS_URL`、`BIOAGENT_WORKER_CONCURRENCY`（默认 `1`，适配 2C8G）、`BIOAGENT_COOKIE_SECURE`、`BIOAGENT_TRUST_PROXY_HEADERS` 与初始化管理员环境变量；保持 `local` 模式原样不变。
+2. **完整认证、RBAC、数据隔离与操作审计（`src/bioagent/auth/store.py`、`src/bioagent/api/auth_routes.py`）**：实现 SQLite WAL 持久化 `users` / `sessions` / `audit_events`、标准库 `scrypt` 随机盐密码哈希、HttpOnly 会话与会话级 CSRF 校验、`admin`/`researcher`/`viewer` 三角色权限门控与用户管理/审计日志接口。
+3. **Fail-Fast Redis 队列、持久化任务存储与独立 Worker（`src/bioagent/compute/`、`src/bioagent/api/compute_routes.py`）**：
+   - 服务器模式下提交任务强校验 Redis 连通性，不可用直接返回 `503 REDIS_UNAVAILABLE`，严禁静默降级至 SQLite 或进程内执行；任务元数据与状态持久化在 `compute_jobs.sqlite`。
+   - 新增独立进程入口 `python -m bioagent.compute.worker`，支持 `aidd_molecule_audit`、`aidd_split_eval`、`aidd_md_audit`、`aidd_pocket_parse` 确定性执行与 SHA-256 `manifest.json` 写出；API 支持提交（文件暂存 + 入队）、状态查询、取消、跨用户隔离、`viewer` 显式授权共享、管理员僵死任务恢复及带 `X-BioAgent-SHA256` 校验头的产物下载。
+4. **2C8G 生产 Docker Compose 与部署手册（`docker-compose.server.yml`、`.env.server.example`、`docs/server-deployment.md`）**：拆分 `api`（仅绑 `127.0.0.1:8000`，2 GB 限制）、`worker`（独立单并发，3 GB 限制）与 `redis`（仅 Docker 内网，不映射宿主机端口），不含重型 PyTorch 依赖与任何真实 IP/密钥。
+5. **验证记录**：先红（`ModuleNotFoundError`）后绿；6 套件（`test_auth_rbac.py`、`test_server_compute_pipeline.py`、`test_container_deployment_contract.py`、`test_structure_3d.py`、`test_aidd_qc.py`、`test_aidd_api.py`）**18 passed in 22.52s**；Ruff 零告警；`mypy --no-incremental` **12 源文件零错误**。下一步待用户在阿里云 ECS 确认操作系统镜像（如 Ubuntu 22.04 / Alibaba Cloud Linux 3）后执行 Task 102 实机部署与公网验收。
+
 ## Task98–100 整体复盘
 
 按协作规则每完成 3 个编号任务（Task98、Task99、Task100）暂停并进行整体复盘：

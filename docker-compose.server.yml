@@ -1,0 +1,95 @@
+# Production server-mode deployment for Bio-Agent (2 vCPU / 8 GB RAM / 40 GB Disk baseline)
+# - API binds 127.0.0.1:8000 only (access via SSH tunnel or Nginx/Caddy HTTPS reverse proxy)
+# - Redis runs strictly on the internal Docker network with no host ports published
+# - Compute worker runs as a separate single-concurrency process
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - bioagent_redis:/data
+    networks:
+      - bioagent_internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      BIOAGENT_DEPLOY_MODE: "server"
+      BIOAGENT_ALLOWED_HOSTS: "${BIOAGENT_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      BIOAGENT_REDIS_URL: "redis://redis:6379/0"
+      BIOAGENT_TRUST_PROXY_HEADERS: "${BIOAGENT_TRUST_PROXY_HEADERS:-false}"
+      BIOAGENT_COOKIE_SECURE: "${BIOAGENT_COOKIE_SECURE:-false}"
+      BIOAGENT_BOOTSTRAP_ADMIN_USERNAME: "${BIOAGENT_BOOTSTRAP_ADMIN_USERNAME:-}"
+      BIOAGENT_BOOTSTRAP_ADMIN_PASSWORD: "${BIOAGENT_BOOTSTRAP_ADMIN_PASSWORD:-}"
+      BIOAGENT_LLM_PROVIDER: "${BIOAGENT_LLM_PROVIDER:-deepseek}"
+      BIOAGENT_DEEPSEEK_API_KEY: "${BIOAGENT_DEEPSEEK_API_KEY:-}"
+      BIOAGENT_DEEPSEEK_BASE_URL: "${BIOAGENT_DEEPSEEK_BASE_URL:-https://api.deepseek.com}"
+      BIOAGENT_DEEPSEEK_MODEL: "${BIOAGENT_DEEPSEEK_MODEL:-deepseek-v4-flash}"
+      BIOAGENT_DATA_DIR: "/app/data"
+      BIOAGENT_RUNS_DIR: "/app/runs"
+      BIOAGENT_CHECKPOINT_DB: "/app/data/checkpoints.sqlite"
+      BIOAGENT_WORKBENCH_DB: "/app/data/workbench.sqlite"
+      BIOAGENT_SKILL_ROOT: "/app/skills"
+      BIOAGENT_HARNESS_V2: "true"
+      BIOAGENT_RSCRIPT: "Rscript"
+    volumes:
+      - bioagent_data:/app/data
+      - bioagent_runs:/app/runs
+    networks:
+      - bioagent_internal
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 2g
+    cpus: 1.0
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uv", "run", "--no-sync", "python", "-m", "bioagent.compute.worker"]
+    environment:
+      BIOAGENT_DEPLOY_MODE: "server"
+      BIOAGENT_REDIS_URL: "redis://redis:6379/0"
+      BIOAGENT_WORKER_CONCURRENCY: "1"
+      BIOAGENT_DATA_DIR: "/app/data"
+      BIOAGENT_RUNS_DIR: "/app/runs"
+      BIOAGENT_SKILL_ROOT: "/app/skills"
+      BIOAGENT_RSCRIPT: "Rscript"
+    volumes:
+      - bioagent_data:/app/data
+      - bioagent_runs:/app/runs
+    networks:
+      - bioagent_internal
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "uv run --no-sync python -c \"import redis; assert redis.Redis.from_url('redis://redis:6379/0').ping()\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 3g
+    cpus: 1.5
+    restart: unless-stopped
+
+networks:
+  bioagent_internal:
+    driver: bridge
+
+volumes:
+  bioagent_data:
+  bioagent_runs:
+  bioagent_redis:

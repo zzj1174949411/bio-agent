@@ -24,6 +24,7 @@ dependencies = [
   "streamlit>=1.48,<2",
   "uvicorn>=0.35,<1",
   "rdkit>=2026.9.3",
+  "redis>=5.2,<6",
 ]
 
 [project.optional-dependencies]

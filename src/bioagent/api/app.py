@@ -17,6 +17,8 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from bioagent.api.aidd_routes import router as aidd_router
+from bioagent.api.auth_routes import router as auth_router
+from bioagent.api.compute_routes import router as compute_router
 from bioagent.api.control_center_routes import router as control_center_router
 from bioagent.api.dependencies import build_dependencies
 from bioagent.api.extension_routes import router as extension_router
@@ -439,12 +441,16 @@ def create_app(
     app.add_middleware(RequestSizeLimitMiddleware, max_bytes=max_request_bytes)
     app.add_middleware(
         LocalAccessMiddleware,
-        allowed_hosts=configured_settings.local_allowed_hosts,
+        allowed_hosts=configured_settings.effective_allowed_hosts,
         dev_origin=configured_settings.local_dev_origin,
         csrf_token=app.state.csrf_token,
         matrix_request_bytes=max_request_bytes,
+        deploy_mode=configured_settings.deploy_mode,
+        trust_proxy_headers=configured_settings.trust_proxy_headers,
     )
     app.include_router(router)
+    app.include_router(auth_router)
+    app.include_router(compute_router)
     app.include_router(control_center_router)
     app.include_router(aidd_router)
     app.include_router(model_router)

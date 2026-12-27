@@ -35,12 +35,16 @@ class LocalAccessMiddleware:
         dev_origin: str | None,
         csrf_token: str,
         matrix_request_bytes: int = 10 * 1024 * 1024 + 64 * 1024,
+        deploy_mode: str = "local",
+        trust_proxy_headers: bool = False,
     ) -> None:
         self._app = app
         self._hosts = allowed_hosts
         self._dev_origin = dev_origin
         self._csrf = csrf_token
         self._matrix_request_bytes = matrix_request_bytes
+        self._deploy_mode = deploy_mode
+        self._trust_proxy_headers = trust_proxy_headers
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -81,11 +85,22 @@ class LocalAccessMiddleware:
             await reject("LOCAL_HOST_REJECTED")
             return
         origin = one(b"origin")
-        same_origin = f"{scope.get('scheme', 'http')}://{host}"
+        forwarded_proto = one(b"x-forwarded-proto").split(",", 1)[0].strip().lower()
+        effective_scheme = (
+            forwarded_proto
+            if self._trust_proxy_headers and forwarded_proto in {"http", "https"}
+            else str(scope.get("scheme", "http"))
+        )
+        same_origin = f"{effective_scheme}://{host}"
         if b"origin" in headers and (not origin or origin not in {same_origin, self._dev_origin}):
             await reject("LOCAL_ORIGIN_REJECTED")
             return
-        if not is_workbench_path(scope.get("path", "")):
+        path_str = str(scope.get("path", ""))
+        if path_str.startswith(("/api/v1/auth/", "/api/v1/compute/")):
+            # Auth and Compute routes enforce per-session HttpOnly cookies, RBAC, and session CSRF.
+            await self._app(scope, receive, send)
+            return
+        if not is_workbench_path(path_str):
             await self._app(scope, receive, send)
             return
         if one(b"sec-fetch-site") == "cross-site":
