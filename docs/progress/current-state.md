@@ -2,6 +2,22 @@
 
 **最后更新：** 2026-12-27
 
+## Task101–103 整体复盘
+
+按协作规则每完成 3 个编号任务（Task101、Task102、Task103）暂停并进行整体复盘：
+
+1. **完成从「本地科研工具」到「云端多用户异步计算平台」的生产级跃迁**：
+   - **Task101（`d8b04c8`）**：落地服务器模式配置、SQLite WAL + `scrypt` 密码哈希 + HttpOnly 会话 + `admin`/`researcher`/`viewer` RBAC 与跨用户隔离/操作审计、Fail-Fast Redis 队列（不可用直接 `503 REDIS_UNAVAILABLE`，严禁静默降级）、独立单并发 `bioagent.compute.worker` 进程及 2C8G 生产编排 `docker-compose.server.yml`。
+   - **Task102（`f426ddd`）**：补齐前端服务器模式登录门控（`ServerAuthGate.tsx`）、全站工作台/中台 RBAC 强制保护，以及管理中台「异步计算队列」控制台（`#compute`，支持任务提交、3 秒自动轮询 `worker_id`、取消、`viewer` 分享、SHA-256 产物下载与管理员用户/审计运维）；已在 Ubuntu 22.04 2C8G 阿里云 ECS 完成三容器（`api` + `worker` + 仅内网 `redis`）实机部署、SSH 隧道安全访问与登录门控实测。
+   - **Task103（本轮提交）**：将 Task 96–102 的全部实证成果（三层正交 AIDD、RDKit 2D 结构 SVG、`1IEP` 3D 口袋交互、4 工具路径钉死 MCP、生产服务器模式 RBAC + Redis + 独立 Worker 与 2C8G 实机验证边界）同步更新至 GitHub `README.md`。
+2. **质量门禁与证据边界**：
+   - 容器与 README 契约测试、RBAC/异步计算集成测试、前后端全量 Vitest（57 files / 200 passed）与静态检查全部通过；Git 仓库历史与文档均不含任何真实公网 IP、密钥或 `.env.server`；保留用户未提交文件未触碰。
+
+## Task103 更新 GitHub 展示 README（同步 Task 96–102 三层 AIDD 与生产服务器模式成果）
+
+1. 更新 `README.md` 架构 Mermaid 图、核心能力矩阵（三层正交 AIDD + RDKit 2D SVG + 真实 `1IEP` 3D 口袋 + 生产服务器模式 RBAC/Redis/独立 Worker）、Docker 双模式快速开始以及更新后的证据边界与安全说明。
+2. 验收：`test_container_deployment_contract.py` 全绿，推送至 `origin/agent/bio-agent-mvp`。
+
 ## Task102 服务器模式前端登录门控、全站工作台 RBAC 保护与异步计算队列控制台
 
 按 [Task102 计划](../superpowers/plans/2026-12-27-task102-server-auth-gate-and-compute-ui.md) 完成单个编号任务，起点 `d8b04c8`：

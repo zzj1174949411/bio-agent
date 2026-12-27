@@ -47,21 +47,24 @@
 
 ```mermaid
 flowchart TD
-    UI["React 统一科研工作台 (/agent/ · /control-center/ · #aidd · /knowledge/)"] --> API["FastAPI 后端 + SSE + CSRF/Origin 门控"]
-    API --> ORCH["LangGraph 编排器 + 单 Worker 作业调度"]
+    UI["React 统一科研工作台 (/agent/ · /control-center/ · #aidd · #compute · /knowledge/)"] --> API["FastAPI 网关 (Local CSRF / Server RBAC + HttpOnly 会话 + 审计)"]
+    API --> ORCH["LangGraph 编排器 + 单 Worker 本地调度"]
+    API -->|"server 模式 (Fail-Fast)"| REDIS["Redis 异步任务队列 (仅 Docker 内网)"]
+    REDIS --> WORKER["独立 Compute Worker 进程 (单并发 · 心跳恢复 · SHA-256 产物)"]
     ORCH --> PLAN["受约束 Planner (Pydantic Schema)"]
     PLAN --> VAL["确定性 Validator (分组反转拦截 / ID 校验 / 输入契约)"]
     VAL --> HITL["人工审批门控 (绑定 Plan Revision & SHA-256 Digest)"]
     HITL --> OMICS["五类组学固定 R/Python 流水线 (DESeq2 / edgeR / limma / Seurat / Visium / VCF)"]
-    HITL --> AIDD["AIDD 分子审计引擎 (SMILES QC / Tanimoto AD / PAINS / 对接 RMSD)"]
-    ORCH --> EXT["受控扩展层: Skills 目录冻结 + 路径钉死 MCP Gateway + 私有文献混合 RAG"]
-    OMICS --> ART["SHA-256 产物契约 (CSV / PNG / HTML 报告 / manifest.json)"]
+    HITL --> AIDD["3 层 AIDD 引擎 (RDKit 2D SVG / 划分偏移归因 / 1IEP 3D 口袋 & MD 审计)"]
+    WORKER --> AIDD
+    ORCH --> EXT["受控扩展层: Skills 目录冻结 + 4 工具路径钉死 MCP Gateway + 私有文献混合 RAG"]
+    OMICS --> ART["SHA-256 产物契约 (CSV / PNG / HTML / Markdown / manifest.json)"]
     AIDD --> ART
-    ORCH --- CP["SQLite Checkpoint & Evidence Provenance"]
+    ORCH --- CP["SQLite WAL (Checkpoint · Auth/RBAC · Compute Jobs · Audit Logs)"]
     PLAN --- LLM["DeepSeek / OpenAI 兼容 / 本地 Ollama"]
 ```
 
-架构责任边界与恢复策略见 [架构说明](docs/architecture.md)、[GEO 数据接入说明](docs/geo.md)、[扩展与 MCP/Skills 指南](docs/extensions.md) 及 [私有知识库准备指南](docs/knowledge-ingestion.md)。
+架构责任边界与部署说明见 [架构说明](docs/architecture.md)、[服务器生产部署指南](docs/server-deployment.md)、[GEO 数据接入说明](docs/geo.md)、[扩展与 MCP/Skills 指南](docs/extensions.md) 及 [私有知识库准备指南](docs/knowledge-ingestion.md)。
 
 ---
 
@@ -75,12 +78,20 @@ flowchart TD
 - **基因组变异质控（VCF）**：转换/颠换比（Ti/Tv）、过滤器分布、样本缺失率与多等位位点质控。
 - **论文逐图复现**：内置 Law et al. (*F1000Research* `GSE63310`) **16 / 16 图板**与交互表独立复现与数值核对。
 
-### 2. AIDD 分子审计（Web 工作台 / `/agent/` MCP 对话审批 / CLI + Skill 三入口）
-- **确定性双后端化学引擎（`src/bioagent/tools/aidd_qc.py`）**：环境安装 RDKit 时优先调用 RDKit（Morgan ECFP4、MW/LogP/TPSA、PAINS Catalog）；未安装时自动回退至零依赖确定性 SMILES 分子图引擎（`builtin_smiles_graph`，基于 6 轮 Weisfeiler-Lehman 置换不变结构哈希与 2048-bit 圆形子结构指纹），并在产物 `manifest.json` 显式标注 `chemistry_backend`。
-- **五层确定性护栏**：非法/多组分/非小分子清洗 → 候选库内部与训练集结构级去重（防数据泄漏） → 图模式 PAINS/反应性基团警报拦截 → 训练集最近邻 Tanimoto 适用域门控（`IN_DOMAIN >= 0.40` / `BORDERLINE 0.30–0.40` / `OUT_OF_DOMAIN < 0.30`）与高分域外冲突警报（`HIGH_SCORE_OUT_OF_DOMAIN_RISK`） → 对接 `redock_rmsd > 2.0 Å` 警报。
-- **原生 Skill、Web 工作台与本地 MCP 三入口**：位于 `skills/aidd-molecule-audit/`（通过 `SkillCatalog` 扫描与 SHA-256 冻结校验），支持管理中台 `/control-center/#aidd` 交互审计、`/agent/` 聊天直连路径钉死本地 stdio MCP 服务（见 [AIDD MCP 接入指南](docs/aidd-audit-mcp.md)），以及一行 CLI 命令批量审计。
+### 2. 三层正交 AIDD 药物发现审计（RDKit 2D 结构 / 真实 `1IEP` 3D 结合口袋 / 4 工具 MCP）
+- **确定性双后端化学引擎（`src/bioagent/tools/aidd_qc.py`、`aidd_eval.py`、`structure_3d.py`）**：已内置激活 `rdkit>=2026.9.3`（无弃用警告的 `rdFingerprintGenerator` Morgan ECFP4、MW/LogP/TPSA、PAINS Catalog 与实时 **2D 分子结构 SVG** 渲染）；无 RDKit 环境可回退至零依赖 SMILES 分子图引擎（`builtin_smiles_graph`），所有报告与 `manifest.json` 均显式标注 `chemistry_backend`。
+- **三层正交验证工作台（`/control-center/#aidd`，复用左右分屏 `ToolWorkbench` +「带结果问智能体」双向联动）**：
+  - **Layer 1（模型划分与偏移归因）**：确定性计算 Random / Scaffold / Source OOF 指标、自动检测分布偏移下的架构反转并按来源组归因 `systematic_group_offset`。
+  - **Layer 2（分子筛选、适用域与 ADMET 门控）**：非法/多组分/非小分子清洗 → 结构级去重与训练集泄漏拦截 → PAINS 警报 → 最近邻 Tanimoto 适用域（`IN_DOMAIN >= 0.40` / `BORDERLINE 0.30–0.40` / `OUT_OF_DOMAIN < 0.30`）与 `HIGH_SCORE_OUT_OF_DOMAIN_RISK` / `HIGH_ARCH_DISAGREEMENT` / ADMET / 对接 `redock_rmsd > 2.0 Å` 门控 → 详情抽屉实时展示 RDKit 2D 结构图。
+  - **Layer 3（MD 稳定性、MM-GBSA 物理审计与 3D 结合口袋交互）**：内置 RCSB PDB 官方 **`1IEP`**（ABL1 DFG-out + Imatinib `STI` Chain A 4.5 Å 晶体口袋）与零外网依赖 Canvas 3D 交互视图（支持旋转、缩放、关键残基与 `≤ 3.5 Å` 极性氢键虚线开关及自定义 `.pdb` 上传）。
+- **三入口打通**：原生 Skill（`skills/aidd-molecule-audit/`）、Web 工作台（`#aidd`）、4 工具路径钉死本地 stdio MCP 服务（`aidd_molecule_audit`、`aidd_audit_smiles`、`aidd_eval_splits`、`aidd_audit_md_mmpbsa`，见 [AIDD MCP 接入指南](docs/aidd-audit-mcp.md)）及 CLI（`scripts/run_aidd_audit.py`、`scripts/run_aidd_eval.py`）。
 
-### 3. 统一 Agent 四维量化 Benchmark 与 Bad Case 归因
+### 3. 生产服务器模式（RBAC + 数据隔离 + Fail-Fast Redis 队列 + 独立 Worker 进程）
+- **双部署模式零侵入兼容**：默认 `BIOAGENT_DEPLOY_MODE=local` 保持单机免登录体验；`BIOAGENT_DEPLOY_MODE=server` 启用完整生产安全与异步计算架构（[docker-compose.server.yml](docker-compose.server.yml)、[服务器部署指南](docs/server-deployment.md)）。
+- **RBAC 权限与安全审计**：基于 SQLite WAL + 标准库 `scrypt` 随机盐哈希 + HttpOnly 会话 Cookie 与会话级 CSRF，实现 `admin` / `researcher` / `viewer` 三角色门控、跨用户任务与产物隔离、`viewer` 显式授权只读分享及持久化操作审计日志（`audit_events`）。
+- **禁止静默降级的异步计算链路**：`提交任务 → 文件暂存 → Redis 队列（仅 Docker 内网，不可用直接返回 503 REDIS_UNAVAILABLE） → 独立单并发 Worker 进程执行 → 状态轮询 / 取消 / 僵死恢复 → 带 X-BioAgent-SHA256 校验头下载`；管理中台 `#compute` 提供实时队列监控与管理员运维面板。
+
+### 4. 统一 Agent 四维量化 Benchmark 与 Bad Case 归因
 一行命令执行全部 **26 条**离线确定性基准用例（10 条 Planner 策略与安全用例 + 16 条应用级 Harness 轨迹用例），生成 JSON + Markdown 评分报表与 Bad Case 归因表：
 
 | 量化指标维度 | 通过 / 总数 | 离线确定性得分 |
@@ -95,15 +106,20 @@ flowchart TD
 
 ## 快速开始
 
-### 方式 A：Docker Compose 一键部署（推荐用于隔离复现）
+### 方式 A：Docker Compose 部署（支持单机模式与生产服务器模式）
 
 ```bash
-# 仅启动 Bio-Agent 主服务（宿主机仅监听 127.0.0.1:8000）
+# 1. 本地单机模式（宿主机仅监听 127.0.0.1:8000）
 docker compose up --build -d
 
 # 如需启用私有文献混合检索 RAG，附加 Qdrant 向量库 profile
 docker compose --profile rag up --build -d
+
+# 2. 生产服务器模式（FastAPI API + 独立单并发 Worker + 仅内网 Redis + RBAC 登录门控）
+cp .env.server.example .env.server && chmod 600 .env.server
+docker compose -f docker-compose.server.yml --env-file .env.server up --build -d
 ```
+完整 2C8G 云服务器部署、SSH 隧道、端口防火墙与上线验收脚本见 [服务器生产部署指南](docs/server-deployment.md)。
 
 ### 方式 B：本地源码启动（Windows / Linux）
 
@@ -213,8 +229,8 @@ bio-agent/
 
 1. **量化 Benchmark 边界**：上表 `26 / 26 (100.0%)` 为 `offline_mock_deterministic` 离线确定性评测结果（检验确定性 Validator、审批门控、轨迹协议与有界恢复逻辑），**不代表付费大模型的在线开放推理准确率**；在线模型质量需通过中台 Live Evaluation 单独实测。
 2. **AIDD 化学后端边界**：`aidd_qc.py` 的每份报告、Web UI、MCP 响应与 `manifest.json` 均显式声明实际使用的 `chemistry_backend`（`rdkit` 或 `builtin_smiles_graph`），防止混淆不同指纹与描述符实现。
-3. **Docker 配置校验边界**：当前 Windows 开发主机未安装本地 Docker daemon，`Dockerfile`、`.dockerignore` 与 `docker-compose.yml` 已通过确定性契约与安全规则单元测试校验（含非 root 用户、本机 `127.0.0.1` 绑定、无硬编码密钥、`/health` 探针），实际镜像构建需在安装 Docker 的环境执行 `docker compose up --build` 验证。
-4. **安全边界**：模型只生成结构化计划，不执行任意 Python、R 或 shell 代码；执行层复核审批摘要、输入哈希与受限路径，经 `shell=False` 参数数组调用固定脚本；本地 MCP 工具采用启动期路径钉死（Path Pinning）且输出严禁泄露绝对路径。当前为单用户本地应用，请仅绑定本机回环地址，详见 [安全说明](SECURITY.md)。
+3. **Docker 实机验证与边界**：`docker-compose.server.yml`（`api` + `worker` + 仅内网 `redis`，适配 2 核 8 GiB / 40 GB 磁盘无 GPU 机型）已在 Ubuntu 22.04 云主机完成真实镜像构建、三容器健康启动、SSH 隧道访问、RBAC 登录门控与 RDKit 2D/3D 页面实机核验；服务器镜像保持精简，不含重型 PyTorch/CUDA 训练环境。
+4. **安全边界**：模型只生成结构化计划，不执行任意 Python、R 或 shell 代码；执行层复核审批摘要、输入哈希与受限路径，经 `shell=False` 参数数组调用固定脚本；本地 MCP 工具采用启动期路径钉死（Path Pinning）且输出严禁泄露绝对路径。本地模式仅绑定回环地址，服务器模式强制启用 `scrypt` 密码哈希、HttpOnly 会话、RBAC 数据隔离、操作审计与仅内网 Redis，详见 [安全说明](SECURITY.md) 与 [服务器生产部署指南](docs/server-deployment.md)。
 
 ---
 
