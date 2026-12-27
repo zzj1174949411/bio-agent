@@ -2,6 +2,11 @@
 
 **最后更新：** 2026-12-27
 
+## Task106 修复无项目时无法新建聊天的体验卡点
+
+1. `ProjectSidebar.tsx` 移除「新建聊天」按钮对已有 `projectId` 的禁用限制；`App.tsx` 的 `createConversation` 在无任何项目时自动创建 `默认科研项目` 并立即进入新对话。
+2. 前端全量 Vitest 与 Vite 构建验证通过。
+
 ## Task105 修复无桌面 Linux/Docker 服务器模式模型凭据存储（ServerSecretStore）
 
 1. 在 `src/bioagent/models/secrets.py` 新增 `ServerSecretStore`（标准库 SHA-256 CTR 流加密 + 随机 16 字节 nonce + HMAC-SHA256 完整性校验 + `0600` 权限落盘于 `data_dir/.secrets.vault.json`，支持 `BIOAGENT_SECRET_MASTER_KEY` 覆盖），解决阿里云无桌面 Docker 容器缺少 OS `keyring` 导致无法在网页保存/发现模型 API Key 的问题；`local` 模式保持原有 `SystemSecretStore` 零改动。
