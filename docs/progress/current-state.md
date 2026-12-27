@@ -2,6 +2,14 @@
 
 **最后更新：** 2026-12-27
 
+## Task107 端到端体验打磨（统一中台入口、更新全领域系统提示词、富文本 SafeMarkdown 与统一模型发现页）
+
+1. **统一管理中台总览入口（`Dashboard.tsx`）**：合并原分开的「生信对话」与「AIDD 药物发现模式」卡片为单一的「Bio-Agent 科研工作台」入口。
+2. **更新 Agent 系统提示词（`src/bioagent/workbench/turns.py`）**：明确宣告 Bio-Agent 为「多组学生信 + AIDD 药物发现」一体化科研助手，完整覆盖 RDKit 2D/3D、PAINS/Tanimoto AD、划分偏移归因、MD/MM-GBSA 与「步骤产物勾选审计」职责与证据边界。
+3. **修复聊天 Markdown 渲染（`SafeMarkdown.tsx`）**：在保持严格 XSS 零 HTML 执行的前提下，支持 `**加粗**`、`` `行内代码` ``、标题与无序列表渲染，消除聊天中出现原始 `**` 星号的问题。
+4. **统一模型配置入口（`App.tsx`）**：`/agent/` 设置 →「模型与 API」直接复用中台 `ModelCenter`（服务连接 + 一键拉取全部可用模型），消除冗余手动填表入口。
+5. **实机自测与验证**：全量前后端自动化测试、Ruff/mypy/Vite 构建通过，并完成本机 `http://127.0.0.1:8000` 浏览器实机端到端自测。
+
 ## Task106 修复无项目时无法新建聊天的体验卡点
 
 1. `ProjectSidebar.tsx` 移除「新建聊天」按钮对已有 `projectId` 的禁用限制；`App.tsx` 的 `createConversation` 在无任何项目时自动创建 `默认科研项目` 并立即进入新对话。

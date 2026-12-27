@@ -190,6 +190,14 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow: hidden;
+}
+
+.sad-preview-pane .aidd-pocket-canvas {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 .sad-preview-head {

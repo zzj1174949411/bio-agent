@@ -264,21 +264,8 @@ function DashboardShell({ api, auth }: { api: ApiClient; auth: ServerAuthContext
                 <Mark kind="agent" />
               </div>
               <div>
-                <h2>Bio-Agent 生信对话</h2>
-                <p>五类组学分析、审批门控与报告溯源</p>
-              </div>
-              <span className="portal-action">进入 →</span>
-            </a>
-            <a
-              className="wall-portal aidd-portal"
-              href={`${appLinks.agent}?domain=aidd`}
-            >
-              <div className="portal-icon">
-                <Mark kind="aidd" />
-              </div>
-              <div>
-                <h2>AIDD 药物发现模式</h2>
-                <p>在统一科研工作台中运行分子筛选、3D 口袋与 Agent 审计</p>
+                <h2>Bio-Agent 科研工作台</h2>
+                <p>多组学生信 + AIDD 药物发现一体化对话、步骤产物库与审批门控</p>
               </div>
               <span className="portal-action">进入 →</span>
             </a>
