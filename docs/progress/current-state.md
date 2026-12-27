@@ -2,6 +2,12 @@
 
 **最后更新：** 2026-12-27
 
+## Task105 修复无桌面 Linux/Docker 服务器模式模型凭据存储（ServerSecretStore）
+
+1. 在 `src/bioagent/models/secrets.py` 新增 `ServerSecretStore`（标准库 SHA-256 CTR 流加密 + 随机 16 字节 nonce + HMAC-SHA256 完整性校验 + `0600` 权限落盘于 `data_dir/.secrets.vault.json`，支持 `BIOAGENT_SECRET_MASTER_KEY` 覆盖），解决阿里云无桌面 Docker 容器缺少 OS `keyring` 导致无法在网页保存/发现模型 API Key 的问题；`local` 模式保持原有 `SystemSecretStore` 零改动。
+2. 在 `src/bioagent/api/dependencies.py` 按 `deploy_mode == "server"` 自动启用 `ServerSecretStore`。
+3. 验证：`test_server_secret_store.py` + `test_server_compute_pipeline.py` **4 passed**，Ruff 与 `mypy --no-incremental` 零错误。
+
 ## Task104 生信 + AIDD 一体化 `/agent/` 工作台、统一「步骤产物库」与勾选文件问 Agent 审计
 
 按 [Task104 计划](../superpowers/plans/2026-12-27-task104-unified-omics-aidd-agent.md) 完成单个编号任务，起点 `69d9dd1`：

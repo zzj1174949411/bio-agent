@@ -62,7 +62,7 @@ from bioagent.llm.planner import AnalysisPlanner
 from bioagent.models.adapters import ModelAdapter
 from bioagent.models.jev import JevClient
 from bioagent.models.jev_config import JevSettingsStore
-from bioagent.models.secrets import SecretStore, SystemSecretStore
+from bioagent.models.secrets import SecretStore, ServerSecretStore, SystemSecretStore
 from bioagent.models.store import ModelProfileStore
 from bioagent.reporting.workflow import ArtifactReporter
 from bioagent.retrieval.knowledge import KnowledgeRetriever, NullKnowledgeRetriever
@@ -231,7 +231,12 @@ def build_dependencies(
     stack: ExitStack,
 ) -> DependencyContainer:
     supplied = dict(overrides or {})
-    secrets = cast(SecretStore, supplied.get("secret_store") or SystemSecretStore())
+    default_secrets: SecretStore = (
+        ServerSecretStore(settings.data_dir)
+        if settings.deploy_mode == "server"
+        else SystemSecretStore()
+    )
+    secrets = cast(SecretStore, supplied.get("secret_store") or default_secrets)
     model_profiles = stack.enter_context(
         ModelProfileStore(settings.workbench_db, settings, secrets)
     )
