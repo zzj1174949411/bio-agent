@@ -126,7 +126,72 @@ export class ApiClient {
   updateArticleNote(id: string, note: string, body: string, revision: number): Promise<ArticleNote> { return this.request(`/knowledge/documents/${id}/notes/${note}`, {method:'PATCH',body:JSON.stringify({body,expected_revision:revision})}); }
   deleteArticleNote(id: string, note: string, revision: number): Promise<void> { return this.request(`/knowledge/documents/${id}/notes/${note}?expected_revision=${revision}`, {method:'DELETE'}); }
   private csrf: string | null = null;
+  private sessionCsrfLocked = false;
   constructor(private readonly base = "/api/v1") {}
+
+  setCsrfToken(token: string | null): void {
+    this.csrf = token;
+    this.sessionCsrfLocked = token !== null;
+  }
+
+  authStatus(): Promise<import('./auth').AuthStatus> {
+    return this.request('/auth/status', { cache: 'no-store' });
+  }
+  async authLogin(username: string, password: string): Promise<import('./auth').AuthSession> {
+    const session = await this.request<import('./auth').AuthSession>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    this.csrf = session.csrf_token;
+    return session;
+  }
+  async authLogout(): Promise<{ status: string }> {
+    const res = await this.request<{ status: string }>('/auth/logout', { method: 'POST', body: '{}' });
+    this.csrf = null;
+    return res;
+  }
+  listAuthUsers(): Promise<{ users: import('./auth').AuthUser[] }> {
+    return this.request('/auth/users');
+  }
+  createAuthUser(payload: { username: string; password: string; role: import('./auth').UserRole }): Promise<{ user: import('./auth').AuthUser }> {
+    return this.request('/auth/users', { method: 'POST', body: JSON.stringify(payload) });
+  }
+  listAuditLogs(limit = 50): Promise<{ events: import('./auth').AuditEvent[] }> {
+    return this.request(`/auth/audit-logs?limit=${limit}`);
+  }
+  listComputeJobs(): Promise<{ jobs: import('./compute').ComputeJob[] }> {
+    return this.request('/compute/jobs', { cache: 'no-store' });
+  }
+  async submitComputeJob(form: FormData): Promise<import('./compute').ComputeJob> {
+    const response = await fetch(`${this.base}/compute/jobs`, {
+      method: 'POST',
+      headers: this.csrf ? { 'X-CSRF-Token': this.csrf } : {},
+      body: form,
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as ErrorBody;
+      throw new ApiError(body.detail?.code ?? 'REQUEST_FAILED', response.status);
+    }
+    return (await response.json()) as import('./compute').ComputeJob;
+  }
+  cancelComputeJob(jobId: string): Promise<import('./compute').ComputeJob> {
+    return this.request(`/compute/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', body: '{}' });
+  }
+  shareComputeJob(jobId: string, username: string): Promise<{ job_id: string; shared_with: string }> {
+    return this.request(`/compute/jobs/${encodeURIComponent(jobId)}/share`, {
+      method: 'POST',
+      body: JSON.stringify({ username }),
+    });
+  }
+  recoverComputeJobs(staleAfterSeconds = 300): Promise<{ recovered_job_ids: string[] }> {
+    return this.request('/compute/jobs/recover', {
+      method: 'POST',
+      body: JSON.stringify({ stale_after_seconds: staleAfterSeconds }),
+    });
+  }
+  computeArtifactUrl(jobId: string, filename: string): string {
+    return `${this.base}/compute/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(filename)}`;
+  }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const response = await fetch(`${this.base}${path}`, {
@@ -144,7 +209,10 @@ export class ApiClient {
   harnessV2Enabled = false;
   async bootstrap(): Promise<void> {
     const status = await this.request<{ csrf_token: string; harness_v2_enabled?: boolean }>("/workbench/bootstrap");
-    this.csrf = status.csrf_token; this.harnessV2Enabled = status.harness_v2_enabled === true;
+    if (!this.sessionCsrfLocked) {
+      this.csrf = status.csrf_token;
+    }
+    this.harnessV2Enabled = status.harness_v2_enabled === true;
   }
   private researchPath(chat: string): string {
     return `/workbench/conversations/${encodeURIComponent(chat)}/research`;

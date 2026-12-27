@@ -261,3 +261,69 @@ def test_server_mode_rbac_isolation_worker_execution_cancel_recover_and_sha256(
         )
         assert recover_resp.status_code == 200
         assert "recovered_job_ids" in recover_resp.json()
+
+
+def test_server_mode_protects_workbench_and_exposes_auth_status(tmp_path: Path) -> None:
+    queue = _FakeRedisQueue(available=True)
+    app = create_app(
+        settings=_server_settings(tmp_path),
+        overrides={"compute_queue": queue},
+    )
+    with TestClient(app) as client:
+        # Public status endpoint reports server mode and unauthenticated state
+        status_anon = client.get(
+            "/api/v1/auth/status",
+            headers={"Host": "bio.example.internal"},
+        )
+        assert status_anon.status_code == 200
+        assert status_anon.json()["deploy_mode"] == "server"
+        assert status_anon.json()["authenticated"] is False
+
+        # Control-center routes must reject unauthenticated callers in server mode
+        blocked = client.post(
+            "/api/v1/control-center/aidd/demo",
+            json={},
+            headers={"Host": "bio.example.internal"},
+        )
+        assert blocked.status_code == 401
+
+        # Admin logs in and creates a viewer and a researcher
+        admin_headers = _login(client, "root_admin", "AdminStrongPassword!2026")
+        status_authed = client.get(
+            "/api/v1/auth/status",
+            headers={"Host": "bio.example.internal"},
+        )
+        assert status_authed.status_code == 200
+        assert status_authed.json()["authenticated"] is True
+        assert status_authed.json()["user"]["role"] == "admin"
+
+        for username, password, role in (
+            ("r_user", "Researcher!2026", "researcher"),
+            ("v_user", "ViewerUser!2026", "viewer"),
+        ):
+            r = client.post(
+                "/api/v1/auth/users",
+                json={"username": username, "password": password, "role": role},
+                headers=admin_headers,
+            )
+            assert r.status_code == 201
+
+        viewer_client = TestClient(app)
+        viewer_headers = _login(viewer_client, "v_user", "ViewerUser!2026")
+        # Viewer is read-only on workbench/control-center mutations
+        viewer_mut = viewer_client.post(
+            "/api/v1/control-center/aidd/demo",
+            json={},
+            headers=viewer_headers,
+        )
+        assert viewer_mut.status_code == 403
+
+        res_client = TestClient(app)
+        res_headers = _login(res_client, "r_user", "Researcher!2026")
+        # Researcher can run control-center AIDD demo using session cookie + session CSRF
+        res_ok = res_client.post(
+            "/api/v1/control-center/aidd/demo",
+            json={},
+            headers=res_headers,
+        )
+        assert res_ok.status_code == 201, res_ok.text

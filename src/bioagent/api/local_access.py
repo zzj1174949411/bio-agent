@@ -1,11 +1,13 @@
 """Local browser request boundary, including credential request redaction."""
 
+from http.cookies import SimpleCookie
 from secrets import compare_digest
 from urllib.parse import urlsplit
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from bioagent.auth.store import UserRole
 from bioagent.knowledge.limits import MAX_REQUEST_BYTES
 from bioagent.services.research import UPLOAD_BYTES
 
@@ -106,9 +108,35 @@ class LocalAccessMiddleware:
         if one(b"sec-fetch-site") == "cross-site":
             await reject("LOCAL_ORIGIN_REJECTED")
             return
+        expected_csrf = self._csrf
+        if self._deploy_mode == "server":
+            cookie_header = one(b"cookie")
+            jar: SimpleCookie = SimpleCookie()
+            if cookie_header:
+                jar.load(cookie_header)
+            morsel = jar.get("bioagent_session")
+            session_id = morsel.value if morsel is not None else None
+            app_obj = scope.get("app")
+            deps = getattr(getattr(app_obj, "state", None), "dependencies", None)
+            session = (
+                deps.auth_store.resolve_session(session_id)
+                if deps is not None and hasattr(deps, "auth_store")
+                else None
+            )
+            if session is None:
+                await reject("AUTH_REQUIRED", 401)
+                return
+            if (
+                scope.get("method") not in {"GET", "HEAD", "OPTIONS"}
+                and session.user.role is UserRole.VIEWER
+            ):
+                await reject("FORBIDDEN", 403)
+                return
+            expected_csrf = session.csrf_token
+
         if scope.get("method") not in {"GET", "HEAD", "OPTIONS"}:
             token = one(b"x-csrf-token")
-            if not compare_digest(token.encode(), self._csrf.encode()):
+            if not compare_digest(token.encode(), expected_csrf.encode()):
                 await reject("CSRF_TOKEN_REQUIRED")
                 return
             # Bound the actual body, including chunked requests. Never log it.

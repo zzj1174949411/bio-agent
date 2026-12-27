@@ -2,6 +2,15 @@
 
 **最后更新：** 2026-12-27
 
+## Task102 服务器模式前端登录门控、全站工作台 RBAC 保护与异步计算队列控制台
+
+按 [Task102 计划](../superpowers/plans/2026-12-27-task102-server-auth-gate-and-compute-ui.md) 完成单个编号任务，起点 `d8b04c8`：
+
+1. **后端全站服务器模式门控（`src/bioagent/api/auth_routes.py`、`src/bioagent/api/local_access.py`）**：新增公开 `GET /api/v1/auth/status` 供前端自动识别 `local`/`server` 模式与当前登录会话；在 `LocalAccessMiddleware` 中，当 `deploy_mode == "server"` 且访问 `/api/v1/workbench/*`、`/api/v1/control-center/*` 等受保护接口时，强制校验 `bioagent_session` Cookie（未登录 `401`）、会话级 `X-CSRF-Token` 与 `viewer` 只读拦截（写操作 `403`）；`local` 模式保持 100% 原样兼容。
+2. **前端登录门控与会话 CSRF 锁定（`ServerAuthGate.tsx`、`frontend/src/main.tsx`、`frontend/src/api/client.ts`）**：统一暖白+青绿登录卡片包裹 `/agent/` 与 `/control-center/`，本地模式零侵入直通，服务器模式未登录时自动拦截并支持角色徽章与「退出登录」；`ApiClient.setCsrfToken` 锁定会话 CSRF，避免 `bootstrap()` 覆盖。
+3. **异步计算任务队列控制台（`ComputeJobsCenter.tsx`、`Dashboard.tsx`、`frontend/src/api/auth.ts`、`compute.ts`）**：在 `/control-center/#compute` 新增「异步计算队列」中心，支持选择 4 类确定性工具提交至 Redis 队列、3 秒自动轮询展示 `QUEUED/RUNNING/COMPLETED` 与独立 `worker_id`、取消任务、授权 `viewer` 只读分享、下载带 `X-BioAgent-SHA256` 校验头的产物，以及管理员专属的用户创建、僵死任务恢复与安全审计日志面板。
+4. **验证记录**：先红（`404 == 200`）后绿；后端 4 套件 **12 passed in 27.46s**，Ruff 与 `mypy --no-incremental` 零错误；前端全量 Vitest **57 files / 200 passed**（含新增 `ServerAuthGate.test.tsx`、`ComputeJobsCenter.test.tsx`），`tsc --noEmit` 与 Vite 构建通过（`694ms`）。
+
 ## Task101 生产部署升级（服务器模式、RBAC 与数据隔离、Fail-Fast Redis 队列与独立 Worker 进程）
 
 按 [Task101 计划](../superpowers/plans/2026-12-27-task101-server-mode-rbac-redis-worker.md) 完成独立的生产部署升级任务（起点 `72e7f43`，本地模式 100% 向后兼容）：

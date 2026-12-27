@@ -87,6 +87,19 @@ def require_roles(
     return session
 
 
+@router.get("/status")
+def auth_status(request: Request) -> dict[str, Any]:
+    """Publicly report deploy mode and current authenticated session without leaking secrets."""
+    deps = get_dependencies(request)
+    session = deps.auth_store.resolve_session(request.cookies.get(SESSION_COOKIE_NAME))
+    return {
+        "deploy_mode": deps.settings.deploy_mode,
+        "authenticated": session is not None,
+        "user": session.user.to_dict() if session is not None else None,
+        "csrf_token": session.csrf_token if session is not None else None,
+    }
+
+
 @router.post("/login")
 def login(payload: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
     deps = get_dependencies(request)
