@@ -2,6 +2,20 @@
 
 **最后更新：** 2026-12-27
 
+## Task104 生信 + AIDD 一体化 `/agent/` 工作台、统一「步骤产物库」与勾选文件问 Agent 审计
+
+按 [Task104 计划](../superpowers/plans/2026-12-27-task104-unified-omics-aidd-agent.md) 完成单个编号任务，起点 `69d9dd1`：
+
+1. **后端对话级步骤产物聚合与确定性审计摘要（`src/bioagent/api/step_artifact_routes.py`、`aidd_routes.py`、`app.py`）**：
+   - `aidd_routes.py` 全部运行端点支持可选 `conversation_id` 绑定，新增持久化 `POST /pocket-run`（保存 `pocket_3d.json` + SHA-256 `manifest.json`）。
+   - 新增 `GET /api/v1/workbench/conversations/{conversation_id}/step-artifacts` 统一按时间序聚合同一对话的多组学与 AIDD 每一步产物，以及 `POST /artifact-audit-context` 确定性核验 SHA-256 并提取真实统计/风险标记摘要供 Agent 审计（跨对话隔离返回 404）。
+2. **前端 `/agent/` 一键领域切换与快捷执行（`App.tsx`、`DryLabHome.tsx`、`AiddQuickTools.tsx`、`ChatWorkspace.tsx`）**：
+   - 顶栏新增 `全领域 | 多组学生信 | AIDD 药物发现` 一键切换胶囊（支持 `?domain=aidd` / `?domain=omics`），在对话内「分析流程」中直接触发 AIDD 分子筛选、划分评测、MD 审计与 1IEP/PDB 3D 口袋解析，运行完成自动打开右侧产物库。
+3. **统一「步骤产物库」与 `@产物芯片` 审计闭环（`StepArtifactDrawer.tsx`、`Composer.tsx`）**：
+   - 支持按 Step 查看/下载每一步产物、内嵌预览 **RDKit 2D 分子结构 SVG**、**`PocketViewer3D` 三维结合口袋**、**SVG 科学图表**与 CSV/HTML 报告；勾选任意文件或点击「问 Agent 审计」即在输入框挂载 `@StepN · filename` 芯片，发送时自动注入确定性 SHA-256 摘要交由 Agent 审计。
+4. **管理中台去冗余瘦身（`Dashboard.tsx`、`KnowledgePortal.tsx`）**：移除独立的 `#aidd` 页签与 `AiddAuditCenter.tsx`（旧 `#aidd` 自动跳转 `/agent/?domain=aidd`），中台回归 5 个纯运维中心，主 bundle 体积缩减 37%。
+5. **验证记录**：先红后绿；后端 8 套件 **26 passed**，Ruff 与 `mypy --no-incremental` 零错误；前端全量 Vitest **57 files / 200 passed**，`tsc --noEmit` 与 Vite 构建通过（`159ms`）。
+
 ## Task101–103 整体复盘
 
 按协作规则每完成 3 个编号任务（Task101、Task102、Task103）暂停并进行整体复盘：

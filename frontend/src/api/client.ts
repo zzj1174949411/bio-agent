@@ -44,7 +44,10 @@ export class ApiClient {
   controlSnapshot(): Promise<import('./controlCenter').ControlSnapshot> { return this.request('/control-center/snapshot'); }
   aiddRuns(): Promise<{ items: import('./aidd').AiddRunSummary[] }> { return this.request('/control-center/aidd/runs'); }
   aiddRun(runId: string): Promise<import('./aidd').AiddAuditRun> { return this.request(`/control-center/aidd/runs/${encodeURIComponent(runId)}`); }
-  runAiddDemo(): Promise<import('./aidd').AiddAuditRun> { return this.request('/control-center/aidd/demo', { method: 'POST', body: '{}' }); }
+  runAiddDemo(conversationId?: string): Promise<import('./aidd').AiddAuditRun> {
+    const q = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : '';
+    return this.request(`/control-center/aidd/demo${q}`, { method: 'POST', body: '{}' });
+  }
   runAiddInlineSmiles(payload: {
     smiles_text: string;
     use_demo_training?: boolean;
@@ -53,10 +56,14 @@ export class ApiClient {
     borderline?: number;
     max_redock_rmsd?: number;
     max_arch_disagreement?: number;
+    conversation_id?: string;
   }): Promise<import('./aidd').AiddAuditRun> {
     return this.request('/control-center/aidd/smiles', { method: 'POST', body: JSON.stringify(payload) });
   }
-  runAiddEvalDemo(): Promise<import('./aidd').AiddSplitEvalReport> { return this.request('/control-center/aidd/eval-demo', { method: 'POST', body: '{}' }); }
+  runAiddEvalDemo(conversationId?: string): Promise<import('./aidd').AiddSplitEvalReport> {
+    const q = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : '';
+    return this.request(`/control-center/aidd/eval-demo${q}`, { method: 'POST', body: '{}' });
+  }
   async runAiddEvalUpload(form: FormData): Promise<import('./aidd').AiddSplitEvalReport> {
     const response = await fetch(`${this.base}/control-center/aidd/eval-splits`, {
       method: 'POST',
@@ -69,7 +76,37 @@ export class ApiClient {
     }
     return (await response.json()) as import('./aidd').AiddSplitEvalReport;
   }
-  runAiddMdDemo(): Promise<import('./aidd').AiddMdAuditReport> { return this.request('/control-center/aidd/md-demo', { method: 'POST', body: '{}' }); }
+  runAiddMdDemo(conversationId?: string): Promise<import('./aidd').AiddMdAuditReport> {
+    const q = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : '';
+    return this.request(`/control-center/aidd/md-demo${q}`, { method: 'POST', body: '{}' });
+  }
+  async runAiddPocketRun(conversationId?: string, pdbFile?: File): Promise<import('./aidd').AiddPocket3D & { run_id: string }> {
+    const q = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : '';
+    const form = new FormData();
+    if (pdbFile) form.append('pdb_file', pdbFile);
+    const response = await fetch(`${this.base}/control-center/aidd/pocket-run${q}`, {
+      method: 'POST',
+      headers: this.csrf ? { 'X-CSRF-Token': this.csrf } : {},
+      body: form,
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as ErrorBody;
+      throw new ApiError(body.detail?.code ?? 'REQUEST_FAILED', response.status);
+    }
+    return (await response.json()) as import('./aidd').AiddPocket3D & { run_id: string };
+  }
+  stepArtifacts(conversationId: string): Promise<{ conversation_id: string; steps: import('./stepArtifacts').StepArtifactGroup[] }> {
+    return this.request(`/workbench/conversations/${encodeURIComponent(conversationId)}/step-artifacts`, { cache: 'no-store' });
+  }
+  artifactAuditContext(
+    conversationId: string,
+    items: Array<{ source_kind: 'aidd' | 'research'; run_id: string; filename: string }>,
+  ): Promise<import('./stepArtifacts').ArtifactAuditContext> {
+    return this.request(`/workbench/conversations/${encodeURIComponent(conversationId)}/artifact-audit-context`, {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    });
+  }
   async runAiddMdUpload(form: FormData): Promise<import('./aidd').AiddMdAuditReport> {
     const response = await fetch(`${this.base}/control-center/aidd/md-audit`, {
       method: 'POST',

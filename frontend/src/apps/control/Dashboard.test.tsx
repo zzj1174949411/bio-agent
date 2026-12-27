@@ -63,7 +63,7 @@ test('consolidates redundant tabs into 5 unified hubs without duplicate clock he
   // Redundant giant clock header removed
   expect(document.querySelector('.wall-clock')).toBeNull();
   const tabs = screen.getAllByRole('tab').map((el) => el.textContent);
-  expect(tabs).toEqual(['总览与任务', 'AIDD 分子审计', '异步计算队列', '知识运营', '模型与用量', '评测中心']);
+  expect(tabs).toEqual(['总览与任务', '异步计算队列', '知识运营', '模型与用量', '评测中心']);
 
   // Model & Usage consolidated into one hub with segmented toggle
   fireEvent.click(screen.getByRole('tab', { name: '模型与用量' }));
