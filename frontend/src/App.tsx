@@ -79,7 +79,22 @@ export function App({ api: suppliedApi }: { api?: ApiClient }) {
     applyProjectState(value); setNotice(trash?'项目已移入回收站，可在设置 → 数据管理 → 回收站恢复。':'项目已归档，可在设置 → 数据管理 → 已归档恢复。');
     try{await refreshProjects();}catch{setError('项目操作已保存，但项目列表刷新失败。请稍后刷新列表。');}
   };
-  const createConversation = async (projectId:string,title:string) => { const version=navigation.current; const value=await api.createConversation(projectId,title); if(version!==navigation.current)return; navigation.current++; setActiveProjectId(projectId); setConversations(items=>items.filter(item=>item.project_id===projectId).concat(value)); setSelected(value); setMobileSidebarOpen(false); };
+  const createConversation = async (projectId:string,title:string) => {
+    const version=navigation.current;
+    let targetProjectId=projectId||activeProjectRef.current||projectsRef.current.find(p=>!p.archived&&!p.deleted)?.id||"";
+    if(!targetProjectId){
+      const createdProject=await api.createProject("默认科研项目");
+      setProjects(items=>[...items,createdProject]);
+      targetProjectId=createdProject.id;
+    }
+    const value=await api.createConversation(targetProjectId,title);
+    if(version!==navigation.current)return;
+    navigation.current++;
+    setActiveProjectId(targetProjectId);
+    setConversations(items=>items.filter(item=>item.project_id===targetProjectId).concat(value));
+    setSelected(value);
+    setMobileSidebarOpen(false);
+  };
   const renameConversation = async(id:string,title:string)=>{updateConversation(await catalogWrite(()=>api.updateConversation(id,{title})));setNotice("聊天已改名。");};
   const hideConversation = async(id:string,trash:boolean)=>{await catalogWrite(()=>trash?api.deleteConversation(id):api.updateConversation(id,{archived:true}));if(selectedRef.current?.id===id)navigation.current++;setConversations(items=>items.filter(c=>c.id!==id));setSelected(current=>current?.id===id?null:current);setNotice(trash?'聊天已移入回收站，可在设置 → 数据管理 → 回收站恢复。':'聊天已归档，可在设置 → 数据管理 → 已归档恢复。');};
   const lifecycle = async(action:()=>Promise<unknown>)=>{try { await action(); } catch(e) { const code=e instanceof Error?e.message:''; throw new Error(code==='DELETE_ACTIVE_TURN'?'请先处理进行中的任务（排队、运行或待审批），再删除。':code==='PURGE_REQUIRES_TRASH'?'该项目或聊天已不在回收站，请刷新列表后重试。':code==='WORKBENCH_DELETED'?'该项目或聊天已在回收站，请先恢复。':'操作失败，请重试。'); }};
