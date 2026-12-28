@@ -1,6 +1,16 @@
 ﻿# Bio-Agent 当前状态
 
-**最后更新：** 2026-12-27
+**最后更新：** 2026-12-28
+
+## Task108 工业级 3Dmol.js WebGL 蛋白-配体视图、MPO 多目标自动配平权重重排与原生 `.sdf` 分子库解析
+
+1. **WebGL `3Dmol.js` 蛋白-配体三维视图（`PocketViewer3D.tsx`、`structure_3d.py`、`package.json`）**：
+   - 本地按需懒加载 `3dmol`（独立代码分包，不影响首屏），`parse_pdb_pocket` 透出受控 `pdb_text` 晶体坐标；
+   - 支持蛋白 Cartoon 飘带、半透明口袋表面（VDW Surface）、配体 Stick/Ball-and-Stick、虚线氢键圆柱与 `Å` 距离标签、关键残基一键聚焦缩放及 PNG 截图导出；无 WebGL 测试环境自动回退确定性 Canvas。
+2. **MPO 多目标实时重排滑块（`StepArtifactDrawer.tsx`、`step-artifact-drawer.css`）**：
+   - 在步骤产物库分子预览区新增 `pIC50 活性 / Tanimoto AD / Vina 亲和力 / PAINS+Ro5 合规` 四维自动归一化权重滑块与 3 组一键预设（`均衡` / `严格适用域` / `高亲和力`），实时计算 `0–100` MPO 得分重排分子表与 RDKit 2D 结构卡。
+3. **原生 `.sdf` 分子库支持（`aidd_qc.py`、`aidd_routes.py`、`AiddQuickTools.tsx`）**：通过 RDKit `SDMolSupplier` 确定性解析 `.sdf` 分子库（提取 `_Name`/ChEMBL_ID、规范 SMILES 及附带理化/打分属性）接入同一套 6 阶段审计与 SHA-256 溯源。
+4. **验证记录**：后端 3 套件（含新增 RDKit `.sdf` 单元测试）**9 passed**，Ruff 与 mypy 零错误；前端 `PocketViewer3D.test.tsx` + `StepArtifactDrawer.test.tsx` 通过，`tsc --noEmit` 与 Vite 构建通过（`836ms`）。
 
 ## Task107 端到端体验打磨（统一中台入口、更新全领域系统提示词、富文本 SafeMarkdown 与统一模型发现页）
 

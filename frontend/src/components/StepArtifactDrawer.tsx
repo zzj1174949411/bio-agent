@@ -56,6 +56,36 @@ function parseCsvObjects(text: string): Array<Record<string, string>> {
   });
 }
 
+function computeMpoScore(
+  row: Record<string, string>,
+  weights: { pic50: number; ad: number; vina: number; safety: number },
+): number {
+  const sum = weights.pic50 + weights.ad + weights.vina + weights.safety;
+  if (sum <= 0) return 0;
+  const pic50Raw = Number.parseFloat(row.predicted_pic50 ?? '');
+  const adRaw = Number.parseFloat(row.max_tanimoto ?? '');
+  const vinaRaw = Number.parseFloat(row.vina_score ?? '');
+  const lipRaw = Number.parseInt(row.lipinski_violations ?? '0', 10);
+
+  const pic50Norm = Number.isFinite(pic50Raw) ? Math.max(0, Math.min(1, (pic50Raw - 4) / 5)) : 0.5;
+  const adNorm = Number.isFinite(adRaw) ? Math.max(0, Math.min(1, adRaw)) : 0.5;
+  const vinaNorm = Number.isFinite(vinaRaw) ? Math.max(0, Math.min(1, (-vinaRaw - 4) / 10)) : 0.5;
+  const painsClean = (row.pains_clean ?? 'True').toLowerCase() !== 'false';
+  const overlap = (row.in_training_set ?? 'False').toLowerCase() === 'true';
+  const safetyNorm =
+    !painsClean || overlap || (row.decision ?? '').startsWith('REJECT')
+      ? 0.05
+      : Math.max(0.2, 1 - (Number.isFinite(lipRaw) ? lipRaw : 0) * 0.25);
+
+  const weighted =
+    (pic50Norm * weights.pic50 +
+      adNorm * weights.ad +
+      vinaNorm * weights.vina +
+      safetyNorm * weights.safety) /
+    sum;
+  return Math.round(weighted * 100);
+}
+
 function RichArtifactPreview({
   api,
   item,
@@ -68,6 +98,7 @@ function RichArtifactPreview({
   const [text, setText] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [activeMolIdx, setActiveMolIdx] = useState(0);
+  const [mpoWeights, setMpoWeights] = useState({ pic50: 35, ad: 30, vina: 20, safety: 15 });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -112,17 +143,78 @@ function RichArtifactPreview({
   }
 
   if (item.preview_kind === 'aidd_molecules_2d') {
-    const rows = parseCsvObjects(text);
-    const active = rows[activeMolIdx] ?? rows[0];
+    const rawRows = parseCsvObjects(text);
+    const rankedRows = rawRows
+      .map((r) => ({ row: r, mpo: computeMpoScore(r, mpoWeights) }))
+      .sort((a, b) => b.mpo - a.mpo);
+    const activeEntry = rankedRows[activeMolIdx] ?? rankedRows[0];
+    const active = activeEntry?.row;
     const smiles = active?.canonical_smiles || active?.smiles || active?.input_smiles || '';
     const molId = active?.molecule_id || 'MOLECULE';
+    const wSum = Math.max(1, mpoWeights.pic50 + mpoWeights.ad + mpoWeights.vina + mpoWeights.safety);
+    const pct = (v: number) => `${Math.round((v / wSum) * 100)}%`;
+
     return (
       <div className="sad-mol-preview">
+        <div className="sad-mpo-box" aria-label="MPO 多目标权重重排">
+          <div className="sad-mpo-head">
+            <strong>MPO 多目标实时重排</strong>
+            <div className="sad-mpo-presets">
+              <button
+                type="button"
+                onClick={() => setMpoWeights({ pic50: 35, ad: 30, vina: 20, safety: 15 })}
+              >
+                均衡
+              </button>
+              <button
+                type="button"
+                onClick={() => setMpoWeights({ pic50: 15, ad: 50, vina: 10, safety: 25 })}
+              >
+                严格适用域
+              </button>
+              <button
+                type="button"
+                onClick={() => setMpoWeights({ pic50: 45, ad: 15, vina: 35, safety: 5 })}
+              >
+                高亲和力
+              </button>
+            </div>
+          </div>
+          <div className="sad-mpo-sliders">
+            {(
+              [
+                ['pic50', 'pIC50 活性'],
+                ['ad', 'Tanimoto AD'],
+                ['vina', 'Vina 亲和力'],
+                ['safety', 'PAINS/Ro5'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="sad-mpo-slider">
+                <span>
+                  {label} <b>{pct(mpoWeights[key])}</b>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={mpoWeights[key]}
+                  onChange={(e) => {
+                    const nextVal = Number(e.target.value);
+                    setMpoWeights((prev) => ({ ...prev, [key]: nextVal }));
+                    setActiveMolIdx(0);
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        </div>
         {active && smiles ? (
           <div className="sad-mol-card">
             <div className="sad-mol-card-head">
               <strong>{molId}</strong>
-              <span className="sad-badge">{active.decision || 'AUDITED'}</span>
+              <span className="sad-badge">
+                MPO {activeEntry.mpo} · {active.decision || 'AUDITED'}
+              </span>
             </div>
             <img
               className="sad-mol-svg"
@@ -142,18 +234,22 @@ function RichArtifactPreview({
             <thead>
               <tr>
                 <th>分子 ID</th>
+                <th>MPO</th>
                 <th>决策</th>
                 <th>Tanimoto</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, idx) => (
+              {rankedRows.map(({ row: r, mpo }, idx) => (
                 <tr
                   key={`${r.molecule_id ?? idx}-${idx}`}
                   className={idx === activeMolIdx ? 'is-active' : undefined}
                   onClick={() => setActiveMolIdx(idx)}
                 >
                   <td>{r.molecule_id || `Row ${idx + 1}`}</td>
+                  <td>
+                    <strong>{mpo}</strong>
+                  </td>
                   <td>{r.decision || '—'}</td>
                   <td>{r.max_tanimoto || '—'}</td>
                 </tr>

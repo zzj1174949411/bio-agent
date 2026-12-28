@@ -11,6 +11,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "3dmol": "^3.0.0",
     "react": "latest",
     "react-dom": "latest"
   },

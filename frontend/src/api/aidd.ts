@@ -185,6 +185,7 @@ export interface AiddPocket3D {
   title: string;
   ligand_resname: string;
   provenance: string;
+  pdb_text?: string;
   summary: {
     protein_atoms: number;
     ligand_atoms: number;

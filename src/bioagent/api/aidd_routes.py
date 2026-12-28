@@ -239,7 +239,8 @@ async def run_aidd_upload(
     directory = root / run_id
     inputs_dir = directory / "inputs"
     inputs_dir.mkdir(parents=True, exist_ok=True)
-    cand_path = inputs_dir / "candidates.csv"
+    cand_ext = ".sdf" if (candidates.filename or "").lower().endswith(".sdf") else ".csv"
+    cand_path = inputs_dir / f"candidates{cand_ext}"
     cand_path.write_bytes(cand_bytes)
     train_path: Path | None = None
     if train_bytes is not None:

@@ -621,6 +621,48 @@ def _parse_csv_rows(text: str) -> list[dict[str, str]]:
     return rows
 
 
+def _parse_sdf_rows(sdf_text: str) -> list[dict[str, str]]:
+    """Deterministically parse an SDF molecular library via RDKit into standard audit rows."""
+    bundle = _load_rdkit_bundle()
+    if bundle is None:
+        raise AiddAuditError("AIDD_RDKIT_UNAVAILABLE")
+    chem = bundle["Chem"]
+    supplier = chem.SDMolSupplier()
+    supplier.SetData(sdf_text, sanitize=True, removeHs=True)
+    rows: list[dict[str, str]] = []
+    for idx, mol in enumerate(supplier, start=1):
+        if idx > MAX_MOLECULES:
+            raise AiddAuditError("AIDD_ROW_LIMIT_EXCEEDED")
+        if mol is None:
+            rows.append({"molecule_id": f"SDF_{idx}", "smiles": ""})
+            continue
+        props = {str(k).lower(): str(v).strip() for k, v in mol.GetPropsAsDict().items()}
+        title = str(mol.GetProp("_Name")).strip() if mol.HasProp("_Name") else ""
+        mid = (
+            title
+            or props.get("molecule_id")
+            or props.get("chembl_id")
+            or props.get("id")
+            or f"SDF_{idx}"
+        )
+        smi = str(chem.MolToSmiles(mol, canonical=True))
+        row: dict[str, str] = {"molecule_id": mid[:MAX_MOLECULE_ID_CHARS], "smiles": smi}
+        for key in (
+            "predicted_pic50",
+            "pic50",
+            "active_prob",
+            "vina_score",
+            "redock_rmsd",
+            "arch_disagreement",
+        ):
+            if key in props:
+                row[key] = props[key]
+        rows.append(row)
+    if not rows:
+        raise AiddAuditError("AIDD_EMPTY_INPUT")
+    return rows
+
+
 def _read_molecule_csv(path: Path) -> tuple[str, list[dict[str, str]]]:
     resolved = path.resolve(strict=True)
     if path.is_symlink() or not resolved.is_file():
@@ -628,7 +670,9 @@ def _read_molecule_csv(path: Path) -> tuple[str, list[dict[str, str]]]:
     if resolved.stat().st_size > MAX_FILE_BYTES:
         raise AiddAuditError("AIDD_INPUT_TOO_LARGE")
     digest = _sha256_file(resolved)
-    text = resolved.read_text(encoding="utf-8")
+    text = resolved.read_text(encoding="utf-8", errors="replace")
+    if resolved.suffix.lower() == ".sdf":
+        return digest, _parse_sdf_rows(text)
     return digest, _parse_csv_rows(text)
 
 
