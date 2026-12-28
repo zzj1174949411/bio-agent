@@ -79,10 +79,10 @@ export function AiddQuickTools({ api, conversationId, onStepCreated }: AiddQuick
       </div>
       <div className="aidd-quick-uploads">
         <label>
-          上传候选库 CSV：
+          上传候选库 CSV / SDF：
           <input
             type="file"
-            accept=".csv"
+            accept=".csv,.sdf"
             disabled={busy}
             onChange={(e) => void handleCsvUpload(e.target.files?.[0] ?? null)}
           />

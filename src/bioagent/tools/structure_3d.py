@@ -225,11 +225,28 @@ def parse_pdb_pocket(
     pocket_residues = sorted({a["residue"] for a in atoms if a["role"] == "protein"})
     hallmarks_present = [r for r in pocket_residues if r in _ABL1_HALLMARKS]
 
+    # Preserve authentic pocket PDB lines (bounded) for WebGL 3Dmol.js Cartoon/Surface rendering
+    keep_residues = set(pocket_residues)
+    kept_pdb_lines: list[str] = []
+    for line in pdb_text.splitlines():
+        rec = line[:6].strip()
+        if rec == "ATOM" and len(line) >= 26:
+            rname = line[17:20].strip().upper()
+            rseq = line[22:26].strip()
+            if f"{rname}{rseq}" in keep_residues:
+                kept_pdb_lines.append(line.rstrip())
+        elif rec == "HETATM" and len(line) >= 20:
+            if line[17:20].strip().upper() == ligand_resname:
+                kept_pdb_lines.append(line.rstrip())
+        if len(kept_pdb_lines) >= 6000:
+            break
+
     return {
         "pdb_id": pdb_id,
         "title": title,
         "ligand_resname": ligand_resname,
         "provenance": provenance,
+        "pdb_text": "\n".join(kept_pdb_lines),
         "summary": {
             "protein_atoms": n_atoms - lig_count,
             "ligand_atoms": lig_count,

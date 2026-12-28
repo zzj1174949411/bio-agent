@@ -118,6 +118,30 @@ def test_aidd_audit_detects_training_overlap_ad_pains_and_docking_risks(tmp_path
     assert "REDOCK_RMSD_FAIL" in by_id["CAND_BAD_RMSD"]["audit_flags"]
 
 
+def test_aidd_audit_parses_sdf_molecular_library(tmp_path: Path) -> None:
+    import importlib
+
+    chem = importlib.import_module("rdkit.Chem")
+    sdf_path = tmp_path / "library.sdf"
+    writer = chem.SDWriter(str(sdf_path))
+    for mid, smi, pic50 in (
+        ("SDF_IMATINIB_ET", IMATINIB_ANALOG, "8.05"),
+        ("SDF_QUINONE", PAINS_QUINONE, "7.20"),
+    ):
+        mol = chem.MolFromSmiles(smi)
+        assert mol is not None
+        mol.SetProp("_Name", mid)
+        mol.SetProp("predicted_pic50", pic50)
+        writer.write(mol)
+    writer.close()
+
+    summary = run_aidd_audit(sdf_path)
+    assert summary["chemistry_backend"] == "rdkit"
+    by_id = {row["molecule_id"]: row for row in summary["rows"]}
+    assert by_id["SDF_IMATINIB_ET"]["decision"] == "RECOMMEND"
+    assert by_id["SDF_QUINONE"]["decision"] == "REJECT_PAINS"
+
+
 def test_aidd_audit_writes_sha256_manifest_and_markdown_report(tmp_path: Path) -> None:
     training = _write_csv(tmp_path / "train.csv", ["molecule_id", "smiles"], [["T1", IMATINIB]])
     candidates = _write_csv(

@@ -11,6 +11,15 @@ const ELEMENT_COLORS: Record<string, string> = {
   P: '#ea580c',
 };
 
+function hasWebGL(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
 export function PocketViewer3D({
   pocket,
   busy,
@@ -22,6 +31,13 @@ export function PocketViewer3D({
   onUploadPdb: (file: File) => void;
   onResetDemo: () => void;
 }) {
+  const glContainerRef = useRef<HTMLDivElement | null>(null);
+  const glViewerRef = useRef<{
+    clear?: () => void;
+    zoomTo?: (sel?: object, duration?: number) => void;
+    pngURI?: () => string;
+    render?: () => void;
+  } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
     active: false,
@@ -29,6 +45,9 @@ export function PocketViewer3D({
     lastY: 0,
   });
 
+  const [useWebgl, setUseWebgl] = useState(false);
+  const [showCartoon, setShowCartoon] = useState(true);
+  const [showSurface, setShowSurface] = useState(false);
   const [yaw, setYaw] = useState(0.55);
   const [pitch, setPitch] = useState(-0.32);
   const [zoom, setZoom] = useState(1.0);
@@ -50,7 +69,141 @@ export function PocketViewer3D({
     return { x: cx, y: cy, z: cz, span: maxR };
   }, [pocket]);
 
+  // Industrial WebGL 3Dmol.js rendering when pdb_text & WebGL are available
   useEffect(() => {
+    if (!pocket?.pdb_text || !glContainerRef.current || !hasWebGL()) {
+      setUseWebgl(false);
+      return;
+    }
+    let cancelled = false;
+    void import('3dmol')
+      .then((mod) => {
+        if (cancelled || !glContainerRef.current) return;
+        const $3Dmol = (mod.default ?? mod) as unknown as {
+          createViewer: (el: HTMLElement, cfg: Record<string, unknown>) => {
+            addModel: (data: string, fmt: string) => void;
+            setStyle: (sel: object, style: object) => void;
+            addSurface: (type: number, style: object, sel: object) => void;
+            addCylinder: (spec: object) => void;
+            addLabel: (text: string, opts: object) => void;
+            zoomTo: (sel?: object, duration?: number) => void;
+            render: () => void;
+            clear: () => void;
+            pngURI: () => string;
+          };
+          SurfaceType?: { VDW?: number };
+        };
+        glContainerRef.current.innerHTML = '';
+        const viewer = $3Dmol.createViewer(glContainerRef.current, {
+          backgroundColor: '#0b131c',
+        });
+        viewer.addModel(pocket.pdb_text!, 'pdb');
+        viewer.setStyle(
+          { hetflag: false },
+          showCartoon
+            ? {
+                cartoon: { color: '#64748b', opacity: 0.85 },
+                stick: { radius: 0.1, color: '#94a3b8', opacity: 0.55 },
+              }
+            : { stick: { radius: 0.11, color: '#94a3b8' } },
+        );
+        // Highlight hallmark or focused residues
+        const focusNum = focusResidue ? Number(focusResidue.replace(/^\D+/, '')) : NaN;
+        if (!Number.isNaN(focusNum)) {
+          viewer.setStyle(
+            { hetflag: false, resi: focusNum },
+            { stick: { radius: 0.2, colorscheme: 'orangeCarbon' } },
+          );
+        } else {
+          for (const hr of pocket.hallmark_residues) {
+            const num = Number(hr.replace(/^\D+/, ''));
+            if (!Number.isNaN(num)) {
+              viewer.setStyle(
+                { hetflag: false, resi: num },
+                { stick: { radius: 0.16, colorscheme: 'cyanCarbon' } },
+              );
+            }
+          }
+        }
+        // Ligand vibrant green stick + ball-and-stick
+        viewer.setStyle(
+          { hetflag: true },
+          {
+            stick: { radius: 0.22, colorscheme: 'greenCarbon' },
+            sphere: { scale: 0.26, colorscheme: 'greenCarbon' },
+          },
+        );
+        if (showSurface) {
+          viewer.addSurface(
+            $3Dmol.SurfaceType?.VDW ?? 1,
+            { opacity: 0.22, color: '#0f766e' },
+            { hetflag: false },
+          );
+        }
+        if (showHbonds) {
+          for (const c of pocket.polar_contacts) {
+            const pa = pocket.atoms[c.protein_atom];
+            const la = pocket.atoms[c.ligand_atom];
+            if (!pa || !la) continue;
+            viewer.addCylinder({
+              start: { x: pa.x, y: pa.y, z: pa.z },
+              end: { x: la.x, y: la.y, z: la.z },
+              radius: 0.06,
+              color: '#fbbf24',
+              dashed: true,
+              dashLength: 0.22,
+              gapLength: 0.16,
+            });
+            if (showLabels) {
+              viewer.addLabel(`${c.distance.toFixed(2)} Å`, {
+                position: {
+                  x: (pa.x + la.x) * 0.5,
+                  y: (pa.y + la.y) * 0.5,
+                  z: (pa.z + la.z) * 0.5,
+                },
+                fontSize: 10,
+                fontColor: '#fef08a',
+                backgroundColor: 'rgba(11,19,28,0.75)',
+                backgroundOpacity: 0.75,
+              });
+            }
+          }
+        }
+        if (showLabels) {
+          const seen = new Set<string>();
+          for (const atom of pocket.atoms) {
+            if (atom.role !== 'protein' || seen.has(atom.residue)) continue;
+            if (!atom.hallmark && atom.residue !== focusResidue) continue;
+            seen.add(atom.residue);
+            viewer.addLabel(atom.residue, {
+              position: { x: atom.x, y: atom.y, z: atom.z },
+              fontSize: 11,
+              fontColor: atom.residue === focusResidue ? '#fde047' : '#99f6e4',
+              backgroundColor: 'rgba(11,19,28,0.72)',
+              backgroundOpacity: 0.72,
+            });
+          }
+        }
+        if (!Number.isNaN(focusNum)) {
+          viewer.zoomTo({ resi: focusNum }, 250);
+        } else {
+          viewer.zoomTo({ hetflag: true }, 200);
+        }
+        viewer.render();
+        glViewerRef.current = viewer;
+        setUseWebgl(true);
+      })
+      .catch(() => {
+        if (!cancelled) setUseWebgl(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pocket, showCartoon, showSurface, showHbonds, showLabels, focusResidue]);
+
+  // Deterministic 2D-projected Canvas fallback (used in headless/non-WebGL environments)
+  useEffect(() => {
+    if (useWebgl) return;
     const canvas = canvasRef.current;
     if (!canvas || !pocket) return;
     let ctx: CanvasRenderingContext2D | null = null;
@@ -65,7 +218,6 @@ export function PocketViewer3D({
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle dark-slate scientific 3D viewport background
     const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, w * 0.65);
     grad.addColorStop(0, '#16222f');
     grad.addColorStop(1, '#0b131c');
@@ -97,7 +249,6 @@ export function PocketViewer3D({
       };
     });
 
-    // Draw covalent bonds sorted back-to-front
     const sortedBonds = [...pocket.bonds].sort((a, b) => {
       const za = (projected[a[0]].rz + projected[a[1]].rz) * 0.5;
       const zb = (projected[b[0]].rz + projected[b[1]].rz) * 0.5;
@@ -118,93 +269,65 @@ export function PocketViewer3D({
       ctx.moveTo(pi.sx, pi.sy);
       ctx.lineTo(pj.sx, pj.sy);
       if (isLig) {
-        ctx.strokeStyle = '#34d399';
-        ctx.lineWidth = Math.max(2.2, 2.8 * pi.persp);
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 3.0 * ((pi.persp + pj.persp) * 0.5);
       } else if (isFocus) {
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2.4;
       } else if (isHallmark) {
         ctx.strokeStyle = 'rgba(94, 234, 212, 0.72)';
         ctx.lineWidth = 1.6;
       } else {
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
-        ctx.lineWidth = 1.0;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
+        ctx.lineWidth = 1.05;
       }
       ctx.stroke();
     }
 
-    // Draw polar H-bond contacts (< 3.5 A)
     if (showHbonds) {
       ctx.save();
       ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#fbbf24';
       for (const c of pocket.polar_contacts) {
-        const pp = projected[c.protein_atom];
-        const pl = projected[c.ligand_atom];
-        if (!pp || !pl) continue;
-        const highlighted = !focusResidue || c.protein_residue === focusResidue;
+        const pa = projected[c.protein_atom];
+        const la = projected[c.ligand_atom];
+        if (!pa || !la) continue;
         ctx.beginPath();
-        ctx.moveTo(pp.sx, pp.sy);
-        ctx.lineTo(pl.sx, pl.sy);
-        ctx.strokeStyle = highlighted ? '#fbbf24' : 'rgba(251, 191, 36, 0.28)';
-        ctx.lineWidth = highlighted ? 1.8 : 1.1;
+        ctx.moveTo(pa.sx, pa.sy);
+        ctx.lineTo(la.sx, la.sy);
         ctx.stroke();
-
-        if (highlighted) {
-          const mx = (pp.sx + pl.sx) * 0.5;
-          const my = (pp.sy + pl.sy) * 0.5;
-          ctx.fillStyle = '#fde68a';
-          ctx.font = '600 11px ui-monospace, SFMono-Regular, Consolas, monospace';
-          ctx.fillText(`${c.distance.toFixed(2)}Å`, mx + 4, my - 3);
-        }
       }
       ctx.restore();
     }
 
-    // Draw atoms sorted back-to-front
     const sortedAtoms = [...projected].sort((a, b) => a.rz - b.rz);
-    const labeledResidues = new Set<string>();
-
     for (const p of sortedAtoms) {
-      const { atom, sx, sy, persp } = p;
-      const isLig = atom.role === 'ligand';
-      const isFocus = focusResidue !== '' && atom.residue === focusResidue;
-      const elemColor = ELEMENT_COLORS[atom.element];
-
-      let radius = isLig ? 4.3 * persp : atom.hallmark ? 2.8 * persp : 1.7 * persp;
-      if (isFocus) radius = 4.2 * persp;
-
+      const isLig = p.atom.role === 'ligand';
+      const elemColor = ELEMENT_COLORS[p.atom.element];
+      const radius = (isLig ? 4.4 : p.atom.hallmark ? 2.6 : 1.7) * p.persp;
       ctx.beginPath();
-      ctx.arc(sx, sy, Math.max(1.3, radius), 0, Math.PI * 2);
-      if (isLig) {
-        ctx.fillStyle = elemColor ?? '#10b981';
-      } else if (isFocus) {
-        ctx.fillStyle = elemColor ?? '#fbbf24';
-      } else if (atom.hallmark) {
-        ctx.fillStyle = elemColor ?? '#5eead4';
-      } else {
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
-      }
+      ctx.arc(p.sx, p.sy, Math.max(1.2, radius), 0, Math.PI * 2);
+      ctx.fillStyle = elemColor ?? (isLig ? '#34d399' : '#cbd5e1');
       ctx.fill();
-
-      if (
-        showLabels &&
-        atom.role === 'protein' &&
-        (atom.hallmark || isFocus) &&
-        (atom.name === 'CA' || !labeledResidues.has(atom.residue)) &&
-        !labeledResidues.has(atom.residue)
-      ) {
-        labeledResidues.add(atom.residue);
-        ctx.fillStyle = isFocus ? '#fef08a' : '#ccfbf1';
-        ctx.font = '700 11.5px Inter, "Segoe UI", sans-serif';
-        ctx.fillText(atom.residue, sx + 6, sy - 5);
-      }
     }
-  }, [pocket, center, yaw, pitch, zoom, showHbonds, showLabels, focusResidue]);
+  }, [useWebgl, pocket, center, yaw, pitch, zoom, showHbonds, showLabels, focusResidue]);
+
+  const handleExportPng = () => {
+    const uri = useWebgl
+      ? glViewerRef.current?.pngURI?.()
+      : canvasRef.current?.toDataURL('image/png');
+    if (!uri) return;
+    const link = document.createElement('a');
+    link.href = uri;
+    link.download = `${pocket?.pdb_id ?? 'pocket'}_3d.png`;
+    link.click();
+  };
 
   if (!pocket) {
     return (
-      <div className="aidd-callout">
-        <strong>正在载入 3D 蛋白结合口袋坐标…</strong>
+      <div className="aidd-pocket-empty">
+        <p>正在加载 RCSB PDB 1IEP（ABL1 + Imatinib）三维结合口袋…</p>
       </div>
     );
   }
@@ -216,9 +339,32 @@ export function PocketViewer3D({
           <strong>
             {pocket.pdb_id} · {pocket.title}
           </strong>
-          <small>{pocket.provenance}</small>
+          <p className="aidd-pocket-prov">
+            {useWebgl ? 'WebGL 3Dmol.js 渲染 · ' : ''}
+            {pocket.provenance}
+          </p>
         </div>
         <div className="aidd-pocket-controls">
+          {useWebgl ? (
+            <>
+              <label className="aidd-pocket-toggle">
+                <input
+                  type="checkbox"
+                  checked={showCartoon}
+                  onChange={(e) => setShowCartoon(e.target.checked)}
+                />
+                蛋白飘带 Cartoon
+              </label>
+              <label className="aidd-pocket-toggle">
+                <input
+                  type="checkbox"
+                  checked={showSurface}
+                  onChange={(e) => setShowSurface(e.target.checked)}
+                />
+                口袋表面 Surface
+              </label>
+            </>
+          ) : null}
           <label className="aidd-pocket-toggle">
             <input
               type="checkbox"
@@ -235,12 +381,22 @@ export function PocketViewer3D({
             />
             关键残基标签
           </label>
-          <button type="button" onClick={() => setZoom((z) => Math.min(2.6, +(z + 0.2).toFixed(2)))}>
-            放大 +
-          </button>
-          <button type="button" onClick={() => setZoom((z) => Math.max(0.55, +(z - 0.2).toFixed(2)))}>
-            缩小 −
-          </button>
+          {!useWebgl ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(2.6, +(z + 0.2).toFixed(2)))}
+              >
+                放大 +
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.55, +(z - 0.2).toFixed(2)))}
+              >
+                缩小 −
+              </button>
+            </>
+          ) : null}
           <button
             type="button"
             onClick={() => {
@@ -248,45 +404,73 @@ export function PocketViewer3D({
               setPitch(-0.32);
               setZoom(1.0);
               setFocusResidue('');
+              glViewerRef.current?.zoomTo?.({ hetflag: true }, 200);
             }}
           >
             重置视角
+          </button>
+          <button type="button" onClick={handleExportPng}>
+            导出 PNG
           </button>
         </div>
       </div>
 
       <div className="aidd-pocket-grid">
         <div className="aidd-pocket-canvas-wrap">
-          <canvas
-            ref={canvasRef}
-            width={680}
-            height={420}
-            className="aidd-pocket-canvas"
-            aria-label="3D 蛋白-配体结合口袋交互画布"
-            onMouseDown={(e) => {
-              dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+          <div
+            ref={glContainerRef}
+            className="aidd-pocket-webgl"
+            style={{
+              display: useWebgl ? 'block' : 'none',
+              width: '100%',
+              height: '380px',
+              position: 'relative',
+              borderRadius: '10px',
+              overflow: 'hidden',
             }}
-            onMouseMove={(e) => {
-              if (!dragRef.current.active) return;
-              const dx = e.clientX - dragRef.current.lastX;
-              const dy = e.clientY - dragRef.current.lastY;
-              dragRef.current.lastX = e.clientX;
-              dragRef.current.lastY = e.clientY;
-              setYaw((y) => y + dx * 0.01);
-              setPitch((p) => Math.max(-1.45, Math.min(1.45, p + dy * 0.01)));
-            }}
-            onMouseUp={() => {
-              dragRef.current.active = false;
-            }}
-            onMouseLeave={() => {
-              dragRef.current.active = false;
-            }}
+            aria-label="3Dmol.js WebGL 蛋白-配体结合口袋视图"
           />
+          {!useWebgl ? (
+            <canvas
+              ref={canvasRef}
+              width={680}
+              height={420}
+              className="aidd-pocket-canvas"
+              aria-label="3D 蛋白-配体结合口袋交互画布"
+              onMouseDown={(e) => {
+                dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+              }}
+              onMouseMove={(e) => {
+                if (!dragRef.current.active) return;
+                const dx = e.clientX - dragRef.current.lastX;
+                const dy = e.clientY - dragRef.current.lastY;
+                dragRef.current.lastX = e.clientX;
+                dragRef.current.lastY = e.clientY;
+                setYaw((y) => y + dx * 0.01);
+                setPitch((p) => Math.max(-1.45, Math.min(1.45, p + dy * 0.01)));
+              }}
+              onMouseUp={() => {
+                dragRef.current.active = false;
+              }}
+              onMouseLeave={() => {
+                dragRef.current.active = false;
+              }}
+            />
+          ) : null}
           <div className="aidd-pocket-legend">
-            <span><i style={{ background: '#10b981' }} />配体 ({pocket.ligand_resname}, {pocket.summary.ligand_atoms} 重原子)</span>
-            <span><i style={{ background: '#5eead4' }} />关键口袋残基</span>
-            <span><i style={{ background: '#fbbf24' }} />极性接触 ≤ 3.5 Å</span>
-            <span>鼠标拖拽旋转 3D 视角</span>
+            <span>
+              <i style={{ background: '#10b981' }} />
+              配体 ({pocket.ligand_resname}, {pocket.summary.ligand_atoms} 重原子)
+            </span>
+            <span>
+              <i style={{ background: '#5eead4' }} />
+              关键口袋残基
+            </span>
+            <span>
+              <i style={{ background: '#fbbf24' }} />
+              极性接触 ≤ 3.5 Å
+            </span>
+            <span>鼠标拖拽旋转 · 滚轮缩放</span>
           </div>
         </div>
 
@@ -326,7 +510,8 @@ export function PocketViewer3D({
                     onClick={() => setFocusResidue(c.protein_residue)}
                   >
                     <span>
-                      <strong>{c.protein_residue}</strong>.{c.protein_atom_name} ↔ {pocket.ligand_resname}.{c.ligand_atom_name}
+                      <strong>{c.protein_residue}</strong>.{c.protein_atom_name} ↔{' '}
+                      {pocket.ligand_resname}.{c.ligand_atom_name}
                     </span>
                     <code>{c.distance.toFixed(2)} Å</code>
                   </li>
